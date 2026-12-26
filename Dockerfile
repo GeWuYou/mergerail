@@ -9,7 +9,7 @@ COPY frontend/ ./frontend/
 WORKDIR /src/frontend
 RUN bun run build
 
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS go-build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS go-build
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 ARG VERSION=dev
