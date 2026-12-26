@@ -248,7 +248,7 @@ jobs:
       - name: Install workspace dependencies
         run: bun install --frozen-lockfile
       - name: Download built frontend dist
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frontend-dist
           path: frontend/dist
