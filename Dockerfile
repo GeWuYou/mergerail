@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM --platform=$BUILDPLATFORM oven/bun:1.3.14-alpine AS web-build
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0-alpine AS web-build
 WORKDIR /src
 COPY package.json bun.lock ./
 COPY frontend/package.json ./frontend/package.json
