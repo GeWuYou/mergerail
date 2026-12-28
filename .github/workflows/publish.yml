@@ -70,9 +70,10 @@ jobs:
           version="${tag#v}"
           build_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           skip_validation="false"
-          if [[ "$EVENT_NAME" == "workflow_call" && "$INPUT_CI_VERIFIED" == "true" && -n "$INPUT_COMMIT_SHA" && "$INPUT_COMMIT_SHA" == "$GITHUB_SHA" ]]; then
+          if [[ ( "$EVENT_NAME" == "workflow_dispatch" || "$EVENT_NAME" == "workflow_call" ) && -n "$INPUT_TAG" && "$INPUT_CI_VERIFIED" == "true" && -n "$INPUT_COMMIT_SHA" && "$INPUT_COMMIT_SHA" == "$GITHUB_SHA" ]]; then
             skip_validation="true"
           fi
+          echo "Resolved release coordinates: tag=$tag channel=$channel skip_validation=$skip_validation (event=$EVENT_NAME ci_verified=$INPUT_CI_VERIFIED)"
           {
             echo "tag=$tag"
             echo "version=$version"
