@@ -347,6 +347,11 @@ func (h *Handler) startCommand(ev PRCommentEvent) {
 
 	go func() {
 		defer h.cmdWG.Done()
+		defer func() {
+			if r := recover(); r != nil {
+				h.logger.Error("panic in webhook command handler", "panic", r, "repo", ev.Owner+"/"+ev.Repo, "pr", ev.PRNumber)
+			}
+		}()
 		cmdCtx, cancel := context.WithTimeout(parent, 20*time.Second)
 		defer cancel()
 		h.commandHandler(cmdCtx, ev)

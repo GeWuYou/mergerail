@@ -2375,6 +2375,7 @@ export interface components {
             from_version: string;
             target_version: string;
             message: string;
+            failed_stage?: string;
             backup_path?: string;
             /** Format: date-time */
             started_at?: string;
@@ -5402,6 +5403,15 @@ export interface operations {
             };
             /** @description Automatic update executor is not configured */
             501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Automatic update executor is unreachable or unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

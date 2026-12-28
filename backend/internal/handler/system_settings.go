@@ -24,7 +24,7 @@ func (s *Server) GetSystemSettings(ctx context.Context, _ generated.GetSystemSet
 	}
 	reqCtx := requestContext(ctx)
 	if s.settings == nil {
-		return nil, fmt.Errorf("system settings manager unavailable")
+		return nil, fmt.Errorf("%w: system settings manager unavailable", domain.ErrServiceUnavailable)
 	}
 	rec := s.settings.Get(reqCtx)
 	return generated.GetSystemSettings200JSONResponse(s.toSystemSettingsResponse(ctx, rec)), nil
@@ -44,7 +44,7 @@ func (s *Server) UpdateSystemSettings(ctx context.Context, request generated.Upd
 		}, nil
 	}
 	if s.settings == nil {
-		return nil, fmt.Errorf("system settings manager unavailable")
+		return nil, fmt.Errorf("%w: system settings manager unavailable", domain.ErrServiceUnavailable)
 	}
 	reqCtx := requestContext(ctx)
 	clearSecret := request.Body.ClearNotifyWebhookSecret != nil && *request.Body.ClearNotifyWebhookSecret
@@ -120,6 +120,9 @@ func (s *Server) ProbeForgeConnection(ctx context.Context, _ generated.ProbeForg
 	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
 		return nil, err
 	}
+	if s.engine == nil {
+		return nil, fmt.Errorf("%w: scheduler engine unavailable", domain.ErrServiceUnavailable)
+	}
 	reqCtx := requestContext(ctx)
 	start := time.Now()
 	user, err := s.engine.ProbeForge(reqCtx)
@@ -152,6 +155,9 @@ func (s *Server) CreateSystemBackup(ctx context.Context, _ generated.CreateSyste
 	if err != nil {
 		return nil, err
 	}
+	s.backupMu.Lock()
+	defer s.backupMu.Unlock()
+
 	reqCtx := requestContext(ctx)
 	now := time.Now().UTC()
 	backupDir := s.resolveSafeBackupDir()

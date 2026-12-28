@@ -1,6 +1,7 @@
 export {
   ConfirmDialog,
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -9,5 +10,8 @@ export {
   DialogTitle,
   DialogTrigger,
   type ConfirmDialogProps,
+  type DialogBodyProps,
   type DialogContentProps,
+  type DialogFooterProps,
+  type DialogHeaderProps,
 } from '@gewuyou/gkit-ui'

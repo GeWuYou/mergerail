@@ -19,6 +19,7 @@ func formatMCPBackendErr(err error) error {
 	case errors.Is(err, domain.ErrUnauthorized):
 		return fmt.Errorf("401 unauthorized: %w", err)
 	case errors.Is(err, domain.ErrForbidden),
+		errors.Is(err, domain.ErrPermissionDenied),
 		errors.Is(err, domain.ErrSystemRoleProtected):
 		return fmt.Errorf("403 forbidden: %w", err)
 	case errors.Is(err, domain.ErrNotFound),
@@ -29,6 +30,10 @@ func formatMCPBackendErr(err error) error {
 		return fmt.Errorf("400 bad request: %w", err)
 	case errors.Is(err, domain.ErrVersionConflict),
 		errors.Is(err, domain.ErrAlreadyQueued),
+		errors.Is(err, domain.ErrActiveHeadExists),
+		errors.Is(err, domain.ErrMergeConflict),
+		errors.Is(err, domain.ErrProtectionBlocked),
+		errors.Is(err, domain.ErrHeadDrift),
 		errors.Is(err, domain.ErrPRNotOpen),
 		errors.Is(err, domain.ErrLastAdmin),
 		errors.Is(err, domain.ErrRoleInUse),
@@ -37,6 +42,12 @@ func formatMCPBackendErr(err error) error {
 		errors.Is(err, domain.ErrSelfDelete),
 		errors.Is(err, domain.ErrAdminLockout):
 		return fmt.Errorf("409 conflict: %w", err)
+	case errors.Is(err, domain.ErrUpstreamUnavailable):
+		return fmt.Errorf("502 bad gateway: %w", err)
+	case errors.Is(err, domain.ErrServiceUnavailable):
+		return fmt.Errorf("503 service unavailable: %w", err)
+	case errors.Is(err, domain.ErrUpstreamTimeout):
+		return fmt.Errorf("504 gateway timeout: %w", err)
 	default:
 		return err
 	}

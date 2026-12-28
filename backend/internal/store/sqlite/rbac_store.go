@@ -253,8 +253,11 @@ func (s *Store) CreateRole(ctx context.Context, role domain.RoleRecord, permissi
 		return domain.RoleRecord{}, err
 	}
 	got, err := s.GetRoleByID(ctx, newID)
-	if err != nil || got == nil {
+	if err != nil {
 		return domain.RoleRecord{}, err
+	}
+	if got == nil {
+		return domain.RoleRecord{}, domain.ErrNotFound
 	}
 	return *got, nil
 }
@@ -324,8 +327,11 @@ func (s *Store) UpdateRole(ctx context.Context, role domain.RoleRecord) (domain.
 		return domain.RoleRecord{}, err
 	}
 	got, err := s.GetRoleByID(ctx, role.ID)
-	if err != nil || got == nil {
+	if err != nil {
 		return domain.RoleRecord{}, err
+	}
+	if got == nil {
+		return domain.RoleRecord{}, domain.ErrNotFound
 	}
 	return *got, nil
 }
@@ -413,8 +419,11 @@ func (s *Store) SetRolePermissions(ctx context.Context, roleID string, permissio
 		return domain.RoleRecord{}, err
 	}
 	got, err := s.GetRoleByID(ctx, roleID)
-	if err != nil || got == nil {
+	if err != nil {
 		return domain.RoleRecord{}, err
+	}
+	if got == nil {
+		return domain.RoleRecord{}, domain.ErrNotFound
 	}
 	return *got, nil
 }

@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react'
-import { WorkbenchUiProvider } from '@gewuyou/gkit-ui'
+import { AppErrorFeedback, WorkbenchUiProvider } from '@gewuyou/gkit-ui'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { api, subscribeAuthChange, type AuthStatusResponse } from '@/api/client'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { AppShell } from '@/components/layout/AppShell'
 import { AuthGate } from '@/components/layout/AuthGate'
 import { installPressFeedback } from '@/lib/pressFeedback'
@@ -75,7 +76,13 @@ function AppContent() {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const qc = useQueryClient()
-  const { data: auth, isLoading } = useQuery({
+  const {
+    data: auth,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ['auth'],
     queryFn: api.getAuthStatus,
     staleTime: 60_000,
@@ -115,6 +122,21 @@ function AppContent() {
     return (
       <div className="min-h-dvh flex items-center justify-center app-canvas-bg text-sm text-[var(--app-fg-muted)]">
         {t.status.loadingApp}
+      </div>
+    )
+  }
+
+  if (isError && !auth) {
+    return (
+      <div className="min-h-dvh flex items-center justify-center app-canvas-bg p-4">
+        <AppErrorFeedback
+          className="w-full max-w-md bg-[var(--app-surface)]"
+          title={t.auth.statusErrorTitle}
+          message={t.auth.statusErrorDesc}
+          details={error ? resolveApiErrorMessage(error, t.apiErrors) : undefined}
+          onRetry={() => void refetch()}
+          retryLabel={t.status.retry}
+        />
       </div>
     )
   }

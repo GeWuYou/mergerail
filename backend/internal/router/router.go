@@ -89,7 +89,19 @@ func New(
 		[]generated.StrictMiddlewareFunc{operationDiagnosticMiddleware},
 		strictServerOptions(errorWriter),
 	)
-	generated.RegisterHandlers(engine, strict)
+	generated.RegisterHandlersWithOptions(engine, strict, generated.GinServerOptions{
+		ErrorHandler: func(c *gin.Context, err error, _ int) {
+			httpresponse.RecordRejection(c, "bad_request", err)
+			errorWriter.WriteErrorWithDetails(
+				c,
+				http.StatusBadRequest,
+				"bad_request",
+				"invalid request parameters or body",
+				httpresponse.MessageKeyForCode("bad_request"),
+				requestErrorDetails(err),
+			)
+		},
+	})
 
 	engine.NoRoute(noRouteHandler(errorWriter, opts))
 
@@ -151,60 +163,53 @@ func strictServerOptions(errorWriter *httpresponse.Writer) generated.StrictGinSe
 	}
 }
 
+type domainErrorMapping struct {
+	target  error
+	status  int
+	code    string
+	message string
+	authHdr bool
+}
+
+var domainErrorMappings = []domainErrorMapping{
+	{domain.ErrInvalidPolicy, http.StatusBadRequest, "invalid_policy", "invalid policy or request configuration", false},
+	{domain.ErrNotFound, http.StatusNotFound, "not_found", "requested resource was not found", false},
+	{domain.ErrRoleNotFound, http.StatusNotFound, "role_not_found", "requested role was not found", false},
+	{domain.ErrUserNotFound, http.StatusNotFound, "user_not_found", "requested user was not found", false},
+	{domain.ErrVersionConflict, http.StatusConflict, "version_conflict", "resource was modified concurrently; refresh and retry", false},
+	{domain.ErrAlreadyQueued, http.StatusConflict, "already_queued", "pull request is already in the merge queue", false},
+	{domain.ErrPRNotOpen, http.StatusConflict, "pr_not_open", "pull request is not open", false},
+	{domain.ErrRoleInUse, http.StatusConflict, "role_in_use", "role is still assigned to one or more users", false},
+	{domain.ErrRoleAlreadyExists, http.StatusConflict, "role_already_exists", "a role with this slug already exists", false},
+	{domain.ErrUserAlreadyExists, http.StatusConflict, "user_already_exists", "a user with this username already exists", false},
+	{domain.ErrSelfDelete, http.StatusConflict, "self_delete_forbidden", "cannot delete your own account", false},
+	{domain.ErrAdminLockout, http.StatusConflict, "admin_lockout", "built-in admin role must retain users.manage capability", false},
+	{domain.ErrUnauthorized, http.StatusUnauthorized, "unauthorized", "authentication required", true},
+	{domain.ErrSystemRoleProtected, http.StatusForbidden, "system_role_protected", "system role cannot be deleted or have its slug changed", false},
+	{domain.ErrForbidden, http.StatusForbidden, "forbidden", "insufficient permissions for this operation", false},
+	{domain.ErrPermissionDenied, http.StatusForbidden, "permission_denied", "upstream or resource permission denied", false},
+	{domain.ErrActiveHeadExists, http.StatusConflict, "active_head_exists", "another pull request is already active at the head of this queue", false},
+	{domain.ErrMergeConflict, http.StatusConflict, "merge_conflict", "pull request has merge conflicts", false},
+	{domain.ErrProtectionBlocked, http.StatusConflict, "protection_blocked", "branch protection rules blocked this operation", false},
+	{domain.ErrHeadDrift, http.StatusConflict, "head_drift", "pull request head sha drifted", false},
+	{domain.ErrLastAdmin, http.StatusConflict, "last_admin", "cannot disable, demote, or delete the last active administrator", false},
+	{domain.ErrUpstreamUnavailable, http.StatusBadGateway, "upstream_unavailable", "upstream forge service is temporarily unavailable", false},
+	{domain.ErrServiceUnavailable, http.StatusServiceUnavailable, "service_unavailable", "service component is temporarily unavailable", false},
+	{domain.ErrUpstreamTimeout, http.StatusGatewayTimeout, "upstream_timeout", "upstream forge request timed out", false},
+}
+
 func writeDomainError(c *gin.Context, errorWriter *httpresponse.Writer, err error) {
-	switch {
-	case errors.Is(err, domain.ErrInvalidPolicy):
-		httpresponse.RecordRejection(c, "invalid_policy", err)
-		errorWriter.WriteError(c, http.StatusBadRequest, "invalid_policy", "invalid policy or request configuration")
-	case errors.Is(err, domain.ErrNotFound):
-		httpresponse.RecordRejection(c, "not_found", err)
-		errorWriter.WriteError(c, http.StatusNotFound, "not_found", "requested resource was not found")
-	case errors.Is(err, domain.ErrRoleNotFound):
-		httpresponse.RecordRejection(c, "role_not_found", err)
-		errorWriter.WriteError(c, http.StatusNotFound, "role_not_found", "requested role was not found")
-	case errors.Is(err, domain.ErrUserNotFound):
-		httpresponse.RecordRejection(c, "user_not_found", err)
-		errorWriter.WriteError(c, http.StatusNotFound, "user_not_found", "requested user was not found")
-	case errors.Is(err, domain.ErrVersionConflict):
-		httpresponse.RecordRejection(c, "version_conflict", err)
-		errorWriter.WriteError(c, http.StatusConflict, "version_conflict", "resource was modified concurrently; refresh and retry")
-	case errors.Is(err, domain.ErrAlreadyQueued):
-		httpresponse.RecordRejection(c, "already_queued", err)
-		errorWriter.WriteError(c, http.StatusConflict, "already_queued", "pull request is already in the merge queue")
-	case errors.Is(err, domain.ErrPRNotOpen):
-		httpresponse.RecordRejection(c, "pr_not_open", err)
-		errorWriter.WriteError(c, http.StatusConflict, "pr_not_open", "pull request is not open")
-	case errors.Is(err, domain.ErrRoleInUse):
-		httpresponse.RecordRejection(c, "role_in_use", err)
-		errorWriter.WriteError(c, http.StatusConflict, "role_in_use", "role is still assigned to one or more users")
-	case errors.Is(err, domain.ErrRoleAlreadyExists):
-		httpresponse.RecordRejection(c, "role_already_exists", err)
-		errorWriter.WriteError(c, http.StatusConflict, "role_already_exists", "a role with this slug already exists")
-	case errors.Is(err, domain.ErrUserAlreadyExists):
-		httpresponse.RecordRejection(c, "user_already_exists", err)
-		errorWriter.WriteError(c, http.StatusConflict, "user_already_exists", "a user with this username already exists")
-	case errors.Is(err, domain.ErrSelfDelete):
-		httpresponse.RecordRejection(c, "self_delete_forbidden", err)
-		errorWriter.WriteError(c, http.StatusConflict, "self_delete_forbidden", "cannot delete your own account")
-	case errors.Is(err, domain.ErrAdminLockout):
-		httpresponse.RecordRejection(c, "admin_lockout", err)
-		errorWriter.WriteError(c, http.StatusConflict, "admin_lockout", "built-in admin role must retain users.manage capability")
-	case errors.Is(err, domain.ErrUnauthorized):
-		httpresponse.RecordRejection(c, "unauthorized", err)
-		c.Header("WWW-Authenticate", "Bearer")
-		errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "authentication required")
-	case errors.Is(err, domain.ErrSystemRoleProtected):
-		httpresponse.RecordRejection(c, "system_role_protected", err)
-		errorWriter.WriteError(c, http.StatusForbidden, "system_role_protected", "system role cannot be deleted or have its slug changed")
-	case errors.Is(err, domain.ErrForbidden):
-		httpresponse.RecordRejection(c, "forbidden", err)
-		errorWriter.WriteError(c, http.StatusForbidden, "forbidden", "insufficient permissions for this operation")
-	case errors.Is(err, domain.ErrLastAdmin):
-		httpresponse.RecordRejection(c, "last_admin", err)
-		errorWriter.WriteError(c, http.StatusConflict, "last_admin", "cannot disable, demote, or delete the last active administrator")
-	default:
-		errorWriter.InternalError(c, err)
+	for _, m := range domainErrorMappings {
+		if errors.Is(err, m.target) {
+			httpresponse.RecordRejection(c, m.code, err)
+			if m.authHdr {
+				c.Header("WWW-Authenticate", "Bearer")
+			}
+			errorWriter.WriteError(c, m.status, m.code, m.message)
+			return
+		}
 	}
+	errorWriter.InternalError(c, err)
 }
 
 func noRouteHandler(errorWriter *httpresponse.Writer, opts Options) gin.HandlerFunc {

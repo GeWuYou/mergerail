@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/GeWuYou/mergerail/internal/mcpserver"
 	"github.com/gin-gonic/gin"
 )
@@ -202,6 +203,7 @@ func (h *Handler) applyMCPSessionHeaders(
 	if method == "initialize" {
 		newSID, sErr := h.sessions.createSession(actor, negotiatedVersion, now)
 		if sErr != nil {
+			httpresponse.RecordFailure(c, sErr)
 			c.JSON(http.StatusInternalServerError, gin.H{"code": "internal_error", "message": "failed to initialize MCP session"})
 			return false
 		}

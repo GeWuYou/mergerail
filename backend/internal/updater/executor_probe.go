@@ -51,7 +51,7 @@ func writeStatusAtomically(stateDir string, st OperationStatus) error {
 			_ = os.Remove(tmpPath)
 		}
 	}()
-	if err := tmpFile.Chmod(0o600); err != nil {
+	if err := tmpFile.Chmod(0o640); err != nil {
 		_ = tmpFile.Close()
 		return fmt.Errorf("chmod temp update status: %w", err)
 	}

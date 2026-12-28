@@ -8,11 +8,18 @@ const TOPIC_QUERY_KEYS: Record<RealtimeTopic, readonly (readonly string[])[]> = 
   queues: [['queues'], ['queue-history'], ['queue-item-diagnostics']],
   events: [['events'], ['dashboard-recent-events']],
   audit: [['security-audit-logs']],
-  analytics: [['analytics']],
+  analytics: [['analytics'], ['flaky-jobs'], ['runners'], ['webhook-deliveries']],
   repos: [['repos'], ['repos-available'], ['repo-onboarding']],
-  policies: [['policy-global'], ['policy-pools'], ['policy-repos'], ['pools']],
-  settings: [['system-settings']],
-  access: [['access-users'], ['roles'], ['access-sessions'], ['access-tokens'], ['access-passkeys']],
+  policies: [
+    ['policy-global'],
+    ['policy-pools'],
+    ['policy-repos'],
+    ['pools'],
+    ['naming-catalog'],
+    ['policy-simulator-repos'],
+  ],
+  settings: [['system-settings'], ['notification-channels'], ['notification-deliveries'], ['system-backups']],
+  access: [['access-users'], ['roles'], ['access-sessions'], ['access-tokens'], ['access-passkeys'], ['auth']],
   update: [['system-update']],
 }
 

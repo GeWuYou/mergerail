@@ -415,3 +415,61 @@ func TestRouterSecurityHeadersAndTrustedProxies(t *testing.T) {
 		t.Fatalf("untrusted remote must ignore X-Forwarded-For, got %q", ip)
 	}
 }
+
+type failingForge struct {
+	forge.Client
+	calls int
+}
+
+func (f *failingForge) GetCurrentUser(context.Context) (forge.User, error) {
+	f.calls++
+	return forge.User{}, domain.ErrUpstreamUnavailable
+}
+
+func TestRouterOpenAPIBindingErrorAndReadyHeadersCache(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	st := sqlite.OpenTest(t)
+
+	fc := &failingForge{}
+	pm, err := policy.NewManager(ctx, st, fc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	eng := scheduler.NewEngine(st, fc, pm, nil, logger)
+	srv := handler.NewServer("v0.24.0", "http://gitea.local", "secret", st, pm, eng, nil)
+	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{})
+
+	// 1. OpenAPI query binding error uses canonical ErrorEnvelope (never raw gin {"msg":...}).
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/events?limit=notanint", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid query param, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var env httpresponse.ErrorEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode error envelope: %v", err)
+	}
+	if env.Code != "bad_request" || env.MessageKey != "error.bad_request" {
+		t.Fatalf("unexpected ErrorEnvelope: %+v", env)
+	}
+
+	// 2. /api/v1/ready sets X-MergeRail-DB-OK & X-MergeRail-Forge-OK headers and caches Forge probe for 5s.
+	for range 3 {
+		recReady := httptest.NewRecorder()
+		r.ServeHTTP(recReady, httptest.NewRequest(http.MethodGet, "/api/v1/ready", nil))
+		if recReady.Code != http.StatusServiceUnavailable {
+			t.Fatalf("expected 503 when forge unreachable, got %d", recReady.Code)
+		}
+		if recReady.Header().Get("X-MergeRail-DB-OK") != "true" || recReady.Header().Get("X-MergeRail-Forge-OK") != "false" {
+			t.Fatalf("unexpected readiness headers: db=%q forge=%q",
+				recReady.Header().Get("X-MergeRail-DB-OK"), recReady.Header().Get("X-MergeRail-Forge-OK"))
+		}
+	}
+	if fc.calls != 1 {
+		t.Fatalf("expected 5s cached/single-flight readiness probe (1 call), got %d", fc.calls)
+	}
+}

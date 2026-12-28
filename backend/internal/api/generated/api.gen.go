@@ -3152,6 +3152,7 @@ type UpdateOperationStatus struct {
 	BackupPath     *string               `json:"backup_path,omitempty"`
 	CleanupSummary *UpdateCleanupSummary `json:"cleanup_summary,omitempty"`
 	Error          *string               `json:"error,omitempty"`
+	FailedStage    *string               `json:"failed_stage,omitempty"`
 	FromVersion    string                `json:"from_version"`
 	Message        string                `json:"message"`
 	OperationID    string                `json:"operation_id"`
@@ -9195,6 +9196,20 @@ func (response ApplySystemUpdate501JSONResponse) VisitApplySystemUpdateResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplySystemUpdate503JSONResponse ErrorResponse
+
+func (response ApplySystemUpdate503JSONResponse) VisitApplySystemUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }

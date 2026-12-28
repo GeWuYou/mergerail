@@ -599,3 +599,126 @@ func TestUpdaterAPIRateLimitFallbackStableAndBeta(t *testing.T) {
 		t.Fatal("GitHubToken must never be sent to GitHubWebBase during web fallback or manifest downloads")
 	}
 }
+
+func TestUpdaterChannelAndStaleStatusReset(t *testing.T) {
+	// 1. "prerelease" channel normalizes to "beta" in NewService.
+	svcBeta := NewService(Options{
+		Build:   BuildInfo{Version: "v0.23.0"},
+		Channel: "prerelease",
+	})
+	if svcBeta.GetInfo(context.Background(), 0).Channel != "beta" {
+		t.Fatalf("expected prerelease normalized to beta, got %q", svcBeta.GetInfo(context.Background(), 0).Channel)
+	}
+
+	// 2. ReadStatus resets rolled_back/failed when upgraded manually or older than 24h.
+	stateDir := t.TempDir()
+	svc := NewService(Options{
+		Build:    BuildInfo{Version: "v0.24.0"},
+		StateDir: stateDir,
+	})
+	if err := svc.WriteStatus(OperationStatus{
+		OperationID:   "op-old-rb",
+		State:         StateRolledBack,
+		Progress:      80,
+		FailedStage:   "verifying",
+		FromVersion:   "v0.23.0",
+		TargetVersion: "0.24.0",
+		UpdatedAt:     time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("WriteStatus: %v", err)
+	}
+	if got := svc.ReadStatus(); got.State != StateIdle {
+		t.Fatalf("expected StateIdle after manual upgrade from v0.23.0 -> v0.24.0, got %+v", got)
+	}
+
+	if err := svc.WriteStatus(OperationStatus{
+		OperationID:   "op-stale-fail",
+		State:         StateFailed,
+		Progress:      55,
+		FailedStage:   "recreating",
+		FromVersion:   "v0.24.0",
+		TargetVersion: "0.25.0",
+		UpdatedAt:     time.Now().UTC().Add(-25 * time.Hour),
+	}); err != nil {
+		t.Fatalf("WriteStatus stale: %v", err)
+	}
+	if got := svc.ReadStatus(); got.State != StateIdle {
+		t.Fatalf("expected StateIdle for >24h failed status, got %+v", got)
+	}
+}
+
+func TestUpdaterApplyRaceAndSidecarErrorMapping(t *testing.T) {
+	// Apply writes pulling(25) BEFORE dispatch (no backward overwrite) and maps 409 / 503 properly.
+	digest := "sha256:" + strings.Repeat("1", 64)
+	ghSrv := newTestReleaseFixtureServer(t, digest)
+	defer ghSrv.Close()
+
+	var execMode atomic.Int32 // 0=advance-status-202, 1=409, 2=503
+	execStateDir := filepath.Join(t.TempDir(), "update")
+	execSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "version": "v0.1.0"})
+			return
+		}
+		switch execMode.Load() {
+		case 0:
+			// Simulate sidecar advancing status.json to recreating(55) before returning 202.
+			_ = writeStatusAtomically(execStateDir, OperationStatus{
+				OperationID:   "op-sidecar-fast",
+				State:         StateRecreating,
+				Progress:      55,
+				FromVersion:   "v0.1.0",
+				TargetVersion: "0.2.0",
+				Message:       "Recreating container",
+				UpdatedAt:     time.Now().UTC(),
+			})
+			w.WriteHeader(http.StatusAccepted)
+		case 1:
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte("update already in progress"))
+		case 2:
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("sidecar down"))
+		}
+	}))
+	defer execSrv.Close()
+
+	svcApply := NewService(Options{
+		Build:         BuildInfo{Version: "v0.1.0"},
+		CheckEnabled:  true,
+		GitHubAPIBase: ghSrv.URL,
+		ExecutorURL:   execSrv.URL + "/apply",
+		ExecutorMode:  "sidecar",
+		StateDir:      execStateDir,
+	})
+	info := svcApply.GetInfo(context.Background(), 0)
+	if !info.ExecutorUpdateRecommended {
+		t.Fatalf("expected ExecutorUpdateRecommended=true when executor v0.1.0 < latest 0.2.0, got %+v", info)
+	}
+
+	if _, err := svcApply.Apply(context.Background(), ApplyRequest{TargetVersion: "0.2.0"}, 0); err != nil {
+		t.Fatalf("Apply fast sidecar: %v", err)
+	}
+	persisted := svcApply.ReadStatus()
+	if persisted.State != StateRecreating || persisted.Progress != 55 {
+		t.Fatalf("Apply must not overwrite sidecar's newer recreating(55) status backwards, got %+v", persisted)
+	}
+
+	// Reset to idle and verify 409 -> ErrUpdateInProgress + preserved stage progress & FailedStage.
+	_ = svcApply.WriteStatus(OperationStatus{State: StateIdle})
+	execMode.Store(1)
+	if _, err := svcApply.Apply(context.Background(), ApplyRequest{TargetVersion: "0.2.0"}, 0); !errors.Is(err, ErrUpdateInProgress) {
+		t.Fatalf("expected ErrUpdateInProgress on sidecar 409, got %v", err)
+	}
+	failedSt := svcApply.ReadStatus()
+	if failedSt.State != StateFailed || failedSt.FailedStage != string(StatePulling) || failedSt.Progress != 25 {
+		t.Fatalf("expected StateFailed with FailedStage=pulling and Progress=25, got %+v", failedSt)
+	}
+
+	// Verify 503 -> ErrExecutorUnavailable.
+	_ = svcApply.WriteStatus(OperationStatus{State: StateIdle})
+	execMode.Store(2)
+	if _, err := svcApply.Apply(context.Background(), ApplyRequest{TargetVersion: "0.2.0"}, 0); !errors.Is(err, ErrExecutorUnavailable) {
+		t.Fatalf("expected ErrExecutorUnavailable on sidecar 503, got %v", err)
+	}
+}

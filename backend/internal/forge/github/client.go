@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -305,7 +307,7 @@ func (c *Client) doRawWithAuth(ctx context.Context, authHeader, method, path str
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return 0, "", fmt.Errorf("github %s %s: %w", method, path, err)
+		return 0, "", classifyTransportError("github", method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -315,10 +317,7 @@ func (c *Client) doRawWithAuth(ctx context.Context, authHeader, method, path str
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg := extractErrorMessage(raw, resp.Status)
-		if resp.StatusCode == http.StatusNotFound {
-			return resp.StatusCode, msg, fmt.Errorf("%w: %s", domain.ErrNotFound, msg)
-		}
-		return resp.StatusCode, msg, fmt.Errorf("github %s %s returned %d: %s", method, path, resp.StatusCode, msg)
+		return resp.StatusCode, msg, classifyHTTPError("github", method, path, resp.StatusCode, msg)
 	}
 	if out != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
@@ -326,6 +325,30 @@ func (c *Client) doRawWithAuth(ctx context.Context, authHeader, method, path str
 		}
 	}
 	return resp.StatusCode, "", nil
+}
+
+func classifyTransportError(provider, method, path string, err error) error {
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+		return fmt.Errorf("%w: %s %s %s: %w", domain.ErrUpstreamTimeout, provider, method, path, err)
+	}
+	if errors.Is(err, context.Canceled) {
+		return fmt.Errorf("%s %s %s: %w", provider, method, path, err)
+	}
+	return fmt.Errorf("%w: %s %s %s: %w", domain.ErrUpstreamUnavailable, provider, method, path, err)
+}
+
+func classifyHTTPError(provider, method, path string, statusCode int, msg string) error {
+	switch {
+	case statusCode == http.StatusNotFound:
+		return fmt.Errorf("%w: %s", domain.ErrNotFound, msg)
+	case statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden:
+		return fmt.Errorf("%w: %s %s %s returned %d: %s", domain.ErrPermissionDenied, provider, method, path, statusCode, msg)
+	case statusCode == http.StatusTooManyRequests || statusCode >= http.StatusInternalServerError:
+		return fmt.Errorf("%w: %s %s %s returned %d: %s", domain.ErrUpstreamUnavailable, provider, method, path, statusCode, msg)
+	default:
+		return fmt.Errorf("%s %s %s returned %d: %s", provider, method, path, statusCode, msg)
+	}
 }
 
 func extractErrorMessage(raw []byte, fallback string) string {

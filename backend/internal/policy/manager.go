@@ -4,6 +4,7 @@ package policy
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -60,7 +61,14 @@ func (m *Manager) notifyChanged() {
 	fns := append([]OnChangeFunc(nil), m.onChange...)
 	m.onChangeMu.RUnlock()
 	for _, fn := range fns {
-		go fn()
+		go func(cb OnChangeFunc) {
+			defer func() {
+				if r := recover(); r != nil {
+					slog.Error("panic in policy change callback", "panic", r)
+				}
+			}()
+			cb()
+		}(fn)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -60,6 +61,11 @@ type Server struct {
 	runtimeInfo        RuntimeInfo
 	cursorKeyOnce      sync.Once
 	cursorKey          []byte
+	backupMu           sync.Mutex
+	readyProbeMu       sync.Mutex
+	readyProbeAt       time.Time
+	readyProbeOK       bool
+	readyProbeBot      forge.User
 }
 
 var _ generated.StrictServerInterface = (*Server)(nil)
@@ -194,17 +200,17 @@ func (s *Server) GetHealth(_ context.Context, _ generated.GetHealthRequestObject
 	}, nil
 }
 
+const readyProbeCacheTTL = 5 * time.Second
+
 // GetReady verifies database and forge connectivity for readiness probes.
 func (s *Server) GetReady(ctx context.Context, _ generated.GetReadyRequestObject) (generated.GetReadyResponseObject, error) {
+	gc, hasGin := ctx.(*gin.Context)
 	ctx = requestContext(ctx)
-	dbOK := s.store.Ping(ctx) == nil
-	bot, ready := s.engine.BotUser()
-	forgeOK := ready
-	if !forgeOK {
-		if u, err := s.engine.ProbeForge(ctx); err == nil {
-			bot = u
-			forgeOK = true
-		}
+	dbOK := s.store != nil && s.store.Ping(ctx) == nil
+	bot, forgeOK := s.probeForgeReadyCached(ctx)
+	if hasGin && gc != nil {
+		gc.Header("X-MergeRail-DB-OK", strconv.FormatBool(dbOK))
+		gc.Header("X-MergeRail-Forge-OK", strconv.FormatBool(forgeOK))
 	}
 	if !dbOK || !forgeOK {
 		return generated.GetReady503JSONResponse(buildErrorResponse(ctx, "not_ready", "database or forge connectivity check failed")), nil
@@ -215,6 +221,30 @@ func (s *Server) GetReady(ctx context.Context, _ generated.GetReadyRequestObject
 		ForgeOk:  forgeOK,
 		BotLogin: bot.Login,
 	}, nil
+}
+
+func (s *Server) probeForgeReadyCached(ctx context.Context) (forge.User, bool) {
+	if s.engine == nil {
+		return forge.User{}, false
+	}
+	if bot, ok := s.engine.BotUser(); ok {
+		return bot, true
+	}
+	s.readyProbeMu.Lock()
+	defer s.readyProbeMu.Unlock()
+	if bot, ok := s.engine.BotUser(); ok {
+		return bot, true
+	}
+	if !s.readyProbeAt.IsZero() && time.Since(s.readyProbeAt) < readyProbeCacheTTL {
+		return s.readyProbeBot, s.readyProbeOK
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	u, err := s.engine.ProbeForge(probeCtx)
+	s.readyProbeAt = time.Now()
+	s.readyProbeOK = err == nil
+	s.readyProbeBot = u
+	return u, err == nil
 }
 
 // ValidateAdminToken checks a supplied token against MERGERAIL_ADMIN_TOKEN in constant time.

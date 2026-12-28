@@ -19,4 +19,7 @@ var (
 	ErrForbidden           = errors.New("forbidden")
 	ErrTokenReused         = errors.New("refresh token reuse detected")
 	ErrLastAdmin           = errors.New("cannot disable or demote the last active administrator")
+	ErrUpstreamUnavailable = errors.New("upstream service unavailable")
+	ErrUpstreamTimeout     = errors.New("upstream request timed out")
+	ErrServiceUnavailable  = errors.New("service unavailable")
 )

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCommandPaletteShortcut, useMediaQuery } from '@gewuyou/gkit-ui'
@@ -24,8 +24,9 @@ import {
 } from './AppShellSidebar'
 import { CommandPalette } from './CommandPalette'
 import { ToastBanner } from './ToastBanner'
-import { UpdateDialog } from './UpdateDialog'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
+
+const UpdateDialog = lazy(() => import('./UpdateDialog').then((m) => ({ default: m.UpdateDialog })))
 
 interface AppShellProps {
   authRequired: boolean
@@ -33,8 +34,16 @@ interface AppShellProps {
 }
 
 export function AppShell({ authRequired, user }: AppShellProps) {
-  const { locale, sidebarCollapsed, toggleSidebar, setUpdateModalOpen, setCommandOpen, toast, clearToast } =
-    useUIStore()
+  const {
+    locale,
+    sidebarCollapsed,
+    toggleSidebar,
+    updateModalOpen,
+    setUpdateModalOpen,
+    setCommandOpen,
+    toast,
+    clearToast,
+  } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
   const location = useLocation()
@@ -264,7 +273,11 @@ export function AppShell({ authRequired, user }: AppShellProps) {
           onOpenUpdateModal={() => setUpdateModalOpen(true)}
         />
 
-        <UpdateDialog />
+        {updateModalOpen && (
+          <Suspense fallback={null}>
+            <UpdateDialog />
+          </Suspense>
+        )}
         <CommandPalette />
         <ToastBanner toast={toast} onDismiss={clearToast} />
       </div>

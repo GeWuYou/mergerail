@@ -16,6 +16,9 @@ import (
 
 // BeginPasskeyLogin starts a WebAuthn discoverable passkey authentication ceremony.
 func (s *Server) BeginPasskeyLogin(ctx context.Context, _ generated.BeginPasskeyLoginRequestObject) (generated.BeginPasskeyLoginResponseObject, error) {
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	ginCtx, _ := ctx.(*gin.Context)
 	var httpReq *http.Request
 	if ginCtx != nil {
@@ -47,6 +50,9 @@ func (s *Server) BeginPasskeyLogin(ctx context.Context, _ generated.BeginPasskey
 
 // FinishPasskeyLogin completes a WebAuthn passkey login ceremony and issues a session.
 func (s *Server) FinishPasskeyLogin(ctx context.Context, request generated.FinishPasskeyLoginRequestObject) (generated.FinishPasskeyLoginResponseObject, error) {
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	ginCtx, _ := ctx.(*gin.Context)
 	var httpReq *http.Request
 	var ua, ip string
@@ -123,6 +129,9 @@ func (s *Server) ListPasskeys(ctx context.Context, _ generated.ListPasskeysReque
 
 // BeginPasskeyRegistration starts a WebAuthn passkey registration ceremony for the authenticated user.
 func (s *Server) BeginPasskeyRegistration(ctx context.Context, _ generated.BeginPasskeyRegistrationRequestObject) (generated.BeginPasskeyRegistrationResponseObject, error) {
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	ginCtx, _ := ctx.(*gin.Context)
 	var httpReq *http.Request
 	if ginCtx != nil {
@@ -152,6 +161,9 @@ func (s *Server) BeginPasskeyRegistration(ctx context.Context, _ generated.Begin
 
 // FinishPasskeyRegistration verifies and stores a newly registered WebAuthn passkey.
 func (s *Server) FinishPasskeyRegistration(ctx context.Context, request generated.FinishPasskeyRegistrationRequestObject) (generated.FinishPasskeyRegistrationResponseObject, error) {
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	if ginCtx, ok := ctx.(*gin.Context); ok && ginCtx != nil {
 		if !s.authSvc.CheckTrustedOrigin(ginCtx.Request) {
 			return nil, domain.ErrForbidden

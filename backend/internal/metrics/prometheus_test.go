@@ -389,3 +389,31 @@ func TestPrometheusP95LatencyAndOldestQueuedAge(t *testing.T) {
 		}
 	}
 }
+
+func TestPrometheusNilEngineAndNilStoreGuards(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	st := sqlite.OpenTest(t)
+	pm, err := policy.NewManager(ctx, st, noopForge{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// nil engine renders 200 without panicking.
+	r1 := gin.New()
+	r1.GET("/metrics", metrics.NewHandler("v1.0.0", "gitea", st, pm, nil))
+	rec1 := httptest.NewRecorder()
+	r1.ServeHTTP(rec1, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("expected 200 with nil engine, got %d", rec1.Code)
+	}
+
+	// nil store returns 503 without panicking.
+	r2 := gin.New()
+	r2.GET("/metrics", metrics.NewHandler("v1.0.0", "gitea", nil, pm, nil))
+	rec2 := httptest.NewRecorder()
+	r2.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec2.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 with nil store, got %d", rec2.Code)
+	}
+}

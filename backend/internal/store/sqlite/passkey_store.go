@@ -48,6 +48,9 @@ func (s *Store) CreatePasskey(ctx context.Context, pk domain.PasskeyCredential) 
 		pk.SignCount, string(transportsJSON), boolToInt(pk.BackupEligible), boolToInt(pk.BackupState), boolToInt(pk.CloneWarning),
 		pk.CredentialJSON, formatTime(pk.CreatedAt))
 	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") && strings.Contains(err.Error(), "credential_id") {
+			return domain.PasskeyCredential{}, fmt.Errorf("%w: passkey credential already registered", domain.ErrVersionConflict)
+		}
 		return domain.PasskeyCredential{}, err
 	}
 	pk.Transports = transports
@@ -179,6 +182,9 @@ func (s *Store) RenamePasskey(ctx context.Context, id string, ownerUserID string
 		&pk.ID, &pk.UserID, &pk.Username, &pk.Name, &pk.CredentialID, &pk.PublicKey, &pk.AttestationType, &pk.AAGUID,
 		&pk.SignCount, &transportsRaw, &beInt, &bsInt, &cwInt, &pk.CredentialJSON, &lastUsed, &createdAt)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.PasskeyCredential{}, fmt.Errorf("%w: passkey %s", domain.ErrNotFound, id)
+		}
 		return domain.PasskeyCredential{}, err
 	}
 	hydratePasskey(&pk, transportsRaw, beInt, bsInt, cwInt, lastUsed, createdAt)

@@ -46,7 +46,13 @@ func main() {
 	addr := envOr("MERGERAIL_UPDATER_ADDR", ":8091")
 	target := envOr("MERGERAIL_UPDATER_TARGET_CONTAINER", "mergerail")
 	allowedImage := envOr("MERGERAIL_UPDATER_ALLOWED_IMAGE", "ghcr.io/gewuyou/mergerail")
-	healthURL := envOr("MERGERAIL_UPDATER_HEALTH_URL", fmt.Sprintf("http://%s:8090/api/v1/health", target))
+	rawHealthURL := envOr("MERGERAIL_UPDATER_HEALTH_URL", fmt.Sprintf("http://%s:8090/api/v1/health", target))
+	rawReadyURL := strings.TrimSpace(os.Getenv("MERGERAIL_UPDATER_READY_URL"))
+	healthURL, readyURL, urlWarn := normalizeHealthAndReadyURLs(rawHealthURL, rawReadyURL)
+	if urlWarn != "" {
+		logger.Warn(urlWarn, "health_url", healthURL, "ready_url", readyURL)
+	}
+	healthTimeout := parseHealthTimeout(os.Getenv("MERGERAIL_UPDATER_HEALTH_TIMEOUT"), logger)
 	stateDir := envOr("MERGERAIL_UPDATER_STATE_DIR", "/data/update")
 	socketPath := envOr("MERGERAIL_UPDATER_DOCKER_SOCKET", "/var/run/docker.sock")
 	cleanupDefault := envBoolOr("MERGERAIL_UPDATER_CLEANUP_DEFAULT", true)
@@ -57,9 +63,10 @@ func main() {
 		targetContainer: target,
 		allowedImage:    allowedImage,
 		healthURL:       healthURL,
+		readyURL:        readyURL,
 		stateDir:        stateDir,
 		cleanupDefault:  &cleanupDefault,
-		healthTimeout:   45 * time.Second,
+		healthTimeout:   healthTimeout,
 		pollInterval:    time.Second,
 		logger:          logger,
 	}
@@ -98,7 +105,7 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Warn("updater http shutdown error", "error", err)
 	}
-	drainCtx, drainCancel := context.WithTimeout(context.Background(), 25*time.Second)
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), 80*time.Second)
 	defer drainCancel()
 	if err := exec.Wait(drainCtx); err != nil {
 		logger.Warn("updater execution did not finish before shutdown deadline", "error", err)
@@ -161,6 +168,27 @@ func isAuthorizedBearer(header, token string) bool {
 		return false
 	}
 	return subtle.ConstantTimeCompare([]byte(strings.TrimSpace(auth[7:])), []byte(token)) == 1
+}
+
+func parseHealthTimeout(raw string, logger *slog.Logger) time.Duration {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return defaultHealthTimeout
+	}
+	d, err := time.ParseDuration(trimmed)
+	if err != nil {
+		if logger != nil {
+			logger.Warn("invalid MERGERAIL_UPDATER_HEALTH_TIMEOUT; using default", "value", trimmed, "default", defaultHealthTimeout.String(), "error", err)
+		}
+		return defaultHealthTimeout
+	}
+	if d < minHealthTimeout {
+		if logger != nil {
+			logger.Warn("MERGERAIL_UPDATER_HEALTH_TIMEOUT below minimum; clamping", "value", trimmed, "minimum", minHealthTimeout.String())
+		}
+		return minHealthTimeout
+	}
+	return d
 }
 
 func envOr(k, fallback string) string {

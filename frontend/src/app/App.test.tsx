@@ -267,6 +267,53 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     cleanup()
   })
 
+  it('renders retryable error feedback and does not mount AppShell when /api/v1/auth/me fails', async () => {
+    useUIStore.getState().setLocale('en')
+    let attempts = 0
+    const fetchMock = vi.fn().mockImplementation((input: string | URL) => {
+      const url = String(input)
+      if (url.includes('/api/v1/auth/me')) {
+        attempts += 1
+        if (attempts === 1) {
+          return Promise.resolve({
+            ok: false,
+            status: 503,
+            text: async () => JSON.stringify({ code: 'service_unavailable', message: 'Backend unavailable' }),
+          })
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              auth_required: true,
+              authenticated: false,
+              oauth_forge_enabled: false,
+              admin_token_enabled: true,
+            }),
+        })
+      }
+      if (url.includes('/api/v1/auth/refresh')) {
+        return Promise.resolve({ ok: false, status: 401, text: async () => JSON.stringify({ code: 'unauthorized' }) })
+      }
+      return Promise.resolve({ ok: true, status: 200, text: async () => '{}' })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App client={new QueryClient({ defaultOptions: { queries: { retry: false } } })} />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Unable to verify authentication status')
+    expect(screen.queryByTestId('realtime-status-badge')).not.toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/api/v1/overview'), expect.anything())
+
+    fireEvent.click(screen.getByRole('button', { name: /Retry/i }))
+    await waitFor(() => {
+      expect(attempts).toBe(2)
+      expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument()
+    })
+  })
+
   it('renders auth gate with Forge OAuth2 button when oauth_forge_enabled is true', async () => {
     vi.stubGlobal(
       'fetch',

@@ -32,6 +32,8 @@ export function DashboardPage() {
   const qc = useQueryClient()
   const { can } = useAuthCapabilities()
   const canOperateQueues = can('queues.operate')
+  const canReadQueues = can('queues.read')
+  const canReadEvents = can('events.read')
 
   const [timeWindow, setTimeWindow] = useState<TimeWindow>('7d')
   const [selectedRepo, setSelectedRepo] = useState<string>('')
@@ -63,11 +65,13 @@ export function DashboardPage() {
   } = useQuery({
     queryKey: ['queues'],
     queryFn: api.listQueues,
+    enabled: canReadQueues,
     refetchInterval: fastPollMs,
   })
   const { data: eventsData, isLoading: loadingEvents } = useQuery({
     queryKey: ['dashboard-recent-events', selectedRepo],
     queryFn: () => api.listEvents({ repo: selectedRepo || undefined, limit: 8 }),
+    enabled: canReadEvents,
     refetchInterval: eventsPollMs,
   })
   const { data: updateInfo } = useQuery({
@@ -118,7 +122,8 @@ export function DashboardPage() {
   ]
   const activeWindowLabel = windowTabs.find((w) => w.id === timeWindow)?.label ?? timeWindow
 
-  const hasCoreError = (overviewError && !overview) || (analyticsError && !analytics) || (queuesError && !queuesData)
+  const hasCoreError =
+    (overviewError && !overview) || (analyticsError && !analytics) || (canReadQueues && queuesError && !queuesData)
 
   const alerts: { key: string; tone: 'warning' | 'danger'; text: string; to: string; linkLabel: string }[] = []
   if (overview && !overview.global_enabled) {

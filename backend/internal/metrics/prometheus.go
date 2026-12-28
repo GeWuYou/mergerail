@@ -3,6 +3,7 @@ package metrics
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"runtime"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/GeWuYou/mergerail/internal/policy"
 	"github.com/GeWuYou/mergerail/internal/runnermon"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
@@ -79,8 +81,14 @@ func NewHandlerWithOptions(version, forgeType string, st store.Store, pm *policy
 			return
 		}
 
-		payload, statusCode := renderMetrics(c.Request.Context(), now, version, forgeType, st, pm, eng, rm, opts.SSEStats)
+		payload, statusCode, err := renderMetrics(c.Request.Context(), now, version, forgeType, st, pm, eng, rm, opts.SSEStats)
+		if err != nil && errors.Is(err, context.Canceled) {
+			return
+		}
 		if statusCode != http.StatusOK {
+			if statusCode >= http.StatusInternalServerError {
+				httpresponse.RecordFailure(c, err)
+			}
 			c.String(statusCode, string(payload))
 			return
 		}
@@ -99,16 +107,19 @@ func renderMetrics(
 	eng *scheduler.Engine,
 	rm RunnerSnapshotProvider,
 	sseStats SSEStatsProvider,
-) ([]byte, int) {
+) ([]byte, int, error) {
+	if st == nil || pm == nil {
+		return []byte("# metrics service unavailable\n"), http.StatusServiceUnavailable, domain.ErrServiceUnavailable
+	}
 	gp := pm.Global()
 	pools := pm.Pools()
 	openItems, err := st.ListOpenQueueItems(ctx)
 	if err != nil {
-		return []byte("# error collecting queue items\n"), http.StatusInternalServerError
+		return []byte("# error collecting queue items\n"), http.StatusInternalServerError, err
 	}
 	activeBatches, err := st.ListActiveBatches(ctx)
 	if err != nil {
-		return []byte("# error collecting active batches\n"), http.StatusInternalServerError
+		return []byte("# error collecting active batches\n"), http.StatusInternalServerError, err
 	}
 	knownRepos, _ := st.ListKnownRepos(ctx)
 	eventsByKind, _ := st.CountAllEventsByKind(ctx)
@@ -134,10 +145,13 @@ func renderMetrics(
 	activeHeads, queuedItems := countOpenQueueItems(openItems)
 	managedRepos, pausedRepos := countManagedRepos(gp, pm, knownRepos)
 	botLogin := ""
-	if u, ok := eng.BotUser(); ok {
-		botLogin = u.Login
+	var rt scheduler.RuntimeSnapshot
+	if eng != nil {
+		if u, ok := eng.BotUser(); ok {
+			botLogin = u.Login
+		}
+		rt = eng.RuntimeSnapshot()
 	}
-	rt := eng.RuntimeSnapshot()
 
 	var b strings.Builder
 	b.Grow(4096)
@@ -167,7 +181,7 @@ func renderMetrics(
 	writeOperationalMetrics(&b, storageStats, hasStorageStats, sseSubscribers)
 	writeRuntimeMetrics(&b)
 
-	return []byte(b.String()), http.StatusOK
+	return []byte(b.String()), http.StatusOK, nil
 }
 
 func loadDurationSamples(ctx context.Context, st store.Store, since time.Time) []store.CompletedDurationSample {
