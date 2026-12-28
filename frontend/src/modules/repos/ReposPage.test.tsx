@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { api, type RepoDiagnostic } from '@/api/client'
+import { TooltipProvider } from '@/components/ui/controls'
 import { ReposPage } from './ReposPage'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -50,11 +51,13 @@ describe('ReposPage table restructure, filter chips & shared pagination', () => 
   it('renders dedicated Enrollment & Status column, paginates 25 repos, and filters via status chips', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
-      <MemoryRouter initialEntries={['/repos']}>
-        <QueryClientProvider client={client}>
-          <ReposPage />
-        </QueryClientProvider>
-      </MemoryRouter>,
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/repos']}>
+          <QueryClientProvider client={client}>
+            <ReposPage />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </TooltipProvider>,
     )
 
     // Wait for table header with 6 dedicated columns

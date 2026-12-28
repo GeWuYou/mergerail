@@ -12,6 +12,8 @@ export type { A11yGovernanceOptions, A11yRuleId, A11yViolation }
 
 const MERGERAIL_A11Y_OPTIONS: A11yGovernanceOptions = {
   buttonTags: ['button', 'Button'],
+  forbidNestedTooltipProvider: true,
+  tooltipProviderRootFiles: ['src/components/layout/AppShell.tsx', 'src/components/layout/AuthGate.tsx'],
 }
 
 export function checkA11yFile(
