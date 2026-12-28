@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, type AuditEvent, type DiagnosticBriefResponse, type RepoDiagnostic } from '@/api/client'
+import { TooltipProvider } from '@/components/ui/controls'
 import { formatDateTime } from '@/lib/utils'
 import { useUIStore } from '@/stores/uiStore'
 import { RepoOnboardingDialog } from './RepoOnboardingDialog'
@@ -80,9 +81,11 @@ function brief(enqueuedAt = '2026-12-19T09:00:00Z'): DiagnosticBriefResponse {
 function renderWithProviders(content: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>{content}</QueryClientProvider>
-    </MemoryRouter>,
+    <TooltipProvider>
+      <MemoryRouter>
+        <QueryClientProvider client={client}>{content}</QueryClientProvider>
+      </MemoryRouter>
+    </TooltipProvider>,
   )
 }
 

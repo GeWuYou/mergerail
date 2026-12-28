@@ -13,7 +13,7 @@ import {
 } from '@/components/data'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { AppSelect, ConfirmDialog, EmptyState, PageHeader, Tooltip, TooltipProvider } from '@/components/ui/controls'
+import { AppSelect, ConfirmDialog, EmptyState, PageHeader, Tooltip } from '@/components/ui/controls'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn, formatDateTime } from '@/lib/utils'
 import { resolveApiErrorMessage } from '@/api/clientError'
@@ -234,14 +234,12 @@ export function ReposPage() {
               <ClipboardCheck className="h-3.5 w-3.5" />
               {t.repos.onboarding.action}
             </Button>
-            <TooltipProvider>
-              <Tooltip content={t.repos.syncForgeTooltip} side="bottom">
-                <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
-                  <RefreshCw className={cn('h-3.5 w-3.5', isFetching && 'animate-spin')} />
-                  <span>{t.repos.syncForge}</span>
-                </Button>
-              </Tooltip>
-            </TooltipProvider>
+            <Tooltip content={t.repos.syncForgeTooltip} side="bottom">
+              <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
+                <RefreshCw className={cn('h-3.5 w-3.5', isFetching && 'animate-spin')} />
+                <span>{t.repos.syncForge}</span>
+              </Button>
+            </Tooltip>
           </div>
         }
       />

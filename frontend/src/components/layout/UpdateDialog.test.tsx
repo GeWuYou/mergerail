@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { api, type UpdateInfoResponse } from '@/api/client'
+import { TooltipProvider } from '@/components/ui/controls'
 import { UpdateDialog } from './UpdateDialog'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -73,9 +74,11 @@ describe('UpdateDialog cleanup controls and summary', () => {
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
-      <QueryClientProvider client={client}>
-        <UpdateDialog />
-      </QueryClientProvider>,
+      <TooltipProvider>
+        <QueryClientProvider client={client}>
+          <UpdateDialog />
+        </QueryClientProvider>
+      </TooltipProvider>,
     )
 
     const checkbox = await screen.findByTestId('update-cleanup-checkbox')
@@ -133,9 +136,11 @@ describe('UpdateDialog cleanup controls and summary', () => {
 
       const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
       render(
-        <QueryClientProvider client={client}>
-          <UpdateDialog />
-        </QueryClientProvider>,
+        <TooltipProvider>
+          <QueryClientProvider client={client}>
+            <UpdateDialog />
+          </QueryClientProvider>
+        </TooltipProvider>,
       )
 
       const summaryEl = await screen.findByTestId('update-cleanup-summary')

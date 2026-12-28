@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCommandPaletteShortcut, useMediaQuery } from '@gewuyou/gkit-ui'
 import { ArrowUpCircle } from 'lucide-react'
 import { api, type UserProfile } from '@/api/client'
 import { CONSOLE_ROUTES } from '@/app/routeManifest'
@@ -32,33 +33,13 @@ interface AppShellProps {
   user?: UserProfile
 }
 
-function useIsDesktopViewport(): boolean {
-  const [isDesktop, setIsDesktop] = useState(
-    () =>
-      typeof window === 'undefined' ||
-      typeof window.matchMedia !== 'function' ||
-      window.matchMedia('(min-width: 1024px)').matches,
-  )
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
-    const mq = window.matchMedia('(min-width: 1024px)')
-    const onChange = (event: MediaQueryListEvent) => setIsDesktop(event.matches)
-    setIsDesktop(mq.matches)
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
-  }, [])
-
-  return isDesktop
-}
-
 export function AppShell({ authRequired, user }: AppShellProps) {
   const { locale, sidebarCollapsed, setUpdateModalOpen, setCommandOpen, toast, clearToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
   const location = useLocation()
   const { isAdmin } = useAuthCapabilities()
-  const isDesktop = useIsDesktopViewport()
+  const isDesktop = useMediaQuery('(min-width: 1024px)', true)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [moreSheetOpen, setMoreSheetOpen] = useState(false)
   const mainScrollRef = useRef<HTMLDivElement | null>(null)
@@ -84,16 +65,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   })
 
   // Cmd/Ctrl + K shortcut for Command Palette
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setCommandOpen(true)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [setCommandOpen])
+  useCommandPaletteShortcut(() => setCommandOpen(true))
 
   async function handleLogout() {
     await api.logout()

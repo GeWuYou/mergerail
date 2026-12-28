@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AppCodeBlock, AppStatCard } from '@gewuyou/gkit-ui'
 import {
   AlertTriangle,
   ArrowUpCircle,
-  Check,
-  Copy,
   ExternalLink,
   Loader2,
   RefreshCw,
@@ -48,7 +47,6 @@ export function UpdateDialog() {
 
   const [forceWhenBusy, setForceWhenBusy] = useState(false)
   const [cleanupOldArtifacts, setCleanupOldArtifacts] = useState(true)
-  const [copied, setCopied] = useState(false)
   const [watchingTarget, setWatchingTarget] = useState<string | null>(null)
   const [reconnecting, setReconnecting] = useState(false)
   const [upgradedReady, setUpgradedReady] = useState(false)
@@ -156,22 +154,11 @@ export function UpdateDialog() {
       .slice(0, 30)
   }, [info?.release_notes])
 
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(manualCommand)
-      setCopied(true)
-      showToast('success', t.status.copied)
-      window.setTimeout(() => setCopied(false), 2000)
-    } catch {
-      showToast('error', t.status.clipboardUnavailable)
-    }
-  }
-
   const isSucceeded = upgradedReady || activeOp?.state === 'succeeded'
 
   return (
     <Dialog open={updateModalOpen} onOpenChange={setUpdateModalOpen}>
-      <DialogContent className="sm:w-[min(94vw,40rem)]">
+      <DialogContent size="xl">
         <DialogHeader>
           <div className="flex items-center gap-2.5">
             <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)]">
@@ -187,35 +174,28 @@ export function UpdateDialog() {
         <div className="mt-5 space-y-4">
           {/* Version summary grid */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3">
-              <div className="text-xs text-[var(--app-fg-muted)]">{t.update.currentVersion}</div>
-              <div className="text-sm font-semibold font-mono mt-1 text-[var(--app-fg)]">
-                {info?.current_version || '—'}
-              </div>
-            </div>
-            <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3">
-              <div className="text-xs text-[var(--app-fg-muted)]">{t.update.latestVersion}</div>
-              <div className="text-sm font-semibold font-mono mt-1 flex items-center gap-1.5">
-                <span>{info?.latest_tag || '—'}</span>
-                {info?.update_available && <Badge variant="primary">{t.update.newBadge}</Badge>}
-              </div>
-            </div>
-            <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3">
-              <div className="text-xs text-[var(--app-fg-muted)]">{t.update.commit}</div>
-              <div className="text-sm font-mono mt-1 text-[var(--app-fg)]">
-                {info?.git_commit && info.git_commit !== 'unknown' ? shortSha(info.git_commit) : '—'}
-              </div>
-            </div>
-            <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3">
-              <div className="text-xs text-[var(--app-fg-muted)]">{t.update.channel}</div>
-              <div className="text-sm font-medium mt-1 text-[var(--app-fg)]">
-                {info?.channel === 'beta'
+            <AppStatCard label={t.update.currentVersion} value={info?.current_version || '—'} mono />
+            <AppStatCard
+              label={t.update.latestVersion}
+              value={info?.latest_tag || '—'}
+              mono
+              badge={info?.update_available ? <Badge variant="primary">{t.update.newBadge}</Badge> : undefined}
+            />
+            <AppStatCard
+              label={t.update.commit}
+              value={info?.git_commit && info.git_commit !== 'unknown' ? shortSha(info.git_commit) : '—'}
+              mono
+            />
+            <AppStatCard
+              label={t.update.channel}
+              value={
+                info?.channel === 'beta'
                   ? t.update.channelBeta
                   : info?.channel && info.channel !== 'stable'
                     ? info.channel
-                    : t.update.channelStable}
-              </div>
-            </div>
+                    : t.update.channelStable
+              }
+            />
           </div>
 
           {/* Status strip */}
@@ -399,24 +379,12 @@ export function UpdateDialog() {
             <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/50 p-3.5 space-y-2">
               <div className="text-xs font-semibold text-[var(--app-fg)]">{t.update.manualTitle}</div>
               <p className="text-xs text-[var(--app-fg-muted)]">{t.update.manualDesc}</p>
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                <AppScrollArea
-                  orientation="horizontal"
-                  className="w-full sm:flex-1 min-w-0 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)]"
-                >
-                  <code className="block whitespace-nowrap px-3 py-2 text-xs font-mono text-[var(--app-fg)]">
-                    {manualCommand}
-                  </code>
-                </AppScrollArea>
-                <Button size="sm" variant="outline" className="w-full sm:w-auto shrink-0" onClick={handleCopy}>
-                  {copied ? (
-                    <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                  <span>{copied ? t.status.copied : t.status.copy}</span>
-                </Button>
-              </div>
+              <AppCodeBlock
+                code={manualCommand}
+                scrollable
+                copyLabel={t.status.copy}
+                onCopied={() => showToast('success', t.status.copied)}
+              />
             </div>
           )}
         </div>
