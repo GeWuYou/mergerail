@@ -230,11 +230,11 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
                     </div>
                   }
                 >
-                  {({ onPointerEnter, onPointerLeave, triggerNode }) => (
+                  {({ onMouseEnter, onMouseLeave, triggerNode }) => (
                     <div
                       data-testid={`kpi-card-${m.key}`}
-                      onPointerEnter={onPointerEnter}
-                      onPointerLeave={onPointerLeave}
+                      onMouseEnter={onMouseEnter}
+                      onMouseLeave={onMouseLeave}
                       className="h-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3 sm:px-4 sm:py-3.5 flex items-start justify-between gap-2 sm:gap-3 min-w-0 transition-colors hover:bg-[var(--app-surface-hover)]"
                     >
                       <dl className="min-w-0 flex-1 m-0">

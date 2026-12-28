@@ -5,6 +5,7 @@
     "src/app/routeManifest.ts",
     "src/api/client.ts",
     "src/components/ui/*.tsx",
+    "src/components/data/*.{ts,tsx}",
     "src/lib/webauthn.ts",
     "checks/check-*.ts",
     "scripts/*.ts"

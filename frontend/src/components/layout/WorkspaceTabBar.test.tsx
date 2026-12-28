@@ -79,8 +79,8 @@ describe('WorkspaceTabBar & workspaceTabsStore', () => {
     expect(useUIStore.getState().pageTabsEnabled).toBe(true)
     renderTabs(['/'])
 
-    const homeTab = screen.getByRole('button', { name: /Dashboard/i })
-    expect(homeTab).toHaveAttribute('aria-current', 'page')
+    const homeTab = screen.getByRole('tab', { name: /Dashboard/i })
+    expect(homeTab).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByRole('button', { name: /Close Dashboard tab/i })).not.toBeInTheDocument()
   })
 
@@ -88,18 +88,18 @@ describe('WorkspaceTabBar & workspaceTabsStore', () => {
     const { container } = renderTabs(['/'])
 
     fireEvent.click(screen.getByText('go-queues-history'))
-    expect(screen.getByRole('button', { name: /^Live Queues/i })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('tab', { name: /^Live Queues/i })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText('3')).toBeInTheDocument()
 
     fireEvent.click(screen.getByText('go-repos'))
-    expect(screen.getByRole('button', { name: /^Repositories$/i })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('tab', { name: /^Repositories$/i })).toHaveAttribute('aria-selected', 'true')
 
     // Ceremony routes must not open workspace tabs.
     fireEvent.click(screen.getByText('go-ceremony'))
     expect(container.querySelectorAll('[data-workspace-tab]')).toHaveLength(3)
 
     // Clicking the Live Queues tab restores its saved ?tab=history query string.
-    fireEvent.click(screen.getByRole('button', { name: /^Live Queues/i }))
+    fireEvent.click(screen.getByRole('tab', { name: /^Live Queues/i }))
     expect(screen.getByTestId('location')).toHaveTextContent('/queues?tab=history')
   })
 
@@ -116,7 +116,7 @@ describe('WorkspaceTabBar & workspaceTabsStore', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/queues?tab=history')
 
     // Middle-click Live Queues wrapper closes it and navigates to Dashboard.
-    const queuesTab = screen.getByRole('button', { name: /^Live Queues/i })
+    const queuesTab = screen.getByRole('tab', { name: /^Live Queues/i })
     fireEvent(queuesTab.parentElement as HTMLElement, new MouseEvent('auxclick', { bubbles: true, button: 1 }))
     expect(container.querySelectorAll('[data-workspace-tab]')).toHaveLength(1)
     expect(screen.getByTestId('location')).toHaveTextContent('/')
@@ -127,7 +127,7 @@ describe('WorkspaceTabBar & workspaceTabsStore', () => {
 
     fireEvent.click(screen.getByText('go-queues-history'))
     fireEvent.click(screen.getByText('go-audit'))
-    expect(screen.getByRole('button', { name: /^Security Audit$/i })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /^Security Audit$/i })).toBeInTheDocument()
 
     // Role downgrade removes admin-only audit route.
     rerender(
@@ -137,7 +137,7 @@ describe('WorkspaceTabBar & workspaceTabsStore', () => {
         </Routes>
       </MemoryRouter>,
     )
-    expect(screen.queryByRole('button', { name: /^Security Audit$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /^Security Audit$/i })).not.toBeInTheDocument()
 
     // Alt+Digit1 switches to tab 0 (Dashboard).
     fireEvent.keyDown(window, { altKey: true, code: 'Digit1' })
@@ -150,11 +150,11 @@ describe('WorkspaceTabBar & workspaceTabsStore', () => {
     // Shortcut ignored while focused inside an input.
     const input = screen.getByLabelText('test-input')
     fireEvent.keyDown(input, { altKey: true, shiftKey: true, code: 'KeyW' })
-    expect(screen.getByRole('button', { name: /^Live Queues/i })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /^Live Queues/i })).toBeInTheDocument()
 
     // Alt+Shift+W closes active non-pinned tab when focus is not editable.
     fireEvent.keyDown(window, { altKey: true, shiftKey: true, code: 'KeyW' })
-    expect(screen.queryByRole('button', { name: /^Live Queues/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /^Live Queues/i })).not.toBeInTheDocument()
     expect(screen.getByTestId('location')).toHaveTextContent('/')
   })
 
@@ -167,20 +167,20 @@ describe('WorkspaceTabBar & workspaceTabsStore', () => {
     expect(container.querySelectorAll('[data-workspace-tab]')).toHaveLength(4)
 
     // Activate Repositories (index 2) and close right (removes Security Audit).
-    fireEvent.click(screen.getByRole('button', { name: /^Repositories$/i }))
+    fireEvent.click(screen.getByRole('tab', { name: /^Repositories$/i }))
     const actionsBtn = screen.getByRole('button', { name: 'Tab bar actions' })
     fireEvent.pointerDown(actionsBtn)
     fireEvent.click(actionsBtn)
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Close tabs to the right' }))
     expect(container.querySelectorAll('[data-workspace-tab]')).toHaveLength(3)
-    expect(screen.queryByRole('button', { name: /^Security Audit$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /^Security Audit$/i })).not.toBeInTheDocument()
 
     // Close Others keeps Dashboard + Repositories.
     fireEvent.pointerDown(actionsBtn)
     fireEvent.click(actionsBtn)
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Close other tabs' }))
     expect(container.querySelectorAll('[data-workspace-tab]')).toHaveLength(2)
-    expect(screen.queryByRole('button', { name: /^Live Queues/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /^Live Queues/i })).not.toBeInTheDocument()
 
     // Close All leaves only pinned Dashboard and navigates home.
     fireEvent.pointerDown(actionsBtn)
