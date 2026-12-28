@@ -1,5 +1,6 @@
-import { useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { usePageBounds, type PageBoundsPagination } from '@gewuyou/gkit-ui'
 
 export function useUrlPagination(pageSizes: readonly number[], defaultPageSize: number) {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -25,13 +26,15 @@ export function useUrlPagination(pageSizes: readonly number[], defaultPageSize: 
     [setSearchParams],
   )
 
+  const setPage = useCallback((p: number) => updateParams({ page: p <= 1 ? null : String(p) }), [updateParams])
+
   const buildPagination = (total: number) => ({
     mode: 'server' as const,
     page,
     pageSize,
     total,
     pageSizes,
-    onPageChange: (p: number) => updateParams({ page: p <= 1 ? null : String(p) }),
+    onPageChange: setPage,
     onPageSizeChange: (size: number) =>
       updateParams({
         pageSize: size === defaultPageSize ? null : String(size),
@@ -39,5 +42,23 @@ export function useUrlPagination(pageSizes: readonly number[], defaultPageSize: 
       }),
   })
 
-  return { searchParams, page, pageSize, updateParams, buildPagination }
+  return { searchParams, page, pageSize, setPage, updateParams, buildPagination }
+}
+
+/**
+ * Clamps a server-paginated view's active `page` when the authoritative server `total`
+ * shrinks (for example after merges, cancellations, or deletions), ignoring placeholder data.
+ */
+export function useServerPageBounds(
+  page: number,
+  pageSize: number,
+  total: number | undefined,
+  onPageChange: (page: number) => void,
+  isPlaceholder = false,
+) {
+  const pagination = useMemo<PageBoundsPagination | undefined>(
+    () => (total === undefined || isPlaceholder ? undefined : { page, pageSize, total }),
+    [isPlaceholder, page, pageSize, total],
+  )
+  usePageBounds({ page, pageSize, pagination, onPageChange })
 }

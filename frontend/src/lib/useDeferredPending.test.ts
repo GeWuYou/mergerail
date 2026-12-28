@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, renderHook } from '@testing-library/react'
-import { useDeferredPending } from './useDeferredPending'
+import { useDeferredPending, type DeferredPendingOptions } from './useDeferredPending'
 
 describe('useDeferredPending', () => {
   beforeEach(() => {
@@ -14,7 +14,8 @@ describe('useDeferredPending', () => {
   })
 
   it('never shows for pending states shorter than delayMs', () => {
-    const { result, rerender } = renderHook(({ pending }) => useDeferredPending(pending), {
+    const options: DeferredPendingOptions = { delayMs: 250, minVisibleMs: 500 }
+    const { result, rerender } = renderHook(({ pending }) => useDeferredPending(pending, options), {
       initialProps: { pending: true },
     })
 

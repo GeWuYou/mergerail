@@ -18,6 +18,7 @@ import { AppSelect, ConfirmDialog, EmptyState } from '@/components/ui/controls'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
+import { useServerPageBounds } from '@/lib/useUrlPagination'
 import { cn, formatDateTime, formatDuration, formatRelativeTime, shortSha } from '@/lib/utils'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
@@ -82,6 +83,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
     },
   })
 
+  useServerPageBounds(page, pageSize, data?.total, setPage, isPlaceholderData)
   const items = data?.items ?? []
   const total = data?.total ?? 0
 

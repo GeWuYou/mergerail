@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/badge'
 import { AppSelect, EmptyState, Input, PageHeader } from '@/components/ui/controls'
 import { ALL_EVENT_KINDS, getEventMeta } from '@/lib/eventMeta'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
-import { useUrlPagination } from '@/lib/useUrlPagination'
+import { useServerPageBounds, useUrlPagination } from '@/lib/useUrlPagination'
 import { cn, formatDateTime, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
@@ -27,7 +27,7 @@ const DEFAULT_PAGE_SIZE = 50
 export function AuditLogPage() {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
-  const { searchParams, page, pageSize, updateParams, buildPagination } = useUrlPagination(
+  const { searchParams, page, pageSize, setPage, updateParams, buildPagination } = useUrlPagination(
     PAGE_SIZES,
     DEFAULT_PAGE_SIZE,
   )
@@ -53,6 +53,7 @@ export function AuditLogPage() {
     refetchInterval: eventsPollMs,
   })
 
+  useServerPageBounds(page, pageSize, data?.total, setPage, isPlaceholderData)
   const events = data?.events ?? []
   const total = data?.total ?? events.length
 

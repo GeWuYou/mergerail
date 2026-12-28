@@ -628,3 +628,139 @@ func TestNotifierCacheAndSkipRules(t *testing.T) {
 		t.Fatalf("expected refreshed cache v0.11.0, got %+v (ok=%v)", cached, ok)
 	}
 }
+
+func newMockGitHubWebServer(t *testing.T, fixtures []mockReleaseFixture, latestStableTag string, leakedAuth *atomic.Bool) *httptest.Server {
+	t.Helper()
+	byTag := make(map[string]mockReleaseFixture, len(fixtures))
+	for _, f := range fixtures {
+		byTag[f.tag] = f
+	}
+	var webSrv *httptest.Server
+	webSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" && leakedAuth != nil {
+			leakedAuth.Store(true)
+		}
+		switch {
+		case r.URL.Path == "/GeWuYou/mergerail/releases/latest":
+			http.Redirect(w, r, webSrv.URL+"/GeWuYou/mergerail/releases/tag/"+latestStableTag, http.StatusFound)
+		case r.URL.Path == "/GeWuYou/mergerail/releases.atom":
+			var b strings.Builder
+			b.WriteString(`<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom">`)
+			for _, f := range fixtures {
+				fmt.Fprintf(&b, `<entry><id>tag:github.com,2008:Repository/1/%s</id><updated>2026-12-28T12:00:00Z</updated><link rel="alternate" type="text/html" href="%s/GeWuYou/mergerail/releases/tag/%s"/><title>%s</title></entry>`,
+					f.tag, webSrv.URL, f.tag, f.tag)
+			}
+			b.WriteString(`</feed>`)
+			w.Header().Set("Content-Type", "application/atom+xml")
+			_, _ = w.Write([]byte(b.String()))
+		case strings.HasPrefix(r.URL.Path, "/GeWuYou/mergerail/releases/download/"):
+			rest := strings.TrimPrefix(r.URL.Path, "/GeWuYou/mergerail/releases/download/")
+			parts := strings.SplitN(rest, "/", 2)
+			if len(parts) != 2 {
+				http.NotFound(w, r)
+				return
+			}
+			f, ok := byTag[parts[0]]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			switch parts[1] {
+			case checksumsAssetName:
+				_, _ = w.Write([]byte(f.checksumsContent))
+			case manifestAssetName:
+				_, _ = w.Write(f.manifestBytes)
+			case manifestShaAssetName:
+				_, _ = w.Write([]byte(f.manifestSha + "  release-manifest.json\n"))
+			case f.assetName:
+				_, _ = w.Write(f.archiveBytes)
+			default:
+				http.NotFound(w, r)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(webSrv.Close)
+	return webSrv
+}
+
+func TestRunAPIRateLimitFallbackStableBetaAndExplicitVersion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script smoke test requires Unix")
+	}
+
+	rateLimitedAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+	}))
+	defer rateLimitedAPI.Close()
+
+	fStable := makeValidFixture(t, "v0.14.0", runtime.GOOS, runtime.GOARCH, makeShellBinary("v0.14.0"), false)
+	fBeta := makeValidFixture(t, "v0.15.0-beta.2", runtime.GOOS, runtime.GOARCH, makeShellBinary("v0.15.0-beta.2"), true)
+	fPinned := makeValidFixture(t, "v0.13.0", runtime.GOOS, runtime.GOARCH, makeShellBinary("v0.13.0"), false)
+
+	var leakedAuth atomic.Bool
+	webSrv := newMockGitHubWebServer(t, []mockReleaseFixture{fPinned, fStable, fBeta}, "v0.14.0", &leakedAuth)
+
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "mergerail")
+	if err := os.WriteFile(exe, makeShellBinary("v0.12.0"), 0o755); err != nil {
+		t.Fatalf("write initial binary: %v", err)
+	}
+
+	// 1. Stable channel falls back to /releases/latest redirect and verifies manifest + SHA256SUMS.
+	res, err := Run(context.Background(), Options{
+		CurrentVersion:    "v0.12.0",
+		Channel:           "stable",
+		GitHubToken:       "secret-api-token",
+		GitHubAPIBase:     rateLimitedAPI.URL,
+		GitHubWebBase:     webSrv.URL,
+		AllowInsecureHTTP: true,
+		ExecutablePath:    exe,
+	})
+	if err != nil {
+		t.Fatalf("stable fallback Run failed: %v", err)
+	}
+	if !res.Updated || res.LatestTag != "v0.14.0" || !res.ManifestVerified {
+		t.Fatalf("unexpected stable fallback result: %+v", res)
+	}
+
+	// 2. Beta channel falls back to /releases.atom, selects highest SemVer prerelease, and upgrades.
+	res, err = Run(context.Background(), Options{
+		CurrentVersion:    "v0.14.0",
+		Channel:           "beta",
+		GitHubToken:       "secret-api-token",
+		GitHubAPIBase:     rateLimitedAPI.URL,
+		GitHubWebBase:     webSrv.URL,
+		AllowInsecureHTTP: true,
+		ExecutablePath:    exe,
+	})
+	if err != nil {
+		t.Fatalf("beta fallback Run failed: %v", err)
+	}
+	if !res.Updated || res.LatestTag != "v0.15.0-beta.2" || !res.ManifestVerified {
+		t.Fatalf("unexpected beta fallback result: %+v", res)
+	}
+
+	// 3. Explicit --version falls back to direct release download URLs and still fails closed on SHA-256.
+	res, err = Run(context.Background(), Options{
+		CurrentVersion:    "v0.15.0-beta.2",
+		TargetVersion:     "v0.13.0",
+		GitHubToken:       "secret-api-token",
+		GitHubAPIBase:     rateLimitedAPI.URL,
+		GitHubWebBase:     webSrv.URL,
+		AllowInsecureHTTP: true,
+		ExecutablePath:    exe,
+	})
+	if err != nil {
+		t.Fatalf("explicit version fallback Run failed: %v", err)
+	}
+	if !res.Updated || res.LatestTag != "v0.13.0" || !res.ManifestVerified {
+		t.Fatalf("unexpected explicit version fallback result: %+v", res)
+	}
+
+	if leakedAuth.Load() {
+		t.Fatal("GitHubToken must never be sent to GitHubWebBase during web fallback or asset downloads")
+	}
+}

@@ -20,6 +20,7 @@ import (
 const (
 	DefaultRepo              = "GeWuYou/mergerail"
 	defaultGitHubAPIBase     = "https://api.github.com"
+	defaultGitHubWebBase     = "https://github.com"
 	maxReleasesResponseBytes = 4 << 20
 	maxChecksumsBytes        = 64 << 10
 	maxManifestBytes         = 1 << 20
@@ -50,6 +51,7 @@ type Options struct {
 	CheckOnly         bool
 	GitHubToken       string
 	GitHubAPIBase     string
+	GitHubWebBase     string
 	AllowInsecureHTTP bool // test-only seam; never enabled in production CLI
 	GOOS              string
 	GOARCH            string
@@ -273,6 +275,10 @@ func normalizeOptions(opts Options) Options {
 		opts.GitHubAPIBase = defaultGitHubAPIBase
 	}
 	opts.GitHubAPIBase = strings.TrimRight(strings.TrimSpace(opts.GitHubAPIBase), "/")
+	if strings.TrimSpace(opts.GitHubWebBase) == "" {
+		opts.GitHubWebBase = defaultGitHubWebBase
+	}
+	opts.GitHubWebBase = strings.TrimRight(strings.TrimSpace(opts.GitHubWebBase), "/")
 	if strings.TrimSpace(opts.GitHubToken) == "" {
 		opts.GitHubToken = firstNonEmpty(os.Getenv("GITHUB_TOKEN"), os.Getenv("GH_TOKEN"))
 	}

@@ -21,6 +21,7 @@ import (
 
 const (
 	defaultGitHubAPIBase    = "https://api.github.com"
+	defaultGitHubWebBase    = "https://github.com"
 	defaultCacheTTL         = 6 * time.Hour
 	defaultCheckCooldown    = 30 * time.Second
 	maxReleasesResponseSize = 4 << 20
@@ -48,6 +49,7 @@ type Options struct {
 	Channel             string
 	GitHubToken         string
 	GitHubAPIBase       string
+	GitHubWebBase       string
 	ExecutorURL         string
 	ExecutorToken       string
 	ExecutorMode        string
@@ -95,7 +97,11 @@ func NewService(opts Options) *Service {
 	if strings.TrimSpace(opts.GitHubAPIBase) == "" {
 		opts.GitHubAPIBase = defaultGitHubAPIBase
 	}
-	opts.GitHubAPIBase = strings.TrimRight(opts.GitHubAPIBase, "/")
+	opts.GitHubAPIBase = strings.TrimRight(strings.TrimSpace(opts.GitHubAPIBase), "/")
+	if strings.TrimSpace(opts.GitHubWebBase) == "" {
+		opts.GitHubWebBase = defaultGitHubWebBase
+	}
+	opts.GitHubWebBase = strings.TrimRight(strings.TrimSpace(opts.GitHubWebBase), "/")
 	if strings.TrimSpace(opts.Repo) == "" {
 		opts.Repo = "GeWuYou/mergerail"
 	}
