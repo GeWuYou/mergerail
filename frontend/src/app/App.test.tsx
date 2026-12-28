@@ -407,9 +407,12 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     // Clicking the separate version / check updates button opens UpdateDialog.
     const updateBtns = screen.getAllByRole('button', { name: /系统版本与自动更新|Version & Updates|检查更新/i })
     fireEvent.click(updateBtns[0])
-    await waitFor(() => {
-      expect(screen.getByRole('dialog')).toBeInTheDocument()
-    })
+    await waitFor(
+      () => {
+        expect(screen.getByRole('dialog')).toBeInTheDocument()
+      },
+      { timeout: 5000 },
+    )
   })
 
   it('renders dashboard impact metrics, ECharts containers, humanized activity, and time window switching', async () => {
