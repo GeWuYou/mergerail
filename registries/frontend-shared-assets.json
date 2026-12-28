@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-26",
+  "updated_at": "2026-12-28",
   "assets": [
     {
       "name": "AppDataTable",
       "type": "frontend-component",
       "path": "frontend/src/components/data/AppDataTable.tsx",
       "owner": "frontend",
-      "purpose": "Standard responsive data table with paired mobile card-list fallback, loading skeletons, empty/error states, column settings, and client/server pagination.",
+      "purpose": "Standard responsive data table (backed by @gewuyou/gkit-ui) with paired mobile card-list fallback, loading skeletons, empty/error states, column settings, and client/server pagination.",
       "use_when": [
         "Rendering any tabular list or history dataset in frontend/src/modules/"
       ],
@@ -30,7 +30,7 @@
       "type": "frontend-component",
       "path": "frontend/src/components/data/AppListPanel.tsx",
       "owner": "frontend",
-      "purpose": "Unified card container pairing a filter toolbar, table/list content, and footer within list views.",
+      "purpose": "Unified card container (backed by @gewuyou/gkit-ui) pairing a filter toolbar, table/list content, and footer within list views.",
       "use_when": [
         "Composing filterable list pages alongside AppListFilterToolbar and AppDataTable"
       ],
@@ -52,7 +52,7 @@
       "type": "frontend-component",
       "path": "frontend/src/components/ui/select.tsx",
       "owner": "frontend",
-      "purpose": "Radix-backed accessible dropdown select with required semantic layout sizing (compact | field | inline), left-aligned single-line ellipsis truncation, and semantic design-token styling.",
+      "purpose": "Radix-backed accessible dropdown select (backed by @gewuyou/gkit-ui) with required semantic layout sizing (compact | field | inline), left-aligned single-line ellipsis truncation, and semantic design-token styling.",
       "use_when": [
         "Rendering any single-option selector instead of native HTML <select>"
       ],
@@ -76,7 +76,7 @@
       "type": "frontend-component",
       "path": "frontend/src/components/ui/scroll-area.tsx",
       "owner": "frontend",
-      "purpose": "Unified Radix ScrollArea primitive (default type=\"hover\") replacing native overflow scrollbars under the locked root viewport.",
+      "purpose": "Unified Radix ScrollArea and horizontal scroll primitives (backed by @gewuyou/gkit-ui, default type=\"hover\") replacing native overflow scrollbars under the locked root viewport.",
       "use_when": [
         "Any scrollable page, sidebar, dialog, list, table, or code viewport in frontend/src/"
       ],
@@ -99,7 +99,7 @@
       "type": "frontend-component",
       "path": "frontend/src/components/ui/hover-popover.tsx",
       "owner": "frontend",
-      "purpose": "WCAG 1.4.13 accessible hover/focus/click popover built on Radix Popover with delayed open and hoverable content grace period.",
+      "purpose": "WCAG 1.4.13 accessible hover/focus/click popover (backed by @gewuyou/gkit-ui) built on Radix Popover with delayed open and hoverable content grace period.",
       "use_when": [
         "Progressive disclosure for KPI metric breakdowns, preset comparisons, and structured contextual details"
       ],
@@ -122,7 +122,7 @@
       "type": "frontend-component",
       "path": "frontend/src/components/ui/checkbox.tsx",
       "owner": "frontend",
-      "purpose": "Accessible custom checkbox control enforcing semantic tokens and consistent focus states in place of native <input type=\"checkbox\">.",
+      "purpose": "Accessible custom checkbox control (backed by @gewuyou/gkit-ui) enforcing semantic tokens and consistent focus states in place of native <input type=\"checkbox\">.",
       "use_when": [
         "Rendering any boolean checkbox toggle in forms, settings, or table filters"
       ],
@@ -142,7 +142,7 @@
       "type": "frontend-component",
       "path": "frontend/src/components/ui/AppPagination.tsx",
       "owner": "frontend",
-      "purpose": "Standard pagination bar supporting page tokens, page-size selector via AppSelect, and direct page jump.",
+      "purpose": "Standard pagination bar (backed by @gewuyou/gkit-ui) supporting page tokens, page-size selector via AppSelect, and direct page jump.",
       "use_when": [
         "Paginating server-backed or client-backed lists independently or through AppDataTable"
       ],
@@ -187,7 +187,7 @@
       "type": "frontend-component",
       "path": "frontend/src/components/ui/SettingSwitchList.tsx",
       "owner": "frontend",
-      "purpose": "Structured list of accessible boolean setting rows pairing labels, descriptions, optional badges, and Radix Switch controls with 44px touch targets.",
+      "purpose": "Structured list of accessible boolean setting rows (backed by @gewuyou/gkit-ui) pairing labels, descriptions, optional badges, and Radix Switch controls with 44px touch targets.",
       "use_when": [
         "Rendering grouped boolean toggles on policy, configuration, or system settings forms"
       ],
@@ -211,7 +211,7 @@
       "type": "frontend-component",
       "path": "frontend/src/components/ui/StickyFormSaveBar.tsx",
       "owner": "frontend",
-      "purpose": "Dirty-state sticky footer action bar with version badge, status indicator, Reset, and Save actions aligned to safe-area insets.",
+      "purpose": "Dirty-state sticky footer action bar (backed by @gewuyou/gkit-ui) with version badge, status indicator, Reset, and Save actions aligned to safe-area insets.",
       "use_when": [
         "Providing unsaved-change feedback and save/reset actions on long scrollable policy or settings forms"
       ],
@@ -235,7 +235,7 @@
       "type": "frontend-component",
       "path": "frontend/src/components/layout/WorkspaceTabBar.tsx",
       "owner": "frontend",
-      "purpose": "Desktop-only multi-page workspace tab strip with pinned Dashboard tab, keyboard shortcuts (Alt+1..8, Alt+Shift+W), overflow close menu, and Personalization toggle.",
+      "purpose": "Desktop-only multi-page workspace tab strip built on @gewuyou/gkit-ui AppHorizontalScroll (vertical-wheel-to-horizontal scroll, dynamic bidirectional edge fades, and active-item reveal), pinned Dashboard tab, keyboard shortcuts (Alt+1..8, Alt+Shift+W, ArrowLeft/Right, Delete), overflow close menu, and Personalization toggle.",
       "use_when": [
         "Mounting persistent multi-route tab navigation inside AppShell on desktop viewports (>= 1024px)"
       ],
@@ -259,7 +259,7 @@
       "type": "frontend-contract",
       "path": "frontend/src/styles/tokens.css",
       "owner": "frontend",
-      "purpose": "Sole authority for semantic colors, surfaces, borders, motion, scrollbar/select-width tokens, and accent-independent --app-chart-* visualization tokens.",
+      "purpose": "MergeRail product token authority extending @gewuyou/gkit-ui/tokens.css with accent-independent --app-chart-* visualization tokens, auth glass card tokens, and dark-mode contrast overrides.",
       "use_when": [
         "Defining or referencing any color, elevation, motion, scrollbar, select-width, or chart palette token in frontend/src/"
       ],

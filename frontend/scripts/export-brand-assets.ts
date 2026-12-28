@@ -8,29 +8,43 @@ import { renderBrandMarkSvgString, type BrandMarkPalette } from '../src/componen
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const FRONTEND_DIR = path.resolve(__dirname, '..')
 const REPO_ROOT = path.resolve(FRONTEND_DIR, '..')
+const GKIT_TOKENS_PATH = path.join(FRONTEND_DIR, 'node_modules/@gewuyou/gkit-ui/dist/tokens.css')
 const TOKENS_PATH = path.join(FRONTEND_DIR, 'src/styles/tokens.css')
 
-function extractBlock(css: string, selectorRegex: RegExp): string {
-  const match = css.match(selectorRegex)
-  if (!match || match.index === undefined) {
-    throw new Error(`Could not find selector matching ${selectorRegex} in ${TOKENS_PATH}`)
-  }
-  const openIdx = css.indexOf('{', match.index)
-  let depth = 0
-  for (let i = openIdx; i < css.length; i++) {
-    if (css[i] === '{') depth++
-    else if (css[i] === '}') {
-      depth--
-      if (depth === 0) return css.slice(openIdx + 1, i)
+function extractBlocks(css: string, selectorRegex: RegExp): string {
+  const flags = selectorRegex.flags.includes('g') ? selectorRegex.flags : `${selectorRegex.flags}g`
+  const re = new RegExp(selectorRegex.source, flags)
+  const blocks: string[] = []
+  let match: RegExpExecArray | null
+  while ((match = re.exec(css)) !== null) {
+    const openIdx = css.indexOf('{', match.index)
+    let depth = 0
+    for (let i = openIdx; i < css.length; i++) {
+      if (css[i] === '{') depth++
+      else if (css[i] === '}') {
+        depth--
+        if (depth === 0) {
+          blocks.push(css.slice(openIdx + 1, i))
+          re.lastIndex = i + 1
+          break
+        }
+      }
     }
   }
-  throw new Error(`Unclosed CSS block for ${selectorRegex}`)
+  if (blocks.length === 0) {
+    throw new Error(`Could not find selector matching ${selectorRegex} in ${TOKENS_PATH}`)
+  }
+  return blocks.join('\n')
 }
 
 function readVarOptional(block: string, name: string): string | null {
-  const re = new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:\\s*([^;]+);`)
-  const m = block.match(re)
-  return m ? m[1].trim() : null
+  const re = new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:\\s*([^;]+);`, 'g')
+  let last: string | null = null
+  let m: RegExpExecArray | null
+  while ((m = re.exec(block)) !== null) {
+    last = m[1].trim()
+  }
+  return last
 }
 
 function readVar(block: string, name: string): string {
@@ -45,8 +59,8 @@ type AccentPreset = (typeof ACCENT_PRESETS)[number]
 function readThemePalette(css: string, mode: 'light' | 'dark', accent: AccentPreset = 'cobalt'): BrandMarkPalette {
   const baseBlock =
     mode === 'light'
-      ? extractBlock(css, /:root\s*\{/)
-      : extractBlock(css, /:root\[data-theme=['"]dark['"]\]/)
+      ? extractBlocks(css, /:root\s*\{/)
+      : extractBlocks(css, /:root\[data-theme=['"]dark['"]\]\s*[,{]/)
   if (accent === 'cobalt') {
     return {
       primary: readVar(baseBlock, '--app-primary'),
@@ -58,7 +72,7 @@ function readThemePalette(css: string, mode: 'light' | 'dark', accent: AccentPre
     mode === 'light'
       ? new RegExp(`:root\\[data-accent=['"]${accent}['"]\\]\\s*\\{`)
       : new RegExp(`:root\\[data-theme=['"]dark['"]\\]\\[data-accent=['"]${accent}['"]\\]`)
-  const accentBlock = extractBlock(css, accentRegex)
+  const accentBlock = extractBlocks(css, accentRegex)
   return {
     primary: readVarOptional(accentBlock, '--app-primary') ?? readVar(baseBlock, '--app-primary'),
     secondary: readVarOptional(accentBlock, '--app-accent-secondary') ?? readVar(baseBlock, '--app-accent-secondary'),
@@ -217,7 +231,7 @@ function rasterizeWithRsvg(svgPath: string, outputs: { filePath: string; size: n
 }
 
 async function main(): Promise<void> {
-  const css = fs.readFileSync(TOKENS_PATH, 'utf8')
+  const css = `${fs.readFileSync(GKIT_TOKENS_PATH, 'utf8')}\n${fs.readFileSync(TOKENS_PATH, 'utf8')}`
   const lightPalette = readThemePalette(css, 'light')
   const darkPalette = readThemePalette(css, 'dark')
 

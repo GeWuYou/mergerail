@@ -10,25 +10,38 @@ import { useUIStore, type AccentPreset, type Theme } from '@/stores/uiStore'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const FRONTEND_DIR = path.resolve(__dirname, '../../..')
 
-function extractCssBlock(css: string, selectorRegex: RegExp): string {
-  const match = css.match(selectorRegex)
-  if (!match || match.index === undefined) throw new Error(`Missing selector ${selectorRegex}`)
-  const openIdx = css.indexOf('{', match.index)
-  let depth = 0
-  for (let i = openIdx; i < css.length; i += 1) {
-    if (css[i] === '{') depth += 1
-    else if (css[i] === '}') {
-      depth -= 1
-      if (depth === 0) return css.slice(openIdx + 1, i)
+function extractCssBlocks(css: string, selectorRegex: RegExp): string {
+  const flags = selectorRegex.flags.includes('g') ? selectorRegex.flags : `${selectorRegex.flags}g`
+  const re = new RegExp(selectorRegex.source, flags)
+  const blocks: string[] = []
+  let match: RegExpExecArray | null
+  while ((match = re.exec(css)) !== null) {
+    const openIdx = css.indexOf('{', match.index)
+    let depth = 0
+    for (let i = openIdx; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1
+      else if (css[i] === '}') {
+        depth -= 1
+        if (depth === 0) {
+          blocks.push(css.slice(openIdx + 1, i))
+          re.lastIndex = i + 1
+          break
+        }
+      }
     }
   }
-  throw new Error(`Unclosed block for ${selectorRegex}`)
+  if (blocks.length === 0) throw new Error(`Missing selector ${selectorRegex}`)
+  return blocks.join('\n')
 }
 
 function readCssVar(block: string, name: string): string | null {
-  const re = new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:\\s*([^;]+);`)
-  const m = block.match(re)
-  return m ? m[1].trim() : null
+  const re = new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:\\s*([^;]+);`, 'g')
+  let last: string | null = null
+  let m: RegExpExecArray | null
+  while ((m = re.exec(block)) !== null) {
+    last = m[1].trim()
+  }
+  return last
 }
 
 describe('BrandMark & dynamic theme favicon / lang sync', () => {
@@ -87,19 +100,23 @@ describe('BrandMark & dynamic theme favicon / lang sync', () => {
     expect(document.documentElement.lang).toBe('zh-CN')
   })
 
-  it('keeps all 8 exported static themed SVG favicons synchronized with src/styles/tokens.css', () => {
-    const css = fs.readFileSync(path.join(FRONTEND_DIR, 'src/styles/tokens.css'), 'utf8')
+  it('keeps all 8 exported static themed SVG favicons synchronized with design tokens', () => {
+    const gkitCss = fs.readFileSync(path.join(FRONTEND_DIR, 'node_modules/@gewuyou/gkit-ui/dist/tokens.css'), 'utf8')
+    const localCss = fs.readFileSync(path.join(FRONTEND_DIR, 'src/styles/tokens.css'), 'utf8')
+    const css = `${gkitCss}\n${localCss}`
     const modes: readonly Theme[] = ['light', 'dark']
     const accents: readonly AccentPreset[] = ['cobalt', 'sakura', 'astral', 'emerald']
 
     for (const mode of modes) {
       const baseBlock =
-        mode === 'light' ? extractCssBlock(css, /:root\s*\{/) : extractCssBlock(css, /:root\[data-theme=['"]dark['"]\]/)
+        mode === 'light'
+          ? extractCssBlocks(css, /:root\s*\{/)
+          : extractCssBlocks(css, /:root\[data-theme=['"]dark['"]\]\s*[,{]/)
       for (const accent of accents) {
         const block =
           accent === 'cobalt'
             ? baseBlock
-            : extractCssBlock(
+            : extractCssBlocks(
                 css,
                 mode === 'light'
                   ? new RegExp(`:root\\[data-accent=['"]${accent}['"]\\]\\s*\\{`)

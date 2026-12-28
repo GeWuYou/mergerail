@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react'
+import { WorkbenchUiProvider } from '@gewuyou/gkit-ui'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { api, subscribeAuthChange, type AuthStatusResponse } from '@/api/client'
@@ -181,9 +182,12 @@ function AppContent() {
 }
 
 export function App({ client }: { client?: QueryClient } = {}) {
+  const locale = useUIStore((s) => s.locale)
   return (
-    <QueryClientProvider client={client ?? defaultQueryClient}>
-      <AppContent />
-    </QueryClientProvider>
+    <WorkbenchUiProvider locale={locale}>
+      <QueryClientProvider client={client ?? defaultQueryClient}>
+        <AppContent />
+      </QueryClientProvider>
+    </WorkbenchUiProvider>
   )
 }
