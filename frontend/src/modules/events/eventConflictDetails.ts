@@ -200,7 +200,11 @@ export function formatCompactEventSummary(
     legacyConflictSummaryNoBase: string
   },
 ): string {
-  if ((!ev.message_key || ev.message_key === 'queue_err.raw_detail') && conflictDetails && conflictDetails.conflictFiles.length > 0) {
+  if (
+    (!ev.message_key || ev.message_key === 'queue_err.raw_detail') &&
+    conflictDetails &&
+    conflictDetails.conflictFiles.length > 0
+  ) {
     const count = String(conflictDetails.conflictFiles.length)
     if (conflictDetails.baseBranch) {
       return labels.legacyConflictSummary.replace('{base}', conflictDetails.baseBranch).replace('{count}', count)
