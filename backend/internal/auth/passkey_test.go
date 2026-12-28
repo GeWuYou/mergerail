@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -16,11 +15,7 @@ import (
 
 func TestPasskeyRPDerivationChallengesAndGuards(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "passkey_auth.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	svc, err := NewService(ctx, st, Options{
 		AdminToken:     "admin-secret",

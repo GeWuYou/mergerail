@@ -2,7 +2,6 @@ package policy
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/GeWuYou/mergerail/internal/config"
@@ -12,11 +11,7 @@ import (
 
 func TestPolicyManagerHotReloadAndPoolMatching(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "policy.db"))
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	gp := domain.DefaultGlobalPolicy()
 	gp.DryRun = true
@@ -66,11 +61,7 @@ func TestPolicyManagerHotReloadAndPoolMatching(t *testing.T) {
 
 func TestDBOverrideCanUnpauseTOMLPausedRepo(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "policy-paused.db"))
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	cli := &stubFileClient{files: map[string][]byte{
 		".mergerail.toml": []byte("paused = true\nmerge_method = \"squash\"\n"),

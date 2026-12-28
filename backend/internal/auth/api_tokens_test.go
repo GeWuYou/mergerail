@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -42,11 +41,7 @@ func authenticateBearerForTest(svc *Service, secret string) (*Actor, error) {
 func TestScopedAPITokenAndRotation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "scoped_rotate.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 
 	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
 	svc, err := NewService(ctx, st, Options{AdminToken: "admin-secret"})
@@ -168,11 +163,7 @@ func assertOwnerRotation(
 func TestCLIAuthAllowedReposPropagationThroughExchangeAndRefresh(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "cli_repos.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 
 	svc, err := NewService(ctx, st, Options{AdminToken: "admin-secret"})
 	if err != nil {

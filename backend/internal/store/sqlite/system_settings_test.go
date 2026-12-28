@@ -14,6 +14,7 @@ import (
 )
 
 func TestSystemSettingsCASAndPruneAuditEvents(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "settings.db")
 	st, err := Open(ctx, dbPath)

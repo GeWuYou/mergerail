@@ -13,6 +13,7 @@ import (
 )
 
 func TestMigration017IndexesAndQueryPlans(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "mig017.db")
 	st, err := Open(ctx, dbPath)
@@ -104,6 +105,7 @@ func TestMigration017IndexesAndQueryPlans(t *testing.T) {
 }
 
 func TestDeleteExpiredAuthSessionsPrunesConsumedWithFKIntact(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "sessions.db"))
 	if err != nil {
@@ -178,6 +180,7 @@ func TestDeleteExpiredAuthSessionsPrunesConsumedWithFKIntact(t *testing.T) {
 }
 
 func TestEnforceDBSizeCapPrunesSecurityAuditsAndStaleSessions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "sizecap-sec.db"))
 	if err != nil {
@@ -263,6 +266,7 @@ func TestEnforceDBSizeCapPrunesSecurityAuditsAndStaleSessions(t *testing.T) {
 }
 
 func TestBackupQuickCheckAndSlimDurationsAndStorageStats(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "ops.db")
 	st, err := Open(ctx, dbPath)

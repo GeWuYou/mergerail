@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -57,11 +56,7 @@ func newNamingTestHarness(t *testing.T) namingTestHarness {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "naming.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 
 	fc := stubForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)

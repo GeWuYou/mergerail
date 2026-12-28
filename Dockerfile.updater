@@ -14,14 +14,21 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     -ldflags="-s -w -X main.version=${VERSION}" \
     -o /out/updater ./cmd/updater
 
-FROM gcr.io/distroless/static-debian12
+FROM gcr.io/distroless/static-debian12 AS runtime-base
 ARG VCS_REF=unknown
 ARG VERSION=dev
 LABEL org.opencontainers.image.source="https://github.com/GeWuYou/mergerail" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.licenses="MIT"
-COPY --from=go-build /out/updater /updater
 EXPOSE 8091
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 CMD ["/updater", "--healthcheck"]
 ENTRYPOINT ["/updater"]
+
+FROM runtime-base AS runtime-prebuilt
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
+COPY --from=prebuilt /${TARGETOS}_${TARGETARCH}/updater /updater
+
+FROM runtime-base AS runtime
+COPY --from=go-build /out/updater /updater

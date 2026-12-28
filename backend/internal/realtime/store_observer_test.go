@@ -324,11 +324,7 @@ func TestObserveStoreForwardsMaintenanceInterfaces(t *testing.T) {
 func assertSQLiteMaintenanceForwarding(ctx context.Context, t *testing.T, broker *Broker, sub *Subscriber) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "observer.db")
-	st, err := sqlite.Open(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("sqlite.Open failed: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTestPath(t, dbPath)
 
 	obs := ObserveStore(st, broker)
 	cp, ok := obs.(store.WALCheckpointer)

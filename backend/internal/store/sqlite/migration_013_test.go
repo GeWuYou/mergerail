@@ -16,6 +16,7 @@ import (
 )
 
 func TestMigration013_UpgradesLegacy001Through012Database(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "legacy.db")
 

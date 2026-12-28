@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -24,11 +23,7 @@ func (s staticRunnerMon) Snapshot() runnermon.Snapshot { return s.snap.Clone() }
 
 func TestListRunnersAndDiagnosticRecommendations(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "runners.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 
 	fc := stubForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)

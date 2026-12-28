@@ -42,11 +42,7 @@ func newSystemSettingsTestFixture(t *testing.T) systemSettingsTestFixture {
 	ctx := context.Background()
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "mergerail.db")
-	st, err := sqlite.Open(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTestPath(t, dbPath)
 
 	fc := stubForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)

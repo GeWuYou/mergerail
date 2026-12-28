@@ -2,7 +2,6 @@ package policy
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
@@ -11,11 +10,7 @@ import (
 
 func TestResolveNamingFourLayersAndTOML(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "policy.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	fc := &stubFileClient{files: map[string][]byte{
 		".mergerail.toml": []byte(`

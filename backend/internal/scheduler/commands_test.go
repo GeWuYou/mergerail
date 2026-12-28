@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -64,11 +63,7 @@ func (f *commandFakeForge) AddCommentReaction(_ context.Context, _, _ string, co
 func newCommandTestEnv(t *testing.T, mutate func(*domain.GlobalPolicy)) (*Engine, *sqlite.Store, *commandFakeForge) {
 	t.Helper()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "commands.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 
 	gp := domain.DefaultGlobalPolicy()
 	gp.DryRun = false

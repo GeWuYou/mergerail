@@ -15,10 +15,10 @@ permissions:
   contents: read
 
 jobs:
-  governance:
-    name: Governance & Secret Scan
+  changes:
+    name: Classify Changed Paths
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
@@ -89,6 +89,17 @@ jobs:
               fh.write(f"docs_only={'true' if docs_only else 'false'}\n")
           PY
 
+  governance:
+    name: Governance & Secret Scan
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Run unified repository governance suite
         run: python3 -B checks/repository/check_suite.py --group governance
 
@@ -100,18 +111,31 @@ jobs:
           test -f backend/internal/webui/dist/index.html
           test ! -d backend/internal/webui/dist/assets
 
+      - name: Cache actionlint binary
+        id: cache-actionlint
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/mergerail-tools/actionlint-1.7.12
+          key: tool-actionlint-1.7.12-linux-amd64
+
       - name: Lint GitHub Actions workflows with actionlint
         run: |
           set -euo pipefail
           version="1.7.12"
           sha256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
-          tmp_dir="$(mktemp -d)"
-          trap 'rm -rf "$tmp_dir"' EXIT
-          tarball="${tmp_dir}/actionlint_${version}_linux_amd64.tar.gz"
-          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz" -o "$tarball"
-          echo "${sha256}  ${tarball}" | sha256sum -c -
-          tar -xzf "$tarball" -C "$tmp_dir" actionlint
-          "${tmp_dir}/actionlint" -color
+          cache_dir="${HOME}/.cache/mergerail-tools/actionlint-${version}"
+          bin="${cache_dir}/actionlint"
+          if [ ! -x "$bin" ]; then
+            mkdir -p "$cache_dir"
+            tmp_dir="$(mktemp -d)"
+            trap 'rm -rf "$tmp_dir"' EXIT
+            tarball="${tmp_dir}/actionlint_${version}_linux_amd64.tar.gz"
+            curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz" -o "$tarball"
+            echo "${sha256}  ${tarball}" | sha256sum -c -
+            tar -xzf "$tarball" -C "$tmp_dir" actionlint
+            install -m 0755 "${tmp_dir}/actionlint" "$bin"
+          fi
+          "$bin" -color
 
       - name: TruffleHog OSS
         if: github.event_name == 'pull_request'
@@ -124,8 +148,8 @@ jobs:
 
   backend:
     name: Backend (OpenAPI, Go vet, race tests, lint)
-    needs: [governance]
-    if: needs.governance.outputs.docs_only != 'true'
+    needs: [changes]
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -168,25 +192,28 @@ jobs:
         run: |
           go vet ./...
           go test -race -count=1 -cover ./...
-      - name: Run pinned golangci-lint format check and strict lint
+      - name: Run pinned golangci-lint strict lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          working-directory: backend
+      - name: Verify golangci-lint formatting
         working-directory: backend
         run: |
           set -euo pipefail
-          bin="$(go -C tools tool -n golangci-lint)"
-          diff_out="$("$bin" fmt --diff)"
+          diff_out="$(golangci-lint fmt --diff)"
           if [ -n "$diff_out" ]; then
             printf '%s\n' "$diff_out" >&2
             exit 1
           fi
-          "$bin" run ./...
       - name: Scan reachable Go vulnerabilities with govulncheck
         working-directory: backend
         run: go -C tools tool govulncheck -C .. ./...
 
   frontend:
     name: Frontend (OpenAPI check, typecheck, tests, build)
-    needs: [governance]
-    if: needs.governance.outputs.docs_only != 'true'
+    needs: [changes]
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -222,8 +249,8 @@ jobs:
 
   e2e-smoke:
     name: E2E Smoke & A11y (Chromium)
-    needs: [governance, frontend]
-    if: needs.governance.outputs.docs_only != 'true'
+    needs: [changes, frontend]
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -290,8 +317,8 @@ jobs:
 
   docker:
     name: Docker build verification (${{ matrix.target }})
-    needs: [governance]
-    if: needs.governance.outputs.docs_only != 'true'
+    needs: [changes]
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -317,20 +344,30 @@ jobs:
           load: true
           tags: ${{ matrix.tag }}
           cache-from: type=gha,scope=${{ matrix.scope }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.scope }}
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope={0}', matrix.scope) || '' }}
+      - name: Cache Trivy CLI
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/mergerail-tools/trivy-0.74.0
+          key: tool-trivy-0.74.0-linux-amd64
       - name: Install Trivy CLI
         run: |
           set -euo pipefail
           version="0.74.0"
           sha256="2ae6fe3ee734b7fdf11335663e18c75ea12dccc76062f09f164a3b0f8be4371a"
-          tmp_dir="$(mktemp -d)"
-          trap 'rm -rf "$tmp_dir"' EXIT
-          tarball="${tmp_dir}/trivy_${version}_Linux-64bit.tar.gz"
-          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${version}/trivy_${version}_Linux-64bit.tar.gz" -o "$tarball"
-          echo "${sha256}  ${tarball}" | sha256sum -c -
-          tar -xzf "$tarball" -C "$tmp_dir" trivy
-          install -m 0755 "${tmp_dir}/trivy" "${RUNNER_TEMP}/trivy"
-          echo "${RUNNER_TEMP}" >> "$GITHUB_PATH"
+          cache_dir="${HOME}/.cache/mergerail-tools/trivy-${version}"
+          bin="${cache_dir}/trivy"
+          if [ ! -x "$bin" ]; then
+            mkdir -p "$cache_dir"
+            tmp_dir="$(mktemp -d)"
+            trap 'rm -rf "$tmp_dir"' EXIT
+            tarball="${tmp_dir}/trivy_${version}_Linux-64bit.tar.gz"
+            curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${version}/trivy_${version}_Linux-64bit.tar.gz" -o "$tarball"
+            echo "${sha256}  ${tarball}" | sha256sum -c -
+            tar -xzf "$tarball" -C "$tmp_dir" trivy
+            install -m 0755 "${tmp_dir}/trivy" "$bin"
+          fi
+          echo "${cache_dir}" >> "$GITHUB_PATH"
       - name: Scan built image against vulnerability allowlist
         env:
           IMAGE_COMPONENT: ${{ matrix.target }}
@@ -340,14 +377,14 @@ jobs:
   required-checks:
     name: CI Result
     if: always()
-    needs: [governance, backend, frontend, e2e-smoke, docker]
+    needs: [changes, governance, backend, frontend, e2e-smoke, docker]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require all upstream CI jobs to succeed
         env:
           CI_NEEDS: ${{ toJSON(needs) }}
-          DOCS_ONLY: ${{ needs.governance.outputs.docs_only }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
         run: |
           python3 - <<'PY'
           import json
@@ -355,8 +392,9 @@ jobs:
           import sys
 
           needs = json.loads(os.environ["CI_NEEDS"])
+          changes_ok = needs.get("changes", {}).get("result") == "success"
           governance_ok = needs.get("governance", {}).get("result") == "success"
-          allow_docs_skip = governance_ok and os.environ.get("DOCS_ONLY") == "true"
+          allow_docs_skip = changes_ok and governance_ok and os.environ.get("DOCS_ONLY") == "true"
           skippable_jobs = {"backend", "frontend", "e2e-smoke", "docker"}
 
           failed = []

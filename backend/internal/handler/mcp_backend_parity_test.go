@@ -30,11 +30,7 @@ func newMCPBackendParityFixture(t *testing.T) (context.Context, mcpserver.Backen
 	t.Helper()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "mcp-parity.db")
-	st, err := sqlite.Open(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTestPath(t, dbPath)
 
 	fc := stubForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)

@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,12 +10,9 @@ import (
 )
 
 func TestPruneTerminalQueueHistoryRespectsForeignKeysAndActiveRows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	st, err := Open(ctx, filepath.Join(t.TempDir(), "history.db"))
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := OpenTest(t)
 
 	now := time.Now().UTC()
 	oldTime := now.Add(-400 * 24 * time.Hour)
@@ -111,12 +107,9 @@ func TestPruneTerminalQueueHistoryRespectsForeignKeysAndActiveRows(t *testing.T)
 }
 
 func TestEnforceDBSizeCapPrunesOldRowsPreservesFloorAndVacuums(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	st, err := Open(ctx, filepath.Join(t.TempDir(), "sizecap.db"))
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := OpenTest(t)
 
 	now := time.Now().UTC()
 	oldTime := now.Add(-30 * 24 * time.Hour)

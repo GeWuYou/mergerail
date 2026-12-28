@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -29,11 +28,7 @@ func newLanesTestEnv(t *testing.T) (http.Handler, *handler.Server, *sqlite.Store
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "lanes.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 
 	fc := stubForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)

@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -48,11 +47,7 @@ func newAuditRBACTestStack(t *testing.T) (http.Handler, string, string) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	rawStore, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "audit-rbac.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = rawStore.Close() })
+	rawStore := sqlite.OpenTest(t)
 
 	broker := realtime.NewBroker(realtime.WithCoalesceWindow(0))
 	t.Cleanup(broker.Close)

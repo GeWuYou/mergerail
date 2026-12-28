@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -54,11 +53,7 @@ func newRouterFixture(t *testing.T) (*gin.Engine, *auth.Service, store.Store, *r
 	gin.SetMode(gin.TestMode)
 
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "router.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 
 	broker := realtime.NewBroker(realtime.WithCoalesceWindow(10 * time.Millisecond))
 	t.Cleanup(broker.Close)
@@ -250,11 +245,7 @@ func TestRouterWebhookRawBodyAndSPAFallbackVsAPI404(t *testing.T) {
 func TestRouterRequestIDTrustBoundaryOperationDiagnosticAndErrorSanitization(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "router_diag.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 
 	fc := stubForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)
@@ -389,11 +380,7 @@ func TestRouterSecurityHeadersAndTrustedProxies(t *testing.T) {
 		gin.SetMode(gin.TestMode)
 		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 		ctx := context.Background()
-		st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "proxy.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = st.Close() })
+		st := sqlite.OpenTest(t)
 		pm, err := policy.NewManager(ctx, st, stubForge{}, nil)
 		if err != nil {
 			t.Fatal(err)

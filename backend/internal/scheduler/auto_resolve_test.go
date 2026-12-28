@@ -89,11 +89,7 @@ func setupSchedulerGitConflict(t *testing.T, baseFiles, mainFiles, prFiles map[s
 func newAutoResolveHarness(t *testing.T, res resolver.ConflictResolver) (*Engine, *fakeForge, *sqlite.Store) {
 	t.Helper()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "autoresolve.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 	ff := newFakeForge()
 	gp := domain.DefaultGlobalPolicy()
 	gp.DryRun = false

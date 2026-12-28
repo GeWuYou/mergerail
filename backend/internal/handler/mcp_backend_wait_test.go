@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -25,11 +24,7 @@ import (
 func newInProcessWaitFixture(t *testing.T, withBroker bool) (context.Context, store.Store, *realtime.Broker, mcpserver.Backend, *mcpserver.Server) {
 	t.Helper()
 	ctx := context.Background()
-	rawStore, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "mcp-wait.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = rawStore.Close() })
+	rawStore := sqlite.OpenTest(t)
 
 	var broker *realtime.Broker
 	var st store.Store = rawStore

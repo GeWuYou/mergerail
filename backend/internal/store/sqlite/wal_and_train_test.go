@@ -9,13 +9,10 @@ import (
 )
 
 func TestBatchInitialTrainPositionImmutableAndCheckpointWAL(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "mergerail.db")
-	st, err := Open(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := OpenTestPath(t, dbPath)
 
 	parent, err := st.CreateBatch(ctx, domain.QueueBatch{
 		RepoFullName:         "acme/app",

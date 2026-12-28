@@ -15,6 +15,7 @@ import (
 )
 
 func TestMigration011BackfillAndAppendOnlyTrigger(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "migration011.db")
 
@@ -130,6 +131,7 @@ func assertMigration011SecurityAudits(ctx context.Context, t *testing.T, st *Sto
 }
 
 func TestSecurityAuditFiltersAndEventQueriesAndEjectedCounts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "filters.db"))
 	if err != nil {

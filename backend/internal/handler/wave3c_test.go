@@ -58,11 +58,7 @@ func newWave3CHandlerFixture(t *testing.T, openPRs []forge.PullRequest, replayer
 	t.Helper()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "wave3c.db")
-	st, err := sqlite.Open(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTestPath(t, dbPath)
 
 	fc := &wave3CForge{openPRs: openPRs}
 	pm, err := policy.NewManager(ctx, st, fc, nil)

@@ -11,6 +11,7 @@ import (
 )
 
 func TestMigration014_LocalizedMessageFieldsRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "m014.db"))
 	if err != nil {

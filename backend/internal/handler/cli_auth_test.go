@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"testing"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
@@ -51,11 +50,7 @@ func (h cliAuthTestHarness) doJSON(method, target, bearer string, body any, cook
 func TestCLIAuthHTTPFlowsScopeEnforcementRevocationAndIsolation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "cli_http.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	fc := stubForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)

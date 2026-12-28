@@ -12,6 +12,16 @@ on:
         required: false
         default: stable
         type: string
+      commit_sha:
+        description: Exact commit SHA verified by release.yml
+        required: false
+        default: ''
+        type: string
+      ci_verified:
+        description: True only when release.yml verified green CI Result on commit_sha
+        required: false
+        default: false
+        type: boolean
   push:
     tags:
       - 'v*'
@@ -34,12 +44,16 @@ jobs:
       channel: ${{ steps.meta.outputs.channel }}
       is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
       build_time: ${{ steps.meta.outputs.build_time }}
+      skip_validation: ${{ steps.meta.outputs.skip_validation }}
     steps:
       - id: meta
         env:
+          EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
           REF_NAME: ${{ github.ref_name }}
-          INPUT_CHANNEL: ${{ inputs.channel }}
+          INPUT_COMMIT_SHA: ${{ inputs.commit_sha }}
+          INPUT_CI_VERIFIED: ${{ inputs.ci_verified }}
+          GITHUB_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           tag="${INPUT_TAG:-$REF_NAME}"
@@ -55,17 +69,23 @@ jobs:
           fi
           version="${tag#v}"
           build_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          skip_validation="false"
+          if [[ "$EVENT_NAME" == "workflow_call" && "$INPUT_CI_VERIFIED" == "true" && -n "$INPUT_COMMIT_SHA" && "$INPUT_COMMIT_SHA" == "$GITHUB_SHA" ]]; then
+            skip_validation="true"
+          fi
           {
             echo "tag=$tag"
             echo "version=$version"
             echo "channel=$channel"
             echo "is_prerelease=$is_pre"
             echo "build_time=$build_time"
+            echo "skip_validation=$skip_validation"
           } >> "$GITHUB_OUTPUT"
 
   validate-backend:
     name: Validate Backend & OpenAPI
     needs: [resolve]
+    if: needs.resolve.outputs.skip_validation != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -103,6 +123,7 @@ jobs:
   validate-frontend:
     name: Validate & Build Frontend
     needs: [resolve]
+    if: needs.resolve.outputs.skip_validation != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -139,11 +160,220 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  docker-publish-server:
-    name: Publish Multi-Arch Server Image to GHCR
-    needs: [resolve, validate-backend, validate-frontend]
+  build-frontend:
+    name: Build Frontend (CI-Verified Fast Path)
+    needs: [resolve]
+    if: needs.resolve.outputs.skip_validation == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+      - name: Verify embedded webui dist placeholder is clean
+        run: |
+          test -f backend/internal/webui/dist/index.html
+          test ! -d backend/internal/webui/dist/assets
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - name: Cache Bun packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Build production frontend bundle
+        working-directory: frontend
+        run: bun run build:vite
+      - name: Upload built frontend assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  build-binaries:
+    name: Cross-Compile Static Binaries (${{ matrix.shard }})
+    needs: [resolve, validate-frontend, build-frontend]
+    if: >-
+      always() &&
+      needs.resolve.result == 'success' &&
+      (needs.validate-frontend.result == 'success' || needs.build-frontend.result == 'success') &&
+      needs.validate-frontend.result != 'failure' &&
+      needs.build-frontend.result != 'failure' &&
+      needs.validate-frontend.result != 'cancelled' &&
+      needs.build-frontend.result != 'cancelled'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - shard: linux-amd64
+            goos: linux
+            goarch: amd64
+            build_server: true
+            build_cli: true
+            build_updater: true
+          - shard: linux-arm64
+            goos: linux
+            goarch: arm64
+            build_server: true
+            build_cli: true
+            build_updater: true
+          - shard: darwin-arm64
+            goos: darwin
+            goarch: arm64
+            build_server: true
+            build_cli: true
+            build_updater: false
+          - shard: darwin-amd64
+            goos: darwin
+            goarch: amd64
+            build_server: false
+            build_cli: true
+            build_updater: false
+          - shard: windows-amd64
+            goos: windows
+            goarch: amd64
+            build_server: false
+            build_cli: true
+            build_updater: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - name: Cache Go module downloads
+        uses: actions/cache@v6
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-${{ runner.os }}-${{ hashFiles('backend/go.sum') }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-
+      - name: Cache Go build cache (${{ matrix.shard }})
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/go-build
+          key: go-build-${{ matrix.goos }}-${{ matrix.goarch }}-${{ hashFiles('backend/go.sum') }}
+          restore-keys: |
+            go-build-${{ matrix.goos }}-${{ matrix.goarch }}-
+
+      - name: Clear embedded webui dist placeholder
+        if: matrix.build_server
+        run: rm -rf backend/internal/webui/dist/*
+
+      - name: Download built frontend assets
+        if: matrix.build_server
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: backend/internal/webui/dist
+
+      - name: Verify embedded frontend assets
+        if: matrix.build_server
+        run: |
+          test -f backend/internal/webui/dist/index.html
+          test -d backend/internal/webui/dist/assets
+
+      - name: Cross-compile static binaries (${{ matrix.shard }})
+        env:
+          VERSION: ${{ needs.resolve.outputs.tag }}
+          VCS_REF: ${{ github.sha }}
+          BUILD_TIME: ${{ needs.resolve.outputs.build_time }}
+          TARGET_OS: ${{ matrix.goos }}
+          TARGET_ARCH: ${{ matrix.goarch }}
+          BUILD_SERVER: ${{ matrix.build_server }}
+          BUILD_CLI: ${{ matrix.build_cli }}
+          BUILD_UPDATER: ${{ matrix.build_updater }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-release .tmp-release-builds
+          trap 'rm -rf .tmp-release-builds' EXIT
+
+          if [[ "$BUILD_SERVER" == "true" ]]; then
+            work_dir=".tmp-release-builds/mergeraild_${TARGET_OS}_${TARGET_ARCH}"
+            mkdir -p "$work_dir"
+            (
+              cd backend
+              CGO_ENABLED=0 GOOS="$TARGET_OS" GOARCH="$TARGET_ARCH" go build -trimpath \
+                -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
+                -o "../${work_dir}/mergeraild" ./cmd/mergeraild
+            )
+            tar -C "$work_dir" -czf "dist-release/mergeraild_${VERSION}_${TARGET_OS}_${TARGET_ARCH}.tar.gz" mergeraild
+            if [[ "$TARGET_OS" == "linux" ]]; then
+              mkdir -p "prebuilt-linux/${TARGET_OS}_${TARGET_ARCH}"
+              cp "${work_dir}/mergeraild" "prebuilt-linux/${TARGET_OS}_${TARGET_ARCH}/mergeraild"
+            fi
+          fi
+
+          if [[ "$BUILD_CLI" == "true" ]]; then
+            work_dir=".tmp-release-builds/mergerail_${TARGET_OS}_${TARGET_ARCH}"
+            mkdir -p "$work_dir"
+            bin_name="mergerail"
+            if [[ "$TARGET_OS" == "windows" ]]; then
+              bin_name="mergerail.exe"
+            fi
+            (
+              cd backend
+              CGO_ENABLED=0 GOOS="$TARGET_OS" GOARCH="$TARGET_ARCH" go build -trimpath \
+                -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
+                -o "../${work_dir}/${bin_name}" ./cmd/mergerail
+            )
+            if [[ "$TARGET_OS" == "windows" ]]; then
+              python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED); z.write(sys.argv[2], "mergerail.exe"); z.close()' \
+                "dist-release/mergerail_${VERSION}_${TARGET_OS}_${TARGET_ARCH}.zip" \
+                "${work_dir}/${bin_name}"
+            else
+              tar -C "$work_dir" -czf "dist-release/mergerail_${VERSION}_${TARGET_OS}_${TARGET_ARCH}.tar.gz" "${bin_name}"
+            fi
+          fi
+
+          if [[ "$BUILD_UPDATER" == "true" ]]; then
+            mkdir -p "prebuilt-linux/${TARGET_OS}_${TARGET_ARCH}"
+            (
+              cd backend
+              CGO_ENABLED=0 GOOS="$TARGET_OS" GOARCH="$TARGET_ARCH" go build -trimpath \
+                -ldflags="-s -w -X main.version=${VERSION}" \
+                -o "../prebuilt-linux/${TARGET_OS}_${TARGET_ARCH}/updater" ./cmd/updater
+            )
+          fi
+
+      - name: Upload compiled release binaries (${{ matrix.shard }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-release-${{ matrix.shard }}
+          path: dist-release
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload prebuilt Linux binaries for Docker (${{ matrix.shard }})
+        if: matrix.goos == 'linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: prebuilt-linux-${{ matrix.goarch }}
+          path: prebuilt-linux
+          retention-days: 1
+          if-no-files-found: error
+
+  docker-publish-server:
+    name: Publish Multi-Arch Server Image to GHCR
+    needs: [resolve, validate-backend, build-binaries]
+    if: >-
+      always() &&
+      needs.resolve.result == 'success' &&
+      needs.build-binaries.result == 'success' &&
+      (needs.validate-backend.result == 'success' || needs.validate-backend.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       server_image: ${{ steps.coords.outputs.server_image }}
       server_digest: ${{ steps.build_server.outputs.digest }}
@@ -151,6 +381,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.tag }}
+
+      - name: Download prebuilt Linux server binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: prebuilt-linux-*
+          merge-multiple: true
+          path: prebuilt-linux
+
+      - name: Verify prebuilt Linux server binaries
+        run: |
+          set -euo pipefail
+          chmod +x prebuilt-linux/linux_amd64/mergeraild prebuilt-linux/linux_arm64/mergeraild
+          ls -la prebuilt-linux/linux_amd64/mergeraild prebuilt-linux/linux_arm64/mergeraild
 
       - id: coords
         env:
@@ -180,27 +423,31 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push main multi-arch image (native cross-compile)
+      - name: Package and push main multi-arch image from prebuilt binaries
         id: build_server
         uses: docker/build-push-action@v7
         with:
           context: .
           file: Dockerfile
+          target: runtime-prebuilt
+          build-contexts: prebuilt=prebuilt-linux
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.coords.outputs.server_tags }}
           build-args: |
             VERSION=${{ needs.resolve.outputs.tag }}
             VCS_REF=${{ github.sha }}
-            BUILD_TIME=${{ needs.resolve.outputs.build_time }}
-          cache-from: type=gha,scope=server
-          cache-to: type=gha,mode=max,scope=server
 
   docker-publish-updater:
     name: Publish Multi-Arch Updater Image to GHCR
-    needs: [resolve, validate-backend, validate-frontend]
+    needs: [resolve, validate-backend, build-binaries]
+    if: >-
+      always() &&
+      needs.resolve.result == 'success' &&
+      needs.build-binaries.result == 'success' &&
+      (needs.validate-backend.result == 'success' || needs.validate-backend.result == 'skipped')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     outputs:
       updater_image: ${{ steps.coords.outputs.updater_image }}
       updater_digest: ${{ steps.build_updater.outputs.digest }}
@@ -208,6 +455,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.tag }}
+
+      - name: Download prebuilt Linux updater binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: prebuilt-linux-*
+          merge-multiple: true
+          path: prebuilt-linux
+
+      - name: Verify prebuilt Linux updater binaries
+        run: |
+          set -euo pipefail
+          chmod +x prebuilt-linux/linux_amd64/updater prebuilt-linux/linux_arm64/updater
+          ls -la prebuilt-linux/linux_amd64/updater prebuilt-linux/linux_arm64/updater
 
       - id: coords
         env:
@@ -237,128 +497,31 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push updater sidecar multi-arch image
+      - name: Package and push updater sidecar multi-arch image from prebuilt binaries
         id: build_updater
         uses: docker/build-push-action@v7
         with:
           context: .
           file: Dockerfile.updater
+          target: runtime-prebuilt
+          build-contexts: prebuilt=prebuilt-linux
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.coords.outputs.updater_tags }}
           build-args: |
             VERSION=${{ needs.resolve.outputs.tag }}
             VCS_REF=${{ github.sha }}
-          cache-from: type=gha,scope=updater
-          cache-to: type=gha,mode=max,scope=updater
-
-  build-binaries:
-    name: Cross-Compile Static Release Binaries (${{ matrix.shard }})
-    needs: [resolve, validate-backend, validate-frontend]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - shard: linux
-            server_targets: linux/amd64 linux/arm64
-            cli_targets: linux/amd64 linux/arm64
-          - shard: darwin-windows
-            server_targets: darwin/arm64
-            cli_targets: darwin/arm64 darwin/amd64 windows/amd64
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.resolve.outputs.tag }}
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: |
-            backend/go.sum
-            backend/tools/go.sum
-
-      - name: Clear embedded webui dist placeholder
-        run: rm -rf backend/internal/webui/dist/*
-
-      - name: Download built frontend assets
-        uses: actions/download-artifact@v4
-        with:
-          name: frontend-dist
-          path: backend/internal/webui/dist
-
-      - name: Verify embedded frontend assets
-        run: |
-          test -f backend/internal/webui/dist/index.html
-          test -d backend/internal/webui/dist/assets
-
-      - name: Cross-compile static binaries (${{ matrix.shard }})
-        env:
-          VERSION: ${{ needs.resolve.outputs.tag }}
-          VCS_REF: ${{ github.sha }}
-          BUILD_TIME: ${{ needs.resolve.outputs.build_time }}
-          SERVER_TARGETS: ${{ matrix.server_targets }}
-          CLI_TARGETS: ${{ matrix.cli_targets }}
-        run: |
-          set -euo pipefail
-          mkdir -p dist-release .tmp-release-builds
-          trap 'rm -rf .tmp-release-builds' EXIT
-
-          read -r -a server_targets <<< "$SERVER_TARGETS"
-          read -r -a cli_targets <<< "$CLI_TARGETS"
-
-          # Build sequentially within each shard so each `go build` uses all runner
-          # vCPUs cleanly and CLI builds reuse GOCACHE warmed by server builds on
-          # the same GOOS/GOARCH.
-          for target in "${server_targets[@]}"; do
-            GOOS="${target%/*}"
-            GOARCH="${target#*/}"
-            work_dir=".tmp-release-builds/mergeraild_${GOOS}_${GOARCH}"
-            mkdir -p "$work_dir"
-            (
-              cd backend
-              CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
-                -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
-                -o "../${work_dir}/mergeraild" ./cmd/mergeraild
-            )
-            tar -C "$work_dir" -czf "dist-release/mergeraild_${VERSION}_${GOOS}_${GOARCH}.tar.gz" mergeraild
-          done
-
-          for target in "${cli_targets[@]}"; do
-            GOOS="${target%/*}"
-            GOARCH="${target#*/}"
-            work_dir=".tmp-release-builds/mergerail_${GOOS}_${GOARCH}"
-            mkdir -p "$work_dir"
-            bin_name="mergerail"
-            if [[ "$GOOS" == "windows" ]]; then
-              bin_name="mergerail.exe"
-            fi
-            (
-              cd backend
-              CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
-                -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
-                -o "../${work_dir}/${bin_name}" ./cmd/mergerail
-            )
-            if [[ "$GOOS" == "windows" ]]; then
-              python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED); z.write(sys.argv[2], "mergerail.exe"); z.close()' \
-                "dist-release/mergerail_${VERSION}_${GOOS}_${GOARCH}.zip" \
-                "${work_dir}/${bin_name}"
-            else
-              tar -C "$work_dir" -czf "dist-release/mergerail_${VERSION}_${GOOS}_${GOARCH}.tar.gz" "${bin_name}"
-            fi
-          done
-
-      - name: Upload compiled release binaries (${{ matrix.shard }})
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-release-${{ matrix.shard }}
-          path: dist-release
-          retention-days: 1
-          if-no-files-found: error
 
   publish-github-release:
     name: Publish GitHub Release & Manifest
-    needs: [resolve, docker-publish-server, docker-publish-updater, build-binaries]
+    needs: [resolve, validate-backend, docker-publish-server, docker-publish-updater, build-binaries]
+    if: >-
+      always() &&
+      needs.resolve.result == 'success' &&
+      needs.build-binaries.result == 'success' &&
+      needs.docker-publish-server.result == 'success' &&
+      needs.docker-publish-updater.result == 'success' &&
+      (needs.validate-backend.result == 'success' || needs.validate-backend.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

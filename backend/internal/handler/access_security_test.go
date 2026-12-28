@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
@@ -81,11 +80,7 @@ func newAccessSecurityTestEnv(t *testing.T) (context.Context, *sqlite.Store, *au
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "access-guards.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 	fc := stubForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)
 	if err != nil {

@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -70,11 +69,7 @@ func seedPrometheusFixtureData(ctx context.Context, t *testing.T, st *sqlite.Sto
 func TestPrometheusExportsActiveBatchesAndPureQueueEventsAndEjectedByCategory(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "metrics.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	seedPrometheusFixtureData(ctx, t, st, time.Now().UTC())
 
@@ -127,11 +122,7 @@ func TestPrometheusExportsActiveBatchesAndPureQueueEventsAndEjectedByCategory(t 
 func TestPrometheusExportsForgeRunnerMetrics(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "metrics-runners.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	fc := noopForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)
@@ -202,11 +193,7 @@ func (c *countingMetricsStore) StorageStats(ctx context.Context) (store.StorageS
 func TestPrometheusScrapeCacheSlimDurationsAndOperationalGauges(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	rawStore, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "metrics-cache.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = rawStore.Close() }()
+	rawStore := sqlite.OpenTest(t)
 
 	now := time.Now().UTC()
 	if _, err := rawStore.UpsertQueueItem(ctx, domain.QueueItem{
@@ -307,11 +294,7 @@ func TestPrometheusScrapeCacheSlimDurationsAndOperationalGauges(t *testing.T) {
 func TestPrometheusP95LatencyAndOldestQueuedAge(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "metrics-p95.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
 	// Seed 20 merged items with deterministic lead/wait/ci durations:

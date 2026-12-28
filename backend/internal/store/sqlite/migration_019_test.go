@@ -12,6 +12,7 @@ import (
 )
 
 func TestMigration019SchemaAndIndexes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "mig019.db"))
 	if err != nil {
@@ -38,6 +39,7 @@ func TestMigration019SchemaAndIndexes(t *testing.T) {
 }
 
 func TestMigration019QueueBatchBisectFields(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "bisect.db"))
 	if err != nil {
@@ -109,6 +111,7 @@ func TestMigration019QueueBatchBisectFields(t *testing.T) {
 }
 
 func TestMigration019WebhookDeliveriesDLQAndReplay(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "dlq.db"))
 	if err != nil {
@@ -205,6 +208,7 @@ func TestMigration019WebhookDeliveriesDLQAndReplay(t *testing.T) {
 }
 
 func TestMigration019AllowedReposRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "scopes.db"))
 	if err != nil {

@@ -2,7 +2,6 @@ package policy
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/GeWuYou/mergerail/internal/config"
@@ -99,11 +98,7 @@ func TestComputePolicyProvenanceFourLayersAndDraft(t *testing.T) {
 
 func TestManagerSimulateEffectiveAndPreemptOnUrgentPrecedence(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "policy-prov.db"))
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	gp := domain.DefaultGlobalPolicy()
 	gp.EnrollmentMode = "auto_ready"

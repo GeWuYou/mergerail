@@ -9,6 +9,7 @@ import (
 )
 
 func TestOAuthClientStoreCRUDAndPrune(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, ":memory:")
 	if err != nil {
@@ -66,6 +67,7 @@ func TestOAuthClientStoreCRUDAndPrune(t *testing.T) {
 }
 
 func TestPruneOAuthClientsPrefersEvictingUnusedOverActiveClients(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, ":memory:")
 	if err != nil {
