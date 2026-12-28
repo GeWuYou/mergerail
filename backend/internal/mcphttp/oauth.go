@@ -11,6 +11,7 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/gin-gonic/gin"
 )
 
@@ -84,6 +85,7 @@ func (h *Handler) handleOAuthRegister(c *gin.Context) {
 			return
 		}
 		h.logger.Error("mcp oauth client registration failed", "error", err)
+		httpresponse.RecordFailure(c, err)
 		c.JSON(http.StatusInternalServerError, auth.OAuthError{
 			Code:        "server_error",
 			Description: "failed to register oauth client",
@@ -118,14 +120,21 @@ func (h *Handler) handleOAuthAuthorize(c *gin.Context) {
 
 	authorizeURL, oauthErr, validatedRedirectURI, err := h.authSvc.StartMCPOAuthAuthorize(c.Request.Context(), params, c.Request)
 	if validatedRedirectURI == "" {
+		if oauthErr == nil && err != nil {
+			h.logger.Error("mcp oauth authorize failed", "error", err)
+			httpresponse.RecordFailure(c, err)
+			c.JSON(http.StatusInternalServerError, auth.OAuthError{
+				Code:        "server_error",
+				Description: "internal server error",
+			})
+			return
+		}
 		// Unverified client_id or redirect_uri: NEVER redirect! Render a direct HTTP 400 error response.
 		desc := "invalid authorization request"
 		code := "invalid_request"
 		if oauthErr != nil {
 			code = oauthErr.Code
 			desc = oauthErr.Description
-		} else if err != nil {
-			desc = err.Error()
 		}
 		if strings.Contains(strings.ToLower(c.GetHeader("Accept")), "application/json") {
 			c.JSON(http.StatusBadRequest, auth.OAuthError{Code: code, Description: desc})
@@ -141,6 +150,7 @@ func (h *Handler) handleOAuthAuthorize(c *gin.Context) {
 	}
 	if err != nil {
 		h.logger.Error("mcp oauth authorize failed", "error", err)
+		httpresponse.RecordFailure(c, err)
 		c.JSON(http.StatusInternalServerError, auth.OAuthError{
 			Code:        "server_error",
 			Description: "failed to initiate authorization",
@@ -207,6 +217,7 @@ func (h *Handler) handleOAuthAuthCodeGrant(c *gin.Context, form oauthTokenParams
 	}
 	if err != nil {
 		h.logger.Error("mcp oauth code exchange failed", "error", err)
+		httpresponse.RecordFailure(c, err)
 		c.JSON(http.StatusInternalServerError, auth.OAuthError{Code: "server_error", Description: "token exchange failed"})
 		return
 	}
@@ -236,6 +247,7 @@ func (h *Handler) handleOAuthRefreshGrant(c *gin.Context, form oauthTokenParams)
 	}
 	if err != nil {
 		h.logger.Error("mcp oauth token refresh failed", "error", err)
+		httpresponse.RecordFailure(c, err)
 		c.JSON(http.StatusInternalServerError, auth.OAuthError{Code: "server_error", Description: "token refresh failed"})
 		return
 	}

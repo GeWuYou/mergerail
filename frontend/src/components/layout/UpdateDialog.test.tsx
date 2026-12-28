@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { api, type UpdateInfoResponse } from '@/api/client'
 import { TooltipProvider } from '@/components/ui/controls'
 import { UpdateDialog } from './UpdateDialog'
@@ -145,7 +145,178 @@ describe('UpdateDialog cleanup controls and summary', () => {
 
       const summaryEl = await screen.findByTestId('update-cleanup-summary')
       expect(summaryEl).toHaveTextContent(tc.expectedText)
+      expect(screen.getByText('Self-Update Completed')).toBeInTheDocument()
       cleanup()
     }
+  })
+
+  it('renders gold-shimmer latest version without Update badge and uses sticky header/body/footer layout', async () => {
+    vi.spyOn(api, 'getSystemUpdate').mockResolvedValue(
+      makeUpdateInfo({
+        update_available: true,
+        latest_version: '0.2.0',
+        latest_tag: 'v0.2.0',
+        release_notes: '## Highlights\n- Faster updates\n- Better layout',
+      }),
+    )
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <TooltipProvider>
+        <QueryClientProvider client={client}>
+          <UpdateDialog />
+        </QueryClientProvider>
+      </TooltipProvider>,
+    )
+
+    const dialog = await screen.findByRole('dialog')
+    await waitFor(() => {
+      const shimmerEl = dialog.querySelector('[data-emphasis="gold-shimmer"]')
+      expect(shimmerEl).not.toBeNull()
+      expect(shimmerEl).toHaveTextContent('v0.2.0')
+    })
+
+    // Overflowing "Update" / "可更新" badge must not be rendered inside the Latest Release stat card.
+    expect(screen.queryByText(/^Update$/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^可更新$/)).not.toBeInTheDocument()
+
+    // Sticky header, scrollable DialogBody, and sticky footer are present.
+    expect(dialog.querySelectorAll('[data-sticky="true"]').length).toBe(2)
+    expect(dialog.querySelector('[data-slot="dialog-body"]')).not.toBeNull()
+  })
+
+  it('renders semantic rolled_back and failed progress titles, badges without 100%, and failedStepKey highlights', async () => {
+    vi.spyOn(api, 'getSystemUpdate').mockResolvedValue(
+      makeUpdateInfo({
+        operation: {
+          operation_id: 'op-rb',
+          state: 'rolled_back',
+          progress: 100,
+          from_version: 'v0.1.0',
+          target_version: '0.2.0',
+          failed_stage: 'verifying',
+          message: 'Rolled back',
+          error: 'health probe returned 500',
+          updated_at: '2026-12-19T00:02:00Z',
+        },
+      }),
+    )
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <TooltipProvider>
+        <QueryClientProvider client={client}>
+          <UpdateDialog />
+        </QueryClientProvider>
+      </TooltipProvider>,
+    )
+
+    expect(await screen.findByText('Update Rolled Back')).toBeInTheDocument()
+    expect(screen.getByText('Rolled back')).toBeInTheDocument()
+    expect(screen.queryByText('100%')).not.toBeInTheDocument()
+    const rbDialog = screen.getByRole('dialog')
+    const rbSteps = Array.from(rbDialog.querySelectorAll('[data-step-state]')).map((el) =>
+      el.getAttribute('data-step-state'),
+    )
+    expect(rbSteps).toEqual(['done', 'done', 'done', 'warning'])
+    cleanup()
+
+    vi.spyOn(api, 'getSystemUpdate').mockResolvedValue(
+      makeUpdateInfo({
+        operation: {
+          operation_id: 'op-fail',
+          state: 'failed',
+          progress: 100,
+          from_version: 'v0.1.0',
+          target_version: '0.2.0',
+          failed_stage: 'pulling',
+          message: 'Pull failed',
+          error: 'registry timeout',
+          updated_at: '2026-12-19T00:03:00Z',
+        },
+      }),
+    )
+
+    const client2 = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <TooltipProvider>
+        <QueryClientProvider client={client2}>
+          <UpdateDialog />
+        </QueryClientProvider>
+      </TooltipProvider>,
+    )
+
+    expect(await screen.findByText('Self-Update Failed')).toBeInTheDocument()
+    expect(screen.getByText('Failed')).toBeInTheDocument()
+    expect(screen.queryByText('100%')).not.toBeInTheDocument()
+    const failSteps = Array.from(screen.getByRole('dialog').querySelectorAll('[data-step-state]')).map((el) =>
+      el.getAttribute('data-step-state'),
+    )
+    expect(failSteps).toEqual(['done', 'failed', 'pending', 'pending'])
+  })
+
+  it('ignores stale persisted succeeded operation from an earlier version when a newer update is available', async () => {
+    vi.spyOn(api, 'getSystemUpdate').mockResolvedValue(
+      makeUpdateInfo({
+        current_version: 'v0.2.0',
+        update_available: true,
+        latest_version: '0.3.0',
+        latest_tag: 'v0.3.0',
+        can_apply: true,
+        operation: {
+          operation_id: 'op-old',
+          state: 'succeeded',
+          progress: 100,
+          from_version: 'v0.1.0',
+          target_version: '0.2.0',
+          message: 'Successfully updated to v0.2.0',
+          updated_at: '2026-12-18T00:01:00Z',
+          cleanup_summary: { skipped: false, removed_containers: 1, removed_images: 1 },
+        },
+      }),
+    )
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <TooltipProvider>
+        <QueryClientProvider client={client}>
+          <UpdateDialog />
+        </QueryClientProvider>
+      </TooltipProvider>,
+    )
+
+    await screen.findByRole('button', { name: /Update to v0\.3\.0/i })
+    expect(screen.queryByText('Self-Update Completed')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('update-cleanup-summary')).not.toBeInTheDocument()
+  })
+
+  it('preserves user cleanup checkbox toggle across background system-update refetches', async () => {
+    const getSpy = vi
+      .spyOn(api, 'getSystemUpdate')
+      .mockResolvedValueOnce(makeUpdateInfo({ cleanup_old_artifacts: true }))
+      .mockResolvedValueOnce(makeUpdateInfo({ cleanup_old_artifacts: true, active_heads: 0 }))
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <TooltipProvider>
+        <QueryClientProvider client={client}>
+          <UpdateDialog />
+        </QueryClientProvider>
+      </TooltipProvider>,
+    )
+
+    const checkbox = await screen.findByTestId('update-cleanup-checkbox')
+    expect(checkbox).toHaveAttribute('aria-checked', 'true')
+
+    fireEvent.click(checkbox)
+    expect(checkbox).toHaveAttribute('aria-checked', 'false')
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['system-update'] })
+    })
+    await waitFor(() => {
+      expect(getSpy).toHaveBeenCalledTimes(2)
+    })
+    expect(screen.getByTestId('update-cleanup-checkbox')).toHaveAttribute('aria-checked', 'false')
   })
 })

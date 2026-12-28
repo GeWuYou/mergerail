@@ -199,6 +199,9 @@ func (s *Server) CreateAPIToken(ctx context.Context, request generated.CreateAPI
 	if request.Body == nil {
 		return nil, domain.ErrInvalidPolicy
 	}
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	var scopes []string
 	if request.Body.Scopes != nil {
 		scopes = *request.Body.Scopes
@@ -243,6 +246,9 @@ func (s *Server) RotateAPIToken(ctx context.Context, request generated.RotateAPI
 	}
 	if !businessid.Valid(request.ID) {
 		return generated.RotateAPIToken404JSONResponse(buildErrorResponse(ctx, "not_found", "api token not found")), nil
+	}
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
 	}
 	created, plain, err := s.authSvc.RotateAPIToken(ctx, *actor, request.ID)
 	if err != nil {

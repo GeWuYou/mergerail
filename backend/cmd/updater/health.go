@@ -13,10 +13,104 @@ import (
 	"github.com/GeWuYou/mergerail/internal/updater"
 )
 
+const (
+	defaultHealthTimeout = 90 * time.Second
+	minHealthTimeout     = 15 * time.Second
+)
+
+// normalizeHealthAndReadyURLs rewrites misconfigured /ready health URLs to /health
+// and preserves the original /ready URL when readyURL is unset.
+func normalizeHealthAndReadyURLs(healthURL, readyURL string) (normHealth, normReady, warning string) {
+	normHealth = strings.TrimSpace(healthURL)
+	normReady = strings.TrimSpace(readyURL)
+	if normHealth == "" {
+		return normHealth, normReady, ""
+	}
+	u, err := url.Parse(normHealth)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return normHealth, normReady, ""
+	}
+	trimmed := strings.TrimRight(u.Path, "/")
+	switch {
+	case strings.HasSuffix(trimmed, "/api/v1/ready"):
+		if normReady == "" {
+			normReady = normHealth
+		}
+		u.Path = strings.TrimSuffix(trimmed, "/api/v1/ready") + "/api/v1/health"
+		u.RawPath = ""
+		normHealth = u.String()
+		warning = "MERGERAIL_UPDATER_HEALTH_URL pointed to /api/v1/ready; normalized health probe to /api/v1/health and preserved /api/v1/ready for readiness verification"
+	case strings.HasSuffix(trimmed, "/ready"):
+		if normReady == "" {
+			normReady = normHealth
+		}
+		u.Path = strings.TrimSuffix(trimmed, "/ready") + "/health"
+		u.RawPath = ""
+		normHealth = u.String()
+		warning = "MERGERAIL_UPDATER_HEALTH_URL pointed to /ready; normalized health probe to /health and preserved /ready for readiness verification"
+	}
+	return normHealth, normReady, warning
+}
+
+// preflightHealth verifies the configured health endpoint contract before stopping
+// the running container. Contract mismatches (HTTP 404, invalid JSON, or HTTP 200
+// with non-"ok" status such as "ready") fail fast; connection failures or 5xx log a
+// warning and proceed so admins can recover an unhealthy/stopped container.
+func (e *Executor) preflightHealth(ctx context.Context) error {
+	if strings.TrimSpace(e.healthURL) == "" || e.healthClient == nil {
+		return nil
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, e.healthURL, nil)
+	if err != nil {
+		return fmt.Errorf("pre-flight health request for %s: %w", e.healthURL, err)
+	}
+	resp, err := e.healthClient.Do(req)
+	if err != nil {
+		if e.logger != nil {
+			e.logger.Warn("pre-flight health probe unreachable; proceeding with recovery upgrade", "health_url", e.healthURL, "error", err)
+		}
+		return nil
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("pre-flight health check returned HTTP 404 for %s; verify MERGERAIL_UPDATER_HEALTH_URL points to /api/v1/health", e.healthURL)
+	}
+	if resp.StatusCode >= http.StatusInternalServerError {
+		if e.logger != nil {
+			e.logger.Warn("pre-flight health probe returned 5xx; proceeding with recovery upgrade", "health_url", e.healthURL, "status", resp.StatusCode)
+		}
+		return nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		if e.logger != nil {
+			e.logger.Warn("pre-flight health probe returned unexpected status; proceeding with upgrade", "health_url", e.healthURL, "status", resp.StatusCode)
+		}
+		return nil
+	}
+
+	var payload struct {
+		Status  string `json:"status"`
+		Version string `json:"version"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&payload); err != nil {
+		return fmt.Errorf("pre-flight health check at %s returned invalid JSON (%w); verify MERGERAIL_UPDATER_HEALTH_URL points to /api/v1/health", e.healthURL, err)
+	}
+	if strings.EqualFold(strings.TrimSpace(payload.Status), "ready") {
+		return fmt.Errorf("pre-flight health check at %s returned status=%q; MERGERAIL_UPDATER_HEALTH_URL should point to /api/v1/health rather than /api/v1/ready", e.healthURL, payload.Status)
+	}
+	if payload.Status != "ok" || strings.TrimSpace(payload.Version) == "" {
+		return fmt.Errorf("pre-flight health check at %s returned unexpected contract status=%q version=%q; verify MERGERAIL_UPDATER_HEALTH_URL points to /api/v1/health", e.healthURL, payload.Status, payload.Version)
+	}
+	return nil
+}
+
 func (e *Executor) waitForHealthyVersion(ctx context.Context, wantVersion string) error {
 	timeout := e.healthTimeout
 	if timeout <= 0 {
-		timeout = 45 * time.Second
+		timeout = defaultHealthTimeout
 	}
 	interval := e.pollInterval
 	if interval <= 0 {
@@ -96,6 +190,14 @@ func (e *Executor) probeReady(ctx context.Context, readyURL string) error {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusNotFound {
 		// Older servers or custom non-standard health endpoints may not expose /ready.
+		return nil
+	}
+	if resp.StatusCode == http.StatusServiceUnavailable &&
+		strings.EqualFold(strings.TrimSpace(resp.Header.Get("X-MergeRail-DB-OK")), "true") &&
+		strings.EqualFold(strings.TrimSpace(resp.Header.Get("X-MergeRail-Forge-OK")), "false") {
+		if e.logger != nil {
+			e.logger.Warn("new version healthy and DB ready; Forge unreachable during readiness probe, accepting upgrade")
+		}
 		return nil
 	}
 	if resp.StatusCode != http.StatusOK {

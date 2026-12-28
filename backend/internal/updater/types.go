@@ -7,11 +7,12 @@ import (
 
 // Sentinel errors returned when an update cannot be verified or dispatched.
 var (
-	ErrExecutorDisabled   = errors.New("automatic update executor is not configured")
-	ErrManifestUnverified = errors.New("target release does not have a verified release manifest")
-	ErrInvalidTarget      = errors.New("requested target version does not match a verified upstream release")
-	ErrQueueBusy          = errors.New("merge queue currently has active head PRs; wait for idle or pass force_when_busy=true")
-	ErrUpdateInProgress   = errors.New("another update operation is already in progress")
+	ErrExecutorDisabled    = errors.New("automatic update executor is not configured")
+	ErrExecutorUnavailable = errors.New("automatic update executor is unreachable or unavailable")
+	ErrManifestUnverified  = errors.New("target release does not have a verified release manifest")
+	ErrInvalidTarget       = errors.New("requested target version does not match a verified upstream release")
+	ErrQueueBusy           = errors.New("merge queue currently has active head PRs; wait for idle or pass force_when_busy=true")
+	ErrUpdateInProgress    = errors.New("another update operation is already in progress")
 )
 
 // BuildInfo carries compile-time identity injected via -ldflags.
@@ -62,6 +63,7 @@ type OperationStatus struct {
 	FromVersion    string          `json:"from_version"`
 	TargetVersion  string          `json:"target_version"`
 	Message        string          `json:"message"`
+	FailedStage    string          `json:"failed_stage,omitempty"`
 	BackupPath     string          `json:"backup_path,omitempty"`
 	StartedAt      *time.Time      `json:"started_at,omitempty"`
 	UpdatedAt      time.Time       `json:"updated_at"`

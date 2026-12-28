@@ -8,6 +8,7 @@ import {
   AppScrollArea,
   AppSelect,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -116,142 +117,146 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent scrollable={false} className="sm:w-[min(94vw,42rem)] p-4 sm:p-6">
-        <DialogHeader>
+      <DialogContent scrollable={false} className="sm:w-[min(94vw,42rem)]">
+        <DialogHeader sticky>
           <DialogTitle>{t.repos.linkDialogTitle}</DialogTitle>
           <DialogDescription>{t.repos.linkDialogDesc}</DialogDescription>
         </DialogHeader>
 
-        <div className="mt-4 space-y-4">
-          {availData && !availData.oauth_token_available && (
-            <div className="rounded-lg border border-[var(--app-info-border)] bg-[var(--app-info-soft)] px-3.5 py-2.5 text-xs text-[var(--app-fg)]">
-              {t.repos.linkOauthNotice}
-            </div>
-          )}
+        <DialogBody>
+          <div className="space-y-4">
+            {availData && !availData.oauth_token_available && (
+              <div className="rounded-lg border border-[var(--app-info-border)] bg-[var(--app-info-soft)] px-3.5 py-2.5 text-xs text-[var(--app-fg)]">
+                {t.repos.linkOauthNotice}
+              </div>
+            )}
 
-          <div className="relative">
-            <Search className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
-            <Input
-              value={availSearch}
-              onChange={(e) => setAvailSearch(e.target.value)}
-              placeholder={t.repos.linkSearchPlaceholder}
-              aria-label={t.repos.linkSearchPlaceholder}
-              className="pl-9"
-            />
-          </div>
-
-          <AppScrollArea className="rounded-xl border border-[var(--app-border)]" viewportClassName="max-h-52">
-            <div className="divide-y divide-[var(--app-border)]">
-              {availLoading ? (
-                <div className="p-3 space-y-2">
-                  <Skeleton className="h-9 w-full" />
-                  <Skeleton className="h-9 w-full" />
-                </div>
-              ) : availableRepos.length === 0 ? (
-                <div className="p-4 text-xs text-[var(--app-fg-muted)] text-center">{t.repos.empty}</div>
-              ) : (
-                availableRepos.map((r) => {
-                  const active = selectedRepo.toLowerCase() === r.full_name.toLowerCase()
-                  return (
-                    <button
-                      key={r.full_name}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => selectAvailableRepo(r)}
-                      className={cn(
-                        'w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--app-ring)]',
-                        active ? 'bg-[var(--app-primary-soft)]' : 'hover:bg-[var(--app-surface-hover)]',
-                      )}
-                    >
-                      <div className="min-w-0">
-                        <div className="font-mono text-xs font-semibold text-[var(--app-fg)] truncate flex items-center gap-1.5">
-                          <span>{r.full_name}</span>
-                          {r.private && <Lock className="h-3 w-3 text-[var(--app-fg-faint)] shrink-0" />}
-                        </div>
-                        {r.description && (
-                          <div className="text-[11px] text-[var(--app-fg-muted)] truncate mt-0.5">{r.description}</div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {r.managed && <Badge variant="success">{t.repos.linkAlreadyManaged}</Badge>}
-                        <Badge variant={r.bot_accessible ? 'info' : 'warning'}>
-                          {r.bot_accessible ? t.repos.linkBotAccessible : t.repos.linkNeedsBotGrant}
-                        </Badge>
-                      </div>
-                    </button>
-                  )
-                })
-              )}
-            </div>
-          </AppScrollArea>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="link-repo-manual">{t.repos.linkManualLabel}</Label>
-            <Input
-              id="link-repo-manual"
-              value={selectedRepo}
-              onChange={(e) => setSelectedRepo(e.target.value)}
-              placeholder={t.repos.linkManualPlaceholder}
-              className="font-mono text-xs"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <div className="space-y-1.5">
-              <Label>{t.repos.linkEnrollmentOverride}</Label>
-              <AppSelect
-                layout="field"
-                value={enrollOverride}
-                onValueChange={(v) => setEnrollOverride(v as 'inherit' | 'auto_ready' | 'label')}
-                options={[
-                  { value: 'inherit', label: t.repos.linkEnrollmentInherit },
-                  { value: 'auto_ready', label: t.dashboard.enrollmentAutoReady },
-                  { value: 'label', label: t.dashboard.enrollmentLabel },
-                ]}
+            <div className="relative">
+              <Search className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
+              <Input
+                value={availSearch}
+                onChange={(e) => setAvailSearch(e.target.value)}
+                placeholder={t.repos.linkSearchPlaceholder}
+                aria-label={t.repos.linkSearchPlaceholder}
+                className="pl-9"
               />
             </div>
+
+            <AppScrollArea className="rounded-xl border border-[var(--app-border)]" viewportClassName="max-h-52">
+              <div className="divide-y divide-[var(--app-border)]">
+                {availLoading ? (
+                  <div className="p-3 space-y-2">
+                    <Skeleton className="h-9 w-full" />
+                    <Skeleton className="h-9 w-full" />
+                  </div>
+                ) : availableRepos.length === 0 ? (
+                  <div className="p-4 text-xs text-[var(--app-fg-muted)] text-center">{t.repos.empty}</div>
+                ) : (
+                  availableRepos.map((r) => {
+                    const active = selectedRepo.toLowerCase() === r.full_name.toLowerCase()
+                    return (
+                      <button
+                        key={r.full_name}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => selectAvailableRepo(r)}
+                        className={cn(
+                          'w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--app-ring)]',
+                          active ? 'bg-[var(--app-primary-soft)]' : 'hover:bg-[var(--app-surface-hover)]',
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-mono text-xs font-semibold text-[var(--app-fg)] truncate flex items-center gap-1.5">
+                            <span>{r.full_name}</span>
+                            {r.private && <Lock className="h-3 w-3 text-[var(--app-fg-faint)] shrink-0" />}
+                          </div>
+                          {r.description && (
+                            <div className="text-[11px] text-[var(--app-fg-muted)] truncate mt-0.5">
+                              {r.description}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {r.managed && <Badge variant="success">{t.repos.linkAlreadyManaged}</Badge>}
+                          <Badge variant={r.bot_accessible ? 'info' : 'warning'}>
+                            {r.bot_accessible ? t.repos.linkBotAccessible : t.repos.linkNeedsBotGrant}
+                          </Badge>
+                        </div>
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+            </AppScrollArea>
+
             <div className="space-y-1.5">
-              <Label>{t.repos.linkPoolAttach}</Label>
-              <AppSelect layout="field" value={poolName} onValueChange={setPoolName} options={poolOptions} />
+              <Label htmlFor="link-repo-manual">{t.repos.linkManualLabel}</Label>
+              <Input
+                id="link-repo-manual"
+                value={selectedRepo}
+                onChange={(e) => setSelectedRepo(e.target.value)}
+                placeholder={t.repos.linkManualPlaceholder}
+                className="font-mono text-xs"
+              />
             </div>
-          </div>
 
-          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-3">
-            <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <label className="text-xs text-[var(--app-fg)] font-medium cursor-pointer flex items-center gap-2">
-                <Switch checked={grantBot} onCheckedChange={setGrantBot} />
-                <span>{t.repos.linkGrantBot}</span>
-              </label>
-              {grantBot && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="space-y-1.5">
+                <Label>{t.repos.linkEnrollmentOverride}</Label>
                 <AppSelect
-                  layout="inline"
-                  value={botPermission}
-                  onValueChange={(v) => setBotPermission(v as 'admin' | 'write')}
+                  layout="field"
+                  value={enrollOverride}
+                  onValueChange={(v) => setEnrollOverride(v as 'inherit' | 'auto_ready' | 'label')}
                   options={[
-                    { value: 'admin', label: t.repos.botPermAdmin },
-                    { value: 'write', label: t.repos.botPermWrite },
+                    { value: 'inherit', label: t.repos.linkEnrollmentInherit },
+                    { value: 'auto_ready', label: t.dashboard.enrollmentAutoReady },
+                    { value: 'label', label: t.dashboard.enrollmentLabel },
                   ]}
-                  className="h-8 text-xs"
                 />
-              )}
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t.repos.linkPoolAttach}</Label>
+                <AppSelect layout="field" value={poolName} onValueChange={setPoolName} options={poolOptions} />
+              </div>
             </div>
-            <label className="text-xs text-[var(--app-fg)] cursor-pointer flex items-center gap-2">
-              <Switch checked={dryRun} onCheckedChange={setDryRun} />
-              <span>{t.repos.linkDryRun}</span>
-            </label>
-            {!dryRun && <p className="text-xs text-[var(--app-warning)]">{t.repos.linkDryRunOff}</p>}
-            <label className="text-xs text-[var(--app-fg)] cursor-pointer flex items-center gap-2">
-              <Switch checked={syncLabels} onCheckedChange={setSyncLabels} />
-              <span>{t.repos.linkSyncLabels}</span>
-            </label>
-            <label className="text-xs text-[var(--app-fg)] cursor-pointer flex items-center gap-2">
-              <Switch checked={enableBatch} onCheckedChange={setEnableBatch} />
-              <span>{t.repos.linkEnableBatch}</span>
-            </label>
-          </div>
-        </div>
 
-        <DialogFooter className="mt-5">
+            <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-3">
+              <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <label className="text-xs text-[var(--app-fg)] font-medium cursor-pointer flex items-center gap-2">
+                  <Switch checked={grantBot} onCheckedChange={setGrantBot} />
+                  <span>{t.repos.linkGrantBot}</span>
+                </label>
+                {grantBot && (
+                  <AppSelect
+                    layout="inline"
+                    value={botPermission}
+                    onValueChange={(v) => setBotPermission(v as 'admin' | 'write')}
+                    options={[
+                      { value: 'admin', label: t.repos.botPermAdmin },
+                      { value: 'write', label: t.repos.botPermWrite },
+                    ]}
+                    className="h-8 text-xs"
+                  />
+                )}
+              </div>
+              <label className="text-xs text-[var(--app-fg)] cursor-pointer flex items-center gap-2">
+                <Switch checked={dryRun} onCheckedChange={setDryRun} />
+                <span>{t.repos.linkDryRun}</span>
+              </label>
+              {!dryRun && <p className="text-xs text-[var(--app-warning)]">{t.repos.linkDryRunOff}</p>}
+              <label className="text-xs text-[var(--app-fg)] cursor-pointer flex items-center gap-2">
+                <Switch checked={syncLabels} onCheckedChange={setSyncLabels} />
+                <span>{t.repos.linkSyncLabels}</span>
+              </label>
+              <label className="text-xs text-[var(--app-fg)] cursor-pointer flex items-center gap-2">
+                <Switch checked={enableBatch} onCheckedChange={setEnableBatch} />
+                <span>{t.repos.linkEnableBatch}</span>
+              </label>
+            </div>
+          </div>
+        </DialogBody>
+
+        <DialogFooter sticky>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             {t.status.cancel}
           </Button>

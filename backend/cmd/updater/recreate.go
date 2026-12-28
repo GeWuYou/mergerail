@@ -138,6 +138,10 @@ func (e *Executor) Execute(ctx context.Context, p updater.ApplyPayload) updater.
 	createBody, extraNets := buildCreatePayload(inspect, p.ImageRef)
 	rollbackName := fmt.Sprintf("%s-rollback-%d", e.targetContainer, time.Now().UTC().Unix())
 
+	if err := e.preflightHealth(opCtx); err != nil {
+		return e.failStatus(status, "Pre-flight health check failed", err)
+	}
+
 	if err := e.docker.StopContainer(opCtx, e.targetContainer, 15); err != nil {
 		return e.failStatus(status, "Failed to stop running container", err)
 	}
@@ -220,17 +224,24 @@ func (e *Executor) rollbackContainer(
 	rbCtx, cancelRB := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancelRB()
 	if state.newCreated {
-		_ = e.docker.StopContainer(rbCtx, e.targetContainer, 5)
-		_ = e.docker.RemoveContainer(rbCtx, e.targetContainer, true)
+		if err := e.docker.StopContainer(rbCtx, e.targetContainer, 5); err != nil {
+			e.logger.Warn("rollback failed to stop unhealthy container", "container", e.targetContainer, "error", err)
+		}
+		if err := e.docker.RemoveContainer(rbCtx, e.targetContainer, true); err != nil {
+			e.logger.Warn("rollback failed to remove unhealthy container", "container", e.targetContainer, "error", err)
+		}
 	}
 	if state.renamed {
-		_ = e.docker.RenameContainer(rbCtx, state.rollbackName, e.targetContainer)
+		if renameErr := e.docker.RenameContainer(rbCtx, state.rollbackName, e.targetContainer); renameErr != nil {
+			e.logger.Error("rollback failed to restore container name", "from", state.rollbackName, "to", e.targetContainer, "error", renameErr)
+			return e.failStatus(status, reason+" (rollback rename failed)", fmt.Errorf("%w; rollback rename: %w", cause, renameErr))
+		}
 	}
 	if startErr := e.docker.StartContainer(rbCtx, e.targetContainer); startErr != nil {
 		return e.failStatus(status, reason+" (rollback start also failed)", fmt.Errorf("%w; rollback: %w", cause, startErr))
 	}
+	recordFailedStage(&status)
 	status.State = updater.StateRolledBack
-	status.Progress = 100
 	status.Message = fmt.Sprintf("%s; automatically rolled back to %s", reason, fromVersion)
 	status.Error = cause.Error()
 	status.UpdatedAt = time.Now().UTC()
@@ -283,10 +294,8 @@ func buildCreatePayload(inspect ContainerInspect, newImage string) (map[string]a
 		shortID = shortID[:12]
 	}
 	for k, v := range inspect.Config {
-		if k == "Hostname" {
-			if hs, ok := v.(string); ok && shortID != "" && hs == shortID {
-				continue
-			}
+		if skipOrCleanConfigField(body, k, v, shortID) {
+			continue
 		}
 		body[k] = v
 	}
@@ -295,28 +304,81 @@ func buildCreatePayload(inspect ContainerInspect, newImage string) (map[string]a
 		body["HostConfig"] = inspect.HostConfig
 	}
 
+	netCfg, extras := buildCreateNetworks(inspect, shortID)
+	if netCfg != nil {
+		body["NetworkingConfig"] = netCfg
+	}
+	return body, extras
+}
+
+func skipOrCleanConfigField(body map[string]any, key string, val any, shortID string) bool {
+	switch key {
+	case "Hostname":
+		hs, ok := val.(string)
+		return ok && shortID != "" && hs == shortID
+	case "MacAddress":
+		return true
+	case "Labels":
+		if labels, ok := val.(map[string]any); ok {
+			body[key] = stripOCILabels(labels)
+			return true
+		}
+	}
+	return false
+}
+
+func stripOCILabels(labels map[string]any) map[string]any {
+	cleaned := make(map[string]any, len(labels))
+	for lk, lv := range labels {
+		if strings.HasPrefix(lk, "org.opencontainers.image.") {
+			continue
+		}
+		cleaned[lk] = lv
+	}
+	return cleaned
+}
+
+func buildCreateNetworks(inspect ContainerInspect, shortID string) (map[string]any, []extraNetwork) {
+	networkMode := ""
+	if inspect.HostConfig != nil {
+		if nm, ok := inspect.HostConfig["NetworkMode"].(string); ok {
+			networkMode = strings.TrimSpace(nm)
+		}
+	}
+	modeLower := strings.ToLower(networkMode)
+	if modeLower == "host" || modeLower == "none" || strings.HasPrefix(modeLower, "container:") {
+		return nil, nil
+	}
+
 	netNames := make([]string, 0, len(inspect.NetworkSettings.Networks))
 	for name := range inspect.NetworkSettings.Networks {
 		netNames = append(netNames, name)
 	}
 	sort.Strings(netNames)
-
-	var extras []extraNetwork
-	if len(netNames) > 0 {
-		primary := netNames[0]
-		body["NetworkingConfig"] = map[string]any{
-			"EndpointsConfig": map[string]EndpointConfig{
-				primary: sanitizeEndpoint(inspect.NetworkSettings.Networks[primary], shortID),
-			},
-		}
-		for _, name := range netNames[1:] {
-			extras = append(extras, extraNetwork{
-				name: name,
-				ep:   sanitizeEndpoint(inspect.NetworkSettings.Networks[name], shortID),
-			})
-		}
+	if len(netNames) == 0 {
+		return nil, nil
 	}
-	return body, extras
+
+	primary := netNames[0]
+	if _, exists := inspect.NetworkSettings.Networks[networkMode]; networkMode != "" && exists {
+		primary = networkMode
+	}
+	netCfg := map[string]any{
+		"EndpointsConfig": map[string]EndpointConfig{
+			primary: sanitizeEndpoint(inspect.NetworkSettings.Networks[primary], shortID),
+		},
+	}
+	var extras []extraNetwork
+	for _, name := range netNames {
+		if name == primary {
+			continue
+		}
+		extras = append(extras, extraNetwork{
+			name: name,
+			ep:   sanitizeEndpoint(inspect.NetworkSettings.Networks[name], shortID),
+		})
+	}
+	return netCfg, extras
 }
 
 func sanitizeEndpoint(ep EndpointConfig, oldShortID string) EndpointConfig {
@@ -330,9 +392,15 @@ func sanitizeEndpoint(ep EndpointConfig, oldShortID string) EndpointConfig {
 	return out
 }
 
+func recordFailedStage(st *updater.OperationStatus) {
+	if st.FailedStage == "" && st.State.IsInProgress() {
+		st.FailedStage = string(st.State)
+	}
+}
+
 func (e *Executor) failStatus(st updater.OperationStatus, msg string, err error) updater.OperationStatus {
+	recordFailedStage(&st)
 	st.State = updater.StateFailed
-	st.Progress = 100
 	st.Message = msg
 	st.Error = err.Error()
 	st.UpdatedAt = time.Now().UTC()
@@ -352,7 +420,7 @@ func (e *Executor) writeStatus(st updater.OperationStatus) {
 		e.logger.Warn("create update state dir failed", "error", err)
 		return
 	}
-	syncOwnershipFromParent(parentDir, e.stateDir)
+	syncOwnership(e.stateDir, parentDir, e.stateDir)
 	raw, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return
@@ -369,7 +437,7 @@ func (e *Executor) writeStatus(st updater.OperationStatus) {
 			_ = os.Remove(tmpPath)
 		}
 	}()
-	if err := tmpFile.Chmod(0o600); err != nil {
+	if err := tmpFile.Chmod(0o640); err != nil {
 		_ = tmpFile.Close()
 		e.logger.Warn("chmod temp status failed", "error", err)
 		return
@@ -388,12 +456,12 @@ func (e *Executor) writeStatus(st updater.OperationStatus) {
 		e.logger.Warn("close temp status failed", "error", err)
 		return
 	}
-	syncOwnershipFromParent(parentDir, tmpPath)
+	syncOwnership(e.stateDir, parentDir, tmpPath)
 	finalPath := filepath.Join(e.stateDir, "status.json")
 	if err := os.Rename(tmpPath, finalPath); err != nil {
 		e.logger.Warn("commit status failed", "error", err)
 		return
 	}
 	cleanupTmp = false
-	syncOwnershipFromParent(parentDir, finalPath)
+	syncOwnership(e.stateDir, parentDir, finalPath)
 }

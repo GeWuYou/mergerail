@@ -105,7 +105,9 @@ func NewService(opts Options) *Service {
 	if strings.TrimSpace(opts.Repo) == "" {
 		opts.Repo = "GeWuYou/mergerail"
 	}
-	if opts.Channel != "beta" {
+	if strings.EqualFold(strings.TrimSpace(opts.Channel), "beta") || strings.EqualFold(strings.TrimSpace(opts.Channel), "prerelease") {
+		opts.Channel = "beta"
+	} else {
 		opts.Channel = "stable"
 	}
 	if opts.ExecutorMode == "" {
@@ -250,6 +252,14 @@ func (s *Service) ReadStatus() OperationStatus {
 	if st.State == "" {
 		st.State = StateIdle
 	}
+	if st.State == StateRolledBack || st.State == StateFailed {
+		if st.FromVersion != "" && NormalizeVersion(s.opts.Build.Version) != NormalizeVersion(st.FromVersion) {
+			return idle
+		}
+		if !st.UpdatedAt.IsZero() && time.Since(st.UpdatedAt) > 24*time.Hour {
+			return idle
+		}
+	}
 	return st
 }
 
@@ -306,17 +316,20 @@ func (s *Service) Apply(ctx context.Context, req ApplyRequest, activeHeads int) 
 		BackupPath:          backupPath,
 		CleanupOldArtifacts: &cleanup,
 	}
-	if err := s.dispatchToExecutor(ctx, payload); err != nil {
-		s.failOperation(&status, "Failed to hand off update to executor", err)
-		return OperationStatus{}, err
-	}
 
 	status.State = StatePulling
 	status.Progress = 25
 	status.Message = fmt.Sprintf("Handed off update to %s; pulling verified image", info.LatestTag)
 	status.UpdatedAt = time.Now().UTC()
-	_ = s.WriteStatus(status)
+	if err := s.WriteStatus(status); err != nil {
+		s.opts.Logger.Warn("failed to persist pulling handoff status", "error", err)
+	}
 	s.notifyStatusChanged()
+
+	if err := s.dispatchToExecutor(ctx, payload); err != nil {
+		s.failOperation(&status, "Failed to hand off update to executor", err)
+		return OperationStatus{}, err
+	}
 	return status, nil
 }
 
@@ -369,8 +382,10 @@ func (s *Service) resolveCleanupPolicy(override *bool) bool {
 }
 
 func (s *Service) failOperation(status *OperationStatus, message string, err error) {
+	if status.FailedStage == "" && status.State.IsInProgress() {
+		status.FailedStage = string(status.State)
+	}
 	status.State = StateFailed
-	status.Progress = 100
 	status.Error = err.Error()
 	status.Message = message
 	status.UpdatedAt = time.Now().UTC()
@@ -394,10 +409,16 @@ func (s *Service) dispatchToExecutor(ctx context.Context, payload ApplyPayload) 
 	}
 	resp, err := s.opts.HTTPClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("contact update executor: %w", err)
+		return fmt.Errorf("%w: contact update executor: %w", ErrExecutorUnavailable, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode == http.StatusConflict {
+		return fmt.Errorf("%w: %s", ErrUpdateInProgress, strings.TrimSpace(string(respBody)))
+	}
+	if resp.StatusCode >= http.StatusInternalServerError {
+		return fmt.Errorf("%w: update executor returned HTTP %d: %s", ErrExecutorUnavailable, resp.StatusCode, strings.TrimSpace(string(respBody)))
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("update executor rejected request (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
 	}
@@ -430,7 +451,7 @@ func (s *Service) snapshot(ctx context.Context, activeHeads int) Info {
 		CleanupOldArtifacts:       cleanupOldArtifacts,
 		ExecutorMode:              s.opts.ExecutorMode,
 		ExecutorVersion:           executorVer,
-		ExecutorUpdateRecommended: executorVer != "" && IsNewer(executorVer, s.opts.Build.Version),
+		ExecutorUpdateRecommended: executorVer != "" && (IsNewer(executorVer, s.opts.Build.Version) || (c != nil && IsNewer(executorVer, c.latestVersion))),
 		ExecutorError:             execErr,
 		ActiveHeads:               activeHeads,
 		Operation:                 op,

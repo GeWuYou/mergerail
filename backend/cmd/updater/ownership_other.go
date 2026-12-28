@@ -2,4 +2,4 @@
 
 package main
 
-func syncOwnershipFromParent(_, _ string) {}
+func syncOwnership(_, _, _ string) {}

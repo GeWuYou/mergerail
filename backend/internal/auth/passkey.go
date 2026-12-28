@@ -233,11 +233,15 @@ func (s *Service) newWebAuthn(rpID string, rpOrigins []string) (*webauthn.WebAut
 	if rpName == "" {
 		rpName = defaultWebAuthnRPName
 	}
-	return webauthn.New(&webauthn.Config{
+	wa, err := webauthn.New(&webauthn.Config{
 		RPDisplayName: rpName,
 		RPID:          rpID,
 		RPOrigins:     rpOrigins,
 	})
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid WebAuthn configuration: %w", domain.ErrInvalidPolicy, err)
+	}
+	return wa, nil
 }
 
 func (s *Service) loadUserWebAuthnCredentials(ctx context.Context, userID string) ([]webauthn.Credential, []protocol.CredentialDescriptor, error) {

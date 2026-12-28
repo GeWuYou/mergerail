@@ -120,7 +120,9 @@ func (s *Server) CreateRole(ctx context.Context, request generated.CreateRoleReq
 		}
 		return nil, err
 	}
-	s.authSvc.InvalidateRoleCache()
+	if s.authSvc != nil {
+		s.authSvc.InvalidateRoleCache()
+	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
 		Category:      domain.AuditCategoryAccess,
 		Action:        domain.AuditActionRoleCreated,
@@ -196,7 +198,9 @@ func (s *Server) UpdateRole(ctx context.Context, request generated.UpdateRoleReq
 		}
 		return nil, err
 	}
-	s.authSvc.InvalidateRoleCache()
+	if s.authSvc != nil {
+		s.authSvc.InvalidateRoleCache()
+	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
 		Category:      domain.AuditCategoryAccess,
 		Action:        domain.AuditActionRoleModified,
@@ -243,7 +247,9 @@ func (s *Server) DeleteRole(ctx context.Context, request generated.DeleteRoleReq
 		}
 		return nil, err
 	}
-	s.authSvc.InvalidateRoleCache()
+	if s.authSvc != nil {
+		s.authSvc.InvalidateRoleCache()
+	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
 		Category:      domain.AuditCategoryAccess,
 		Action:        domain.AuditActionRoleDeleted,
@@ -289,7 +295,9 @@ func (s *Server) SetRolePermissions(ctx context.Context, request generated.SetRo
 		}
 		return nil, err
 	}
-	s.authSvc.InvalidateRoleCache()
+	if s.authSvc != nil {
+		s.authSvc.InvalidateRoleCache()
+	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
 		Category:      domain.AuditCategoryAccess,
 		Action:        domain.AuditActionRolePermissionsUpdated,

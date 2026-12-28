@@ -44,6 +44,27 @@ export function UpdateProgressPanel({ activeOp, isSucceeded, reconnecting, upgra
         ? 'failed'
         : 'running'
 
+  const title = isSucceeded
+    ? t.update.progressTitleSucceeded
+    : status === 'warning'
+      ? t.update.progressTitleRolledBack
+      : status === 'failed'
+        ? t.update.progressTitleFailed
+        : t.update.progressTitle
+
+  const badge = isSucceeded
+    ? '100%'
+    : status === 'warning'
+      ? t.update.statusRolledBackBadge
+      : status === 'failed'
+        ? t.update.statusFailedBadge
+        : `${activeOp?.progress ?? 0}%`
+
+  const failedStepKey =
+    status === 'warning' || status === 'failed'
+      ? activeOp?.failed_stage || (status === 'warning' ? 'verifying' : undefined)
+      : undefined
+
   const description = isSucceeded
     ? t.update.succeeded
     : reconnecting
@@ -71,11 +92,12 @@ export function UpdateProgressPanel({ activeOp, isSucceeded, reconnecting, upgra
 
   return (
     <AppStageProgress
-      title={t.update.progressTitle}
-      badge={isSucceeded ? '100%' : `${activeOp?.progress ?? 0}%`}
+      title={title}
+      badge={badge}
       status={status}
       steps={STAGES.map((st) => ({ key: st.key, label: t.update.stages[st.labelKey] }))}
       activeStepKey={activeOp?.state}
+      failedStepKey={failedStepKey}
       description={description}
       footer={footer}
     />

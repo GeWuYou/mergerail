@@ -2116,6 +2116,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Automatic update executor is unreachable or unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/system/update/status:
     get:
       tags: [system]
@@ -4823,6 +4829,8 @@ components:
         target_version:
           type: string
         message:
+          type: string
+        failed_stage:
           type: string
         backup_path:
           type: string

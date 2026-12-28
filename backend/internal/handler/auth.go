@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
@@ -85,6 +86,9 @@ func (r rateLimitedLoginResponse) VisitFinishPasskeyLoginResponse(w http.Respons
 
 // Login authenticates an admin token and issues a dual-token session.
 func (s *Server) Login(ctx context.Context, request generated.LoginRequestObject) (generated.LoginResponseObject, error) {
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	ginCtx, _ := ctx.(*gin.Context)
 	var httpReq *http.Request
 	var ua, ip string
@@ -110,7 +114,10 @@ func (s *Server) Login(ctx context.Context, request generated.LoginRequestObject
 	reqCtx := requestContext(ctx)
 	pair, err := s.authSvc.LoginWithAdminToken(reqCtx, request.Body.Token, ua, ip)
 	if err != nil {
-		return generated.Login401JSONResponse(buildErrorResponse(reqCtx, "unauthorized", "invalid admin token")), nil //nolint:nilerr // oapi-codegen strict handler encodes auth failure as 401 response
+		if isErr(err, domain.ErrUnauthorized) {
+			return generated.Login401JSONResponse(buildErrorResponse(reqCtx, "unauthorized", "invalid admin token")), nil
+		}
+		return nil, err
 	}
 	if s.notifier != nil {
 		s.notifier.Notify(domain.NotifyEventBreakGlassUsed, "Break-glass admin token login succeeded", map[string]any{
@@ -138,6 +145,9 @@ func (s *Server) Login(ctx context.Context, request generated.LoginRequestObject
 
 // RefreshAuth rotates the browser refresh cookie and issues a new access token.
 func (s *Server) RefreshAuth(ctx context.Context, _ generated.RefreshAuthRequestObject) (generated.RefreshAuthResponseObject, error) {
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	ginCtx, _ := ctx.(*gin.Context)
 	var httpReq *http.Request
 	var ua, ip, rawCookie string
@@ -196,6 +206,9 @@ func (s *Server) RefreshAuth(ctx context.Context, _ generated.RefreshAuthRequest
 
 // Logout revokes the active session family and clears the refresh cookie.
 func (s *Server) Logout(ctx context.Context, _ generated.LogoutRequestObject) (generated.LogoutResponseObject, error) {
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	ginCtx, _ := ctx.(*gin.Context)
 	var httpReq *http.Request
 	var rawCookie string
@@ -214,6 +227,9 @@ func (s *Server) Logout(ctx context.Context, _ generated.LogoutRequestObject) (g
 
 // GetAuthStatus returns authentication requirements, active actor identity, and capabilities.
 func (s *Server) GetAuthStatus(ctx context.Context, _ generated.GetAuthStatusRequestObject) (generated.GetAuthStatusResponseObject, error) {
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	oauthEnabled := s.authSvc.ForgeOAuthEnabled()
 	adminEnabled := s.authSvc.AdminTokenEnabled()
 	passkeyEnabled := s.authSvc.PasskeyEnabled()

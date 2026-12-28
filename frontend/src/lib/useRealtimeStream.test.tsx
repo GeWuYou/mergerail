@@ -54,7 +54,7 @@ describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
 
     act(() => {
       capturedOnInvalidate?.(['queues'])
-      capturedOnInvalidate?.(['queues', 'events', 'audit', 'access', 'update', 'settings', 'policies'])
+      capturedOnInvalidate?.(['queues', 'events', 'audit', 'analytics', 'access', 'update', 'settings', 'policies'])
     })
     expect(invalidateSpy).not.toHaveBeenCalled()
 
@@ -70,21 +70,31 @@ describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
         'events',
         'security-audit-logs',
         'dashboard-recent-events',
+        'analytics',
+        'flaky-jobs',
+        'runners',
+        'webhook-deliveries',
         'access-users',
         'access-sessions',
         'access-tokens',
         'access-passkeys',
+        'auth',
         'system-update',
         'system-settings',
+        'notification-channels',
+        'notification-deliveries',
+        'system-backups',
         'policy-global',
         'policy-pools',
         'policy-repos',
+        'naming-catalog',
+        'policy-simulator-repos',
       ]),
     )
     expect(keys).not.toContain('global-policy')
     expect(keys.filter((k) => k === 'queues')).toHaveLength(1)
 
-    // settings alone must not invalidate system-update.
+    // settings alone must invalidate settings/notification/backup keys without touching system-update.
     invalidateSpy.mockClear()
     act(() => {
       capturedOnInvalidate?.(['settings'])
@@ -92,6 +102,9 @@ describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
     })
     expect(invalidateSpy.mock.calls.map((c) => (c[0] as { queryKey: string[] }).queryKey[0])).toEqual([
       'system-settings',
+      'notification-channels',
+      'notification-deliveries',
+      'system-backups',
     ])
 
     // Reconnect from reconnecting -> connected invalidates all domain prefixes with refetchType: 'active'.

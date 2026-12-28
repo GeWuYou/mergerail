@@ -499,3 +499,46 @@ func assertMCPSSEDeleteRefreshAndDeny(cli mcpTestClient, adminToken string, tokR
 		t.Fatalf("unexpected deny response: %+v", denyResp)
 	}
 }
+
+func TestMCPOAuthAuthorizeSanitizesInternalDBError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	st := sqlite.OpenTest(t)
+
+	fc := stubForge{}
+	pm, err := policy.NewManager(ctx, st, fc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	eng := scheduler.NewEngine(st, fc, pm, nil, logger)
+	authSvc, err := auth.NewService(ctx, st, auth.Options{
+		AdminToken: "admin-secret",
+		PublicURL:  "https://mq.example.com",
+		ForgeURL:   "http://gitea:3000",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiSrv := handler.NewServer("v0.24.0", "http://gitea:3000", "admin-secret", st, pm, eng, nil).WithAuthService(authSvc)
+	mcpSrv := mcpserver.New(handler.NewMCPBackend(apiSrv), "v0.24.0")
+	engine := router.New(apiSrv, nil, httpresponse.NewWriter(logger), router.Options{
+		MCPHandler: mcphttp.NewHandler(mcpSrv, authSvc, logger),
+	})
+
+	// Close SQLite DB to force an internal DB error on client lookup.
+	_ = st.Close()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "https://mq.example.com/oauth/authorize?client_id=mr_mcp_x&redirect_uri=http://127.0.0.1:9999/cb&response_type=code", nil)
+	engine.ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 on DB failure in /oauth/authorize, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, "database is closed") || strings.Contains(body, "sql:") {
+		t.Fatalf("must not leak raw DB error in /oauth/authorize response: %s", body)
+	}
+	if !strings.Contains(body, `"server_error"`) || !strings.Contains(body, `"internal server error"`) {
+		t.Fatalf("expected sanitized OAuth server_error JSON, got %s", body)
+	}
+}

@@ -333,8 +333,12 @@ func printServerUpdateInfo(w io.Writer, info generated.UpdateInfoResponse) {
 }
 
 func printServerUpdateStatus(w io.Writer, op generated.UpdateOperationStatus) {
-	outf(w, "Update operation %s: state=%s progress=%d%% (%s -> %s) %s\n",
-		op.OperationID, op.State, op.Progress, op.FromVersion, op.TargetVersion, op.Message)
+	failedStage := ""
+	if op.FailedStage != nil && *op.FailedStage != "" {
+		failedStage = " failed_stage=" + *op.FailedStage
+	}
+	outf(w, "Update operation %s: state=%s%s progress=%d%% (%s -> %s) %s\n",
+		op.OperationID, op.State, failedStage, op.Progress, op.FromVersion, op.TargetVersion, op.Message)
 	if op.Error != nil && *op.Error != "" {
 		outf(w, "  error: %s\n", *op.Error)
 	}

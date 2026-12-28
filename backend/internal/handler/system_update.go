@@ -92,6 +92,9 @@ func (s *Server) ApplySystemUpdate(ctx context.Context, req generated.ApplySyste
 				Message:   "another update operation is already in progress",
 				RequestID: reqID,
 			}, nil
+		case errors.Is(err, updater.ErrExecutorUnavailable):
+			httpresponse.RecordRejection(ctx, "executor_unavailable", err)
+			return generated.ApplySystemUpdate503JSONResponse(buildErrorResponse(ctx, "executor_unavailable", "automatic update executor is unreachable or unavailable")), nil
 		default:
 			return nil, err
 		}
@@ -196,6 +199,7 @@ func toGeneratedOperationStatus(op updater.OperationStatus) generated.UpdateOper
 		FromVersion:    op.FromVersion,
 		TargetVersion:  op.TargetVersion,
 		Message:        op.Message,
+		FailedStage:    strPtrOrNil(op.FailedStage),
 		BackupPath:     strPtrOrNil(op.BackupPath),
 		CleanupSummary: cleanup,
 		StartedAt:      op.StartedAt,

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
@@ -61,6 +62,9 @@ func (r rateLimitedCLIAuthResponse) VisitRefreshCLIAuthResponse(w http.ResponseW
 
 // StartCLIAuth initiates a browser-approved CLI OAuth2 authorization request.
 func (s *Server) StartCLIAuth(ctx context.Context, request generated.StartCLIAuthRequestObject) (generated.StartCLIAuthResponseObject, error) {
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	ginCtx, _ := ctx.(*gin.Context)
 	var httpReq *http.Request
 	var ip string
@@ -116,6 +120,9 @@ func (s *Server) StartCLIAuth(ctx context.Context, request generated.StartCLIAut
 
 // GetCLIAuthRequest retrieves a pending CLI or MCP authorization request for consent review.
 func (s *Server) GetCLIAuthRequest(ctx context.Context, request generated.GetCLIAuthRequestRequestObject) (generated.GetCLIAuthRequestResponseObject, error) {
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	reqCtx := requestContext(ctx)
 	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
 		return nil, err
@@ -148,6 +155,9 @@ func (s *Server) GetCLIAuthRequest(ctx context.Context, request generated.GetCLI
 
 // ApproveCLIAuthRequest approves a pending CLI or MCP authorization request with selected role and scopes.
 func (s *Server) ApproveCLIAuthRequest(ctx context.Context, request generated.ApproveCLIAuthRequestRequestObject) (generated.ApproveCLIAuthRequestResponseObject, error) {
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	if ginCtx, ok := ctx.(*gin.Context); ok && ginCtx != nil {
 		if !s.authSvc.CheckTrustedOrigin(ginCtx.Request) {
 			return nil, domain.ErrForbidden
@@ -183,6 +193,9 @@ func (s *Server) ApproveCLIAuthRequest(ctx context.Context, request generated.Ap
 
 // DenyCLIAuthRequest denies a pending CLI or MCP authorization request.
 func (s *Server) DenyCLIAuthRequest(ctx context.Context, request generated.DenyCLIAuthRequestRequestObject) (generated.DenyCLIAuthRequestResponseObject, error) {
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	if ginCtx, ok := ctx.(*gin.Context); ok && ginCtx != nil {
 		if !s.authSvc.CheckTrustedOrigin(ginCtx.Request) {
 			return nil, domain.ErrForbidden
@@ -205,6 +218,9 @@ func (s *Server) DenyCLIAuthRequest(ctx context.Context, request generated.DenyC
 
 // ExchangeCLIAuthCode exchanges a loopback authorization code and PKCE verifier for CLI tokens.
 func (s *Server) ExchangeCLIAuthCode(ctx context.Context, request generated.ExchangeCLIAuthCodeRequestObject) (generated.ExchangeCLIAuthCodeResponseObject, error) {
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	ginCtx, _ := ctx.(*gin.Context)
 	var ua, ip string
 	if ginCtx != nil {
@@ -233,6 +249,9 @@ func (s *Server) ExchangeCLIAuthCode(ctx context.Context, request generated.Exch
 
 // PollCLIAuth polls a pending device-code CLI authorization request for approval.
 func (s *Server) PollCLIAuth(ctx context.Context, request generated.PollCLIAuthRequestObject) (generated.PollCLIAuthResponseObject, error) {
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	ginCtx, _ := ctx.(*gin.Context)
 	var ua, ip string
 	if ginCtx != nil {
@@ -271,6 +290,9 @@ func (s *Server) PollCLIAuth(ctx context.Context, request generated.PollCLIAuthR
 
 // RefreshCLIAuth rotates a CLI refresh token for a fresh access and refresh token pair.
 func (s *Server) RefreshCLIAuth(ctx context.Context, request generated.RefreshCLIAuthRequestObject) (generated.RefreshCLIAuthResponseObject, error) {
+	if s.authSvc == nil {
+		return nil, fmt.Errorf("%w: authentication service unavailable", domain.ErrServiceUnavailable)
+	}
 	ginCtx, _ := ctx.(*gin.Context)
 	var ua, ip string
 	if ginCtx != nil {

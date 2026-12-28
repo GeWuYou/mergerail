@@ -76,8 +76,11 @@ func (s *Store) UpsertUserByExternal(ctx context.Context, u domain.User, default
 			return domain.User{}, err
 		}
 		got, err := getUserByIDQuery(ctx, tx, existingID)
-		if err != nil || got == nil {
+		if err != nil {
 			return domain.User{}, err
+		}
+		if got == nil {
+			return domain.User{}, domain.ErrNotFound
 		}
 		if err := tx.Commit(); err != nil {
 			return domain.User{}, err
@@ -105,8 +108,11 @@ func (s *Store) UpsertUserByExternal(ctx context.Context, u domain.User, default
 		return domain.User{}, err
 	}
 	got, err := getUserByIDQuery(ctx, tx, newID)
-	if err != nil || got == nil {
+	if err != nil {
 		return domain.User{}, err
+	}
+	if got == nil {
+		return domain.User{}, domain.ErrNotFound
 	}
 	if err := tx.Commit(); err != nil {
 		return domain.User{}, err
@@ -134,8 +140,11 @@ func (s *Store) EnsureBreakGlassUser(ctx context.Context) (domain.User, error) {
 		_, _ = s.db.ExecContext(ctx, `UPDATE users SET role = ?, role_id = ?, disabled = 0, last_login_at = ?, updated_at = ? WHERE id = ?`,
 			adminSlug, adminRoleID, formatTime(now), formatTime(now), id)
 		got, err := s.GetUserByID(ctx, id)
-		if err != nil || got == nil {
+		if err != nil {
 			return domain.User{}, err
+		}
+		if got == nil {
+			return domain.User{}, domain.ErrNotFound
 		}
 		return *got, nil
 	}
@@ -150,8 +159,11 @@ func (s *Store) EnsureBreakGlassUser(ctx context.Context) (domain.User, error) {
 		return domain.User{}, err
 	}
 	got, err := s.GetUserByID(ctx, newID)
-	if err != nil || got == nil {
+	if err != nil {
 		return domain.User{}, err
+	}
+	if got == nil {
+		return domain.User{}, domain.ErrNotFound
 	}
 	return *got, nil
 }
@@ -258,8 +270,11 @@ func (s *Store) UpdateUserRoleAndStatus(ctx context.Context, id string, role str
 		return domain.User{}, err
 	}
 	got, err := s.GetUserByID(ctx, id)
-	if err != nil || got == nil {
+	if err != nil {
 		return domain.User{}, err
+	}
+	if got == nil {
+		return domain.User{}, domain.ErrNotFound
 	}
 	return *got, nil
 }
@@ -348,8 +363,11 @@ func (s *Store) CreateUser(ctx context.Context, u domain.User) (domain.User, err
 		return domain.User{}, err
 	}
 	got, err := s.GetUserByID(ctx, newID)
-	if err != nil || got == nil {
+	if err != nil {
 		return domain.User{}, err
+	}
+	if got == nil {
+		return domain.User{}, domain.ErrNotFound
 	}
 	return *got, nil
 }

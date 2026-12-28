@@ -142,6 +142,8 @@ func (b *mcpBackend) ApplySystemUpdate(ctx context.Context, req generated.ApplyU
 		return generated.UpdateOperationStatus{}, fmt.Errorf("409 conflict (%s): %s", r.Code, r.Message)
 	case generated.ApplySystemUpdate501JSONResponse:
 		return generated.UpdateOperationStatus{}, fmt.Errorf("501 not implemented (%s): %s", r.Code, r.Message)
+	case generated.ApplySystemUpdate503JSONResponse:
+		return generated.UpdateOperationStatus{}, fmt.Errorf("503 service unavailable (%s): %s", r.Code, r.Message)
 	default:
 		return generated.UpdateOperationStatus{}, fmt.Errorf("unexpected response type %T", resp)
 	}
