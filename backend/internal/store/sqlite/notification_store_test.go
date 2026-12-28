@@ -3,7 +3,6 @@ package sqlite_test
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -13,12 +12,9 @@ import (
 )
 
 func TestNotificationChannelsCRUDAndValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "notify.db"))
-	if err != nil {
-		t.Fatalf("sqlite.Open failed: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	allEvents := domain.AllNotifyEvents()
 	if len(allEvents) != 11 {
@@ -182,12 +178,9 @@ func assertInvalidNotificationChannels(ctx context.Context, t *testing.T, st *sq
 }
 
 func TestNotificationDeliveriesListFilterAndPrune(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "deliveries.db"))
-	if err != nil {
-		t.Fatalf("sqlite.Open failed: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	ch := mustCreateTestChannel(ctx, t, st, domain.NotificationChannel{
 		Name:      "Primary Webhook",

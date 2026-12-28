@@ -76,6 +76,10 @@ func (s *Store) migrate(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
 		return err
 	}
+	applied, err := s.loadAppliedMigrations(ctx)
+	if err != nil {
+		return err
+	}
 	entries, err := fs.ReadDir(migrationsFS, "migrations")
 	if err != nil {
 		return err
@@ -85,6 +89,9 @@ func (s *Store) migrate(ctx context.Context) error {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
 			continue
 		}
+		if _, ok := applied[entry.Name()]; ok {
+			continue
+		}
 		if err := s.applyMigrationVersion(ctx, entry.Name()); err != nil {
 			return err
 		}
@@ -92,14 +99,28 @@ func (s *Store) migrate(ctx context.Context) error {
 	return nil
 }
 
+func (s *Store) loadAppliedMigrations(ctx context.Context) (map[string]struct{}, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT version FROM schema_migrations`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	applied := make(map[string]struct{})
+	for rows.Next() {
+		var version string
+		if err := rows.Scan(&version); err != nil {
+			return nil, err
+		}
+		applied[version] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return applied, nil
+}
+
 func (s *Store) applyMigrationVersion(ctx context.Context, version string) error {
-	var exists int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = ?`, version).Scan(&exists); err != nil {
-		return err
-	}
-	if exists > 0 {
-		return nil
-	}
 	if version == migration013Version {
 		if err := s.applyMigration013(ctx, version); err != nil {
 			return fmt.Errorf("apply migration %s: %w", version, err)

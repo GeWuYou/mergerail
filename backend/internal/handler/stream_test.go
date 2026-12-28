@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -116,11 +115,7 @@ func assertStreamGuardRejections(t *testing.T, baseURL, metricsTok string) {
 func TestStreamAuthCapabilityFilteringAndRealtimeEvents(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	rawStore, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "stream.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = rawStore.Close() }()
+	rawStore := sqlite.OpenTest(t)
 
 	broker := realtime.NewBroker(realtime.WithCoalesceWindow(15 * time.Millisecond))
 	defer broker.Close()
@@ -258,11 +253,7 @@ func assertDashboardReadStreamTopics(t *testing.T, r http.Handler, srv *handler.
 func TestReposGetDoesNotSelfTriggerSSEAndMutationsPublishTopics(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	rawStore, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "repos-sse.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = rawStore.Close() }()
+	rawStore := sqlite.OpenTest(t)
 
 	broker := realtime.NewBroker(realtime.WithCoalesceWindow(0))
 	defer broker.Close()
@@ -368,11 +359,7 @@ func waitForStreamEOF(t *testing.T, r *bufio.Reader, timeout time.Duration) {
 func TestStreamPerUserCapEnforcement(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	rawStore, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "stream-cap.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = rawStore.Close() }()
+	rawStore := sqlite.OpenTest(t)
 
 	broker := realtime.NewBroker(
 		realtime.WithMaxSubscribers(16),
@@ -474,11 +461,7 @@ func withConnectedStream(t *testing.T, baseURL, bearer string, fn func(*bufio.Re
 func TestStreamHeartbeatDisconnectsOnRevocationAndRoleDowngrade(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	rawStore, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "stream-revoke.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = rawStore.Close() }()
+	rawStore := sqlite.OpenTest(t)
 
 	broker := realtime.NewBroker(realtime.WithCoalesceWindow(10 * time.Millisecond))
 	defer broker.Close()
@@ -572,11 +555,7 @@ func (w *deadlineRecordingWriter) Write(p []byte) (int, error) {
 func TestStreamWriteDeadlineAppliedPerFrame(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	rawStore, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "stream-deadline.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = rawStore.Close() }()
+	rawStore := sqlite.OpenTest(t)
 
 	broker := realtime.NewBroker(realtime.WithCoalesceWindow(0))
 	defer broker.Close()

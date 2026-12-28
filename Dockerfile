@@ -26,7 +26,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
     -o /out/mergeraild ./cmd/mergeraild
 
-FROM alpine:3.25
+FROM alpine:3.25 AS runtime-base
 RUN apk upgrade --no-cache \
     && apk add --no-cache git ca-certificates tzdata \
     && addgroup -g 65532 -S nonroot \
@@ -37,8 +37,15 @@ LABEL org.opencontainers.image.source="https://github.com/GeWuYou/mergerail" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.licenses="MIT"
-COPY --from=go-build /out/mergeraild /mergeraild
 EXPOSE 8090
 USER 65532:65532
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 CMD ["/mergeraild", "--healthcheck"]
 ENTRYPOINT ["/mergeraild"]
+
+FROM runtime-base AS runtime-prebuilt
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
+COPY --from=prebuilt /${TARGETOS}_${TARGETARCH}/mergeraild /mergeraild
+
+FROM runtime-base AS runtime
+COPY --from=go-build /out/mergeraild /mergeraild

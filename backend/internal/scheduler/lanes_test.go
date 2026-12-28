@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -47,11 +46,7 @@ func newLaneTestHarness(
 ) (*Engine, *laneFakeForge, *sqlite.Store) {
 	t.Helper()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "lanes.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 
 	base := newFakeForge()
 	lff := &laneFakeForge{

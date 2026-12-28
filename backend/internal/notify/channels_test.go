@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -177,11 +176,7 @@ func mustCreateAndSendTest(ctx context.Context, t *testing.T, st *sqlite.Store, 
 
 func TestAllSevenChannelKindsNativeFormattingAndSigning(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "channels.db"))
-	if err != nil {
-		t.Fatalf("sqlite.Open failed: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	srv, getReqs := startCaptureServer(t)
 	smtpAddr, getSMTP := startMockSMTPServer(t)
@@ -369,11 +364,7 @@ func TestMultiChannelGlobFilteringAndLegacyDualDispatch(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "dispatch.db"))
-	if err != nil {
-		t.Fatalf("sqlite.Open failed: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	srv, getReqs := startCaptureServer(t)
 	seedGlobDispatchChannels(ctx, t, st, srv.URL)
@@ -467,11 +458,7 @@ func waitForDispatchDeliveries(t *testing.T, st *sqlite.Store, getReqs func() []
 
 func TestChannelRetryOn503AndSSRFBlockingAndLedgerPersistence(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "retry-ssrf.db"))
-	if err != nil {
-		t.Fatalf("sqlite.Open failed: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	var flakyHits atomic.Int32
 	flakySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

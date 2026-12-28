@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -43,11 +42,7 @@ func newCursorPaginationTestRouter(t *testing.T) http.Handler {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "cursor.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 
 	fc := struct{ forge.Client }{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)

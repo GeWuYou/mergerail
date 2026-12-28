@@ -13,6 +13,7 @@ import (
 )
 
 func TestStoreSingleActiveHeadConstraintAndPolicyCAS(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "test.db")
 	s, err := Open(ctx, dbPath)
@@ -112,6 +113,7 @@ func TestStoreSingleActiveHeadConstraintAndPolicyCAS(t *testing.T) {
 }
 
 func TestMigration002LegacyBackfillAndWebhookTelemetry(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "legacy.db")
 
@@ -220,6 +222,7 @@ func assertPasskeyCount(ctx context.Context, t *testing.T, st *Store, want int) 
 }
 
 func TestPasskeyCRUDAndOwnershipIsolation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "passkeys.db"))
 	if err != nil {
@@ -286,6 +289,7 @@ func TestPasskeyCRUDAndOwnershipIsolation(t *testing.T) {
 }
 
 func TestUpsertKnownRepoTrackingChangeIgnoresLastSeenOnlyUpdates(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "known-repos.db"))
 	if err != nil {
@@ -343,6 +347,7 @@ func TestUpsertKnownRepoTrackingChangeIgnoresLastSeenOnlyUpdates(t *testing.T) {
 }
 
 func TestSpeculativeTrainBatchPositionsAndListBatchesSince(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "train.db"))
 	if err != nil {

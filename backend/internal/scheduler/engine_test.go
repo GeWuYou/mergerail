@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -433,11 +432,7 @@ func (f *fakeForge) UpdateRepoSettings(_ context.Context, owner, repo string, pa
 func newTestHarness(t *testing.T, gp domain.GlobalPolicy, pools []domain.RunnerPool) (*Engine, *fakeForge, *policy.Manager, *sqlite.Store) {
 	t.Helper()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "mq.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 	ff := newFakeForge()
 	pm, err := policy.NewManager(ctx, st, ff, &config.BootstrapPolicy{Global: gp, Pools: pools})
 	if err != nil {
@@ -1016,11 +1011,7 @@ func TestScenario12_TelemetryTimingEjectCategoriesAndManualRetry(t *testing.T) {
 
 func TestEngineOnReconciledCallbackFiresOnNoOpReconcile(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "reconcile-cb.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	ff := newFakeForge()
 	ff.addRepo("acme/demo", "sha-base")

@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -36,11 +35,7 @@ func newQueueDiagnosticsHarness(t *testing.T) queueDiagnosticsHarness {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "diagnostics.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 	// Every Forge method would panic. PR diagnostics must read local evidence only.
 	fc := struct{ forge.Client }{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)

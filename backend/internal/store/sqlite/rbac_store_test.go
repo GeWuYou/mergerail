@@ -17,6 +17,7 @@ import (
 )
 
 func TestMigration016_SeedsSystemRolesAndBackfillsLegacyUsers(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "legacy-pre-016.db")
 	seedPre016LegacyUsersDB(ctx, t, dbPath)
@@ -130,6 +131,7 @@ func assertBackfilledLegacyUserRoleIDs(t *testing.T, users []domain.User) {
 }
 
 func TestRBACStoreRoleAndUserLifecycleInvariants(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "rbac.db"))
 	if err != nil {

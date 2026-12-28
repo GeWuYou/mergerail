@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -115,11 +114,7 @@ func TestSanitizeReturnTo(t *testing.T) {
 func TestForgeOAuthReturnToEmbeddedAndSanitized(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "oauth_rt.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	forgeMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -202,11 +197,7 @@ func runForgeOAuthReturnToFlow(t *testing.T, svc *Service, returnToParam string)
 func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "cli_auth.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	svc, err := NewService(ctx, st, Options{
 		AdminToken:      "admin-secret",
@@ -497,11 +488,7 @@ func testCLIDenyAuditsAndPrune(
 
 func TestCLIAuthCrossModeBypassRejected(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "cli_cross_mode.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	svc, err := NewService(ctx, st, Options{AdminToken: "admin-secret"})
 	if err != nil {
@@ -581,11 +568,7 @@ func TestCLIAuthCrossModeBypassRejected(t *testing.T) {
 func TestCLIAuthNonInteractiveActorsCannotApproveOrDeny(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "cli_non_interactive.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	svc, err := NewService(ctx, st, Options{AdminToken: "admin-secret"})
 	if err != nil {

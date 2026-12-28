@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -53,11 +52,7 @@ func (f *repoDiagnosticForge) ListBranchProtections(context.Context, string, str
 func newRepoDiagnosticRouter(t *testing.T, fc *repoDiagnosticForge) (http.Handler, *sqlite.Store) {
 	t.Helper()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "repo-diagnostic.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 	pm, err := policy.NewManager(ctx, st, fc, nil)
 	if err != nil {
 		t.Fatal(err)

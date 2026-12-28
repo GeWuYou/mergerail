@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,11 +17,7 @@ import (
 
 func TestManagerSecretPreservationClearAndSubscribers(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "mgr.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	mgr, err := settings.NewManager(ctx, st, domain.DefaultSystemSettings())
 	if err != nil {
@@ -113,11 +108,7 @@ func TestManagerSecretPreservationClearAndSubscribers(t *testing.T) {
 
 func TestAuthServiceReadsDynamicSettingsLive(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "auth-dyn.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	mgr, err := settings.NewManager(ctx, st, domain.DefaultSystemSettings())
 	if err != nil {

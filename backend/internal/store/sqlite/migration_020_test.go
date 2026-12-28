@@ -11,6 +11,7 @@ import (
 )
 
 func TestMigration020SchemaAndIndexes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "mig020.db"))
 	if err != nil {
@@ -47,6 +48,7 @@ func TestMigration020SchemaAndIndexes(t *testing.T) {
 }
 
 func TestMigration020QueueItemLaneAndAutoResolveRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "items_020.db"))
 	if err != nil {
@@ -123,6 +125,7 @@ func TestMigration020QueueItemLaneAndAutoResolveRoundTrip(t *testing.T) {
 }
 
 func TestMigration020BatchLaneIndexAllowsDisjointLanesAndRejectsDuplicate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "batches_020.db"))
 	if err != nil {

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -56,11 +55,7 @@ func TestJWT_SignVerifyAndRejectAlgNoneAndExpired(t *testing.T) {
 
 func TestDualTokenRefreshRotationAndReuseDetection(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "auth.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	svc, err := NewService(ctx, st, Options{
 		AdminToken:      "super-secret-admin",
@@ -100,11 +95,7 @@ func TestDualTokenRefreshRotationAndReuseDetection(t *testing.T) {
 
 func TestOriginCSRFAndRateLimiter(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "csrf.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	svc, err := NewService(ctx, st, Options{
 		AdminToken:     "tok",
@@ -206,11 +197,7 @@ func TestRateLimiterBoundedBucketsAndEviction(t *testing.T) {
 func TestCreateServiceAPITokenGuardsAndAdminBearerAudit(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "token-guards.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	svc, err := NewService(ctx, st, Options{AdminToken: "break-glass-secret"})
@@ -287,11 +274,7 @@ func TestCreateServiceAPITokenGuardsAndAdminBearerAudit(t *testing.T) {
 
 func TestRBACCapabilitiesAndScopedAPIToken(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "rbac.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	svc, err := NewService(ctx, st, Options{AdminToken: "admin-tok"})
 	if err != nil {
@@ -361,11 +344,7 @@ func TestRewritePublicForgeURL(t *testing.T) {
 
 func TestForgeOAuthTokenEncryptDecryptAndRefresh(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "oauth_tok.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	var refreshCalls int
 	giteaMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

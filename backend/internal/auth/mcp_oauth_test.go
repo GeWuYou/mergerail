@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -90,11 +89,7 @@ func TestValidateOAuthRedirectURI(t *testing.T) {
 func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "mcp_oauth.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	svc, err := NewService(ctx, st, Options{
 		AdminToken:      "admin-secret",
@@ -377,11 +372,7 @@ func testMCPOAuthDenyAndAudits(
 
 func TestOAuthRegisterGlobalAndPerIPRateLimit(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "oauth_dcr_rate.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	base := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	svc, err := NewService(ctx, st, Options{AdminToken: "admin-secret"})

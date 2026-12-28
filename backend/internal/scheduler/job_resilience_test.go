@@ -53,11 +53,7 @@ func newJobResilienceEnv(t *testing.T, mutatePolicy func(*domain.GlobalPolicy)) 
 	t.Helper()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "resilience.db")
-	st, err := sqlite.Open(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTestPath(t, dbPath)
 
 	gp := domain.DefaultGlobalPolicy()
 	gp.DryRun = false

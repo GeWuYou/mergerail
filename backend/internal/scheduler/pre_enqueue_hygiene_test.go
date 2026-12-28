@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -38,11 +37,7 @@ func (f *hygieneFakeForge) ListActionRuns(ctx context.Context, owner, repo strin
 func newHygieneTestEnv(t *testing.T, mutate func(*domain.GlobalPolicy)) (*Engine, *sqlite.Store, *hygieneFakeForge) {
 	t.Helper()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "hygiene.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 
 	gp := domain.DefaultGlobalPolicy()
 	gp.DryRun = true // observe enrollment/priority without auto-merging

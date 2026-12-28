@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -54,11 +53,7 @@ func (stubForge) RemoveIssueLabel(context.Context, string, string, int, int64) e
 func TestHandlerAuthAndPolicyHotReload(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "api.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	fc := stubForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)
@@ -277,11 +272,7 @@ func assertAnalyticsMetricsAndActions(t *testing.T, r http.Handler, srv *handler
 func TestAnalyticsHistoryReconcileRetryAndPrometheusMetrics(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "analytics.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	fc := stubForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)
@@ -432,11 +423,7 @@ func assertServiceTokenRBACMatrix(t *testing.T, r http.Handler) {
 func TestDualTokenAuthFlowAndRBACMatrix(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "dual-rbac.db"))
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	fc := stubForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)
@@ -469,11 +456,7 @@ func (failingRotateStore) RotateAuthSession(context.Context, string, string, tim
 func TestRefreshAuthPreservesCookieOnTransientError(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "refresh_err.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st := sqlite.OpenTest(t)
 
 	wrapped := failingRotateStore{Store: st}
 	fc := stubForge{}
@@ -553,11 +536,7 @@ func newLinkTestRouter(t *testing.T) (http.Handler, *policy.Manager) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "link.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 
 	fc := &linkTestForge{
 		botRepos: map[string]forge.Repository{
@@ -716,11 +695,7 @@ func TestRepoLinkUnlinkAvailableAndDiagnosticBrief(t *testing.T) {
 func newPasskeyTestRouter(t *testing.T) http.Handler {
 	t.Helper()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "passkey_http.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 
 	fc := &linkTestForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)
@@ -805,11 +780,7 @@ func TestPasskeyEndpointsAndAuthGuards(t *testing.T) {
 func newPublicURLAndPoolTestRouter(t *testing.T) http.Handler {
 	t.Helper()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "urls_pools_analytics.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := sqlite.OpenTest(t)
 
 	fc := &linkTestForge{
 		botRepos: map[string]forge.Repository{
