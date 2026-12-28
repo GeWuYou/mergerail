@@ -22,13 +22,7 @@ const (
 
 func newParityToolsAPIServer() *httptest.Server {
 	routes := map[string]http.HandlerFunc{
-		"GET /api/v1/events": func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Query().Get("cursor") != "ev_cur" {
-				http.NotFound(w, r)
-				return
-			}
-			_ = json.NewEncoder(w).Encode(generated.AuditEventListResponse{Events: []generated.AuditEvent{}, Total: 3})
-		},
+		"GET /api/v1/events": parityEventsRouteHandler,
 		"GET /api/v1/audit-logs": func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Query().Get("cursor") != "au_cur" {
 				http.NotFound(w, r)
@@ -120,6 +114,25 @@ func newParityToolsAPIServer() *httptest.Server {
 	}))
 }
 
+func parityEventsRouteHandler(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("cursor") != "ev_cur" {
+		http.NotFound(w, r)
+		return
+	}
+	details := `{"schema":1,"type":"merge_conflict","batch_ref":"B-1","base_branch":"main","conflict_files":["app.go"],"raw_reason":"CONFLICT"}`
+	_ = json.NewEncoder(w).Encode(generated.AuditEventListResponse{
+		Events: []generated.AuditEvent{{
+			ID:           parityTestAuditID,
+			RepoFullName: "acme/app",
+			PrNumber:     7,
+			Kind:         "ejected",
+			Message:      "Merge conflict against `main` (1 file) during B-1",
+			DetailsJSON:  &details,
+		}},
+		Total: 3,
+	})
+}
+
 func registerParityToolsSystemRoutes(routes map[string]http.HandlerFunc) {
 	routes["GET /api/v1/system/settings"] = func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(generated.SystemSettingsResponse{Version: 4, ForgeType: "gitea", Settings: generated.SystemSettings{LogLevel: generated.SystemLogLevelInfo}})
@@ -183,7 +196,7 @@ func TestMCPServerParityToolsEndToEnd(t *testing.T) {
 		args string
 		want string
 	}{
-		{"mq_list_events", `{"cursor":"ev_cur","limit":10}`, `"total": 3`},
+		{"mq_list_events", `{"cursor":"ev_cur","limit":10}`, `"details_json"`},
 		{"mq_list_audit_logs", `{"cursor":"au_cur","limit":10}`, parityTestAuditID},
 		{"mq_list_pools", `{}`, `"gpu"`},
 		{"mq_list_runners", `{}`, `"linux-1"`},

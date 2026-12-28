@@ -256,6 +256,12 @@ func TestExecBuilder_DirectBaseConflictAndCustomBaseRef(t *testing.T) {
 	if len(res.Conflicted) != 1 || res.Conflicted[0].PRNumber != 2 {
 		t.Fatalf("expected direct base conflict on PR #2, got conflicted=%+v deferred=%+v", res.Conflicted, res.Deferred)
 	}
+	if len(res.Conflicted[0].ConflictFiles) != 1 || res.Conflicted[0].ConflictFiles[0] != "shared.txt" {
+		t.Fatalf("expected ConflictFiles=[shared.txt] on direct base conflict, got %+v", res.Conflicted[0])
+	}
+	if !strings.Contains(res.Conflicted[0].RawReason, "CONFLICT") {
+		t.Fatalf("expected non-empty RawReason with CONFLICT line, got %q", res.Conflicted[0].RawReason)
+	}
 	if len(res.Deferred) != 0 || len(res.Included) != 1 || res.Included[0].PRNumber != 3 {
 		t.Fatalf("unexpected included/deferred: included=%+v deferred=%+v", res.Included, res.Deferred)
 	}
@@ -281,6 +287,12 @@ func TestExecBuilder_DirectBaseConflictAndCustomBaseRef(t *testing.T) {
 	}
 	if len(specRes.Conflicted) != 0 || len(specRes.Deferred) != 1 || specRes.Deferred[0].PRNumber != 2 {
 		t.Fatalf("expected PR #2 deferred on speculative base, got conflicted=%+v deferred=%+v", specRes.Conflicted, specRes.Deferred)
+	}
+	if len(specRes.Deferred[0].ConflictFiles) != 1 || specRes.Deferred[0].ConflictFiles[0] != "shared.txt" {
+		t.Fatalf("expected ConflictFiles=[shared.txt] on deferred conflict, got %+v", specRes.Deferred[0])
+	}
+	if !strings.Contains(specRes.Deferred[0].RawReason, "CONFLICT") {
+		t.Fatalf("expected non-empty RawReason on deferred conflict, got %q", specRes.Deferred[0].RawReason)
 	}
 	if len(specRes.Included) != 1 || specRes.Included[0].PRNumber != 3 {
 		t.Fatalf("expected PR #3 included on speculative slot, got %+v", specRes.Included)
@@ -332,5 +344,68 @@ func TestExecBuilder_SquashEmptyDiffProducesDistinctCommitSHAs(t *testing.T) {
 	if res.Included[0].CommitSHA == res.Included[1].CommitSHA || res.Included[1].CommitSHA == baseSHA {
 		t.Fatalf("empty-diff squash commit aliased previous/base SHA: base=%s pr1=%s pr4=%s",
 			baseSHA, res.Included[0].CommitSHA, res.Included[1].CommitSHA)
+	}
+}
+
+func TestExtractConflictFiles(t *testing.T) {
+	cases := []struct {
+		name string
+		out  string
+		want []string
+	}{
+		{
+			name: "content and add/add conflicts preserve order and deduplicate",
+			out: strings.Join([]string{
+				"Auto-merging backend/internal/scheduler/batch.go",
+				"CONFLICT (content): Merge conflict in backend/internal/scheduler/batch.go",
+				"CONFLICT (add/add): Merge conflict in docs/guide.md",
+				"CONFLICT (content): Merge conflict in backend/internal/scheduler/batch.go",
+				"Automatic merge failed; fix conflicts and then commit the result.",
+			}, "\n"),
+			want: []string{"backend/internal/scheduler/batch.go", "docs/guide.md"},
+		},
+		{
+			name: "modify/delete and rename/delete variants",
+			out: strings.Join([]string{
+				"CONFLICT (modify/delete): pkg/util.go deleted in HEAD and modified in abc123. Version abc123 of pkg/util.go left in tree.",
+				"CONFLICT (rename/delete): old/name.go renamed to new/name.go in HEAD, but deleted in abc123.",
+				"CONFLICT (rename/delete): legacy/file.go deleted in HEAD and renamed to modern/file.go in abc123.",
+			}, "\n"),
+			want: []string{"pkg/util.go", "old/name.go", "legacy/file.go"},
+		},
+		{
+			name: "binary, directory, and rename/rename conflicts",
+			out: strings.Join([]string{
+				"warning: Cannot merge binary files: assets/logo.png (HEAD vs. abc123)",
+				"CONFLICT (binary): Cannot merge binary files: assets/logo.png (HEAD vs. abc123)",
+				"CONFLICT (file/directory): directory in the way of config/app from abc123; moving it to config/app~abc123 instead.",
+				`CONFLICT (rename/rename): Rename "src/a.go"->"src/b.go" in branch "HEAD" rename "src/a.go"->"src/c.go" in "abc123"`,
+			}, "\n"),
+			want: []string{"assets/logo.png", "config/app", "src/a.go"},
+		},
+		{
+			name: "no conflict lines falls back to nil",
+			out:  "fatal: refusing to merge unrelated histories",
+			want: nil,
+		},
+		{
+			name: "empty output returns nil",
+			out:  "   \n\t ",
+			want: nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := extractConflictFiles(tc.out)
+			if len(got) != len(tc.want) {
+				t.Fatalf("extractConflictFiles() = %v, want %v", got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("extractConflictFiles()[%d] = %q, want %q (all=%v)", i, got[i], tc.want[i], got)
+				}
+			}
+		})
 	}
 }

@@ -27,6 +27,14 @@ describe('AppPagination', () => {
     expect(screen.getByRole('status')).toHaveTextContent('0 total')
   })
 
+  it('hides pager buttons on single-page totals while keeping total and size selector', () => {
+    render(<AppPagination page={1} pageSize={20} total={8} onPageChange={vi.fn()} onPageSizeChange={vi.fn()} />)
+    expect(screen.getByRole('status')).toHaveTextContent('8 total')
+    expect(screen.getByRole('combobox', { name: 'Items per page' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Page 1' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Previous page' })).not.toBeInTheDocument()
+  })
+
   it('supports page clicks, prev/next buttons, and clamped quick jump on Enter', () => {
     const onPageChange = vi.fn()
     render(<AppPagination page={5} pageSize={10} total={120} onPageChange={onPageChange} onPageSizeChange={vi.fn()} />)

@@ -2,10 +2,90 @@ package scheduler
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
+
+type mergeConflictEventDetails struct {
+	Schema        int      `json:"schema"`
+	Type          string   `json:"type"`
+	BatchRef      string   `json:"batch_ref,omitempty"`
+	BaseBranch    string   `json:"base_branch"`
+	ConflictFiles []string `json:"conflict_files"`
+	RawReason     string   `json:"raw_reason"`
+}
+
+func marshalMergeConflictDetails(batchRef, baseBranch string, conflictFiles []string, rawReason, fallbackReason string) string {
+	files := conflictFiles
+	if files == nil {
+		files = []string{}
+	}
+	raw := strings.TrimSpace(rawReason)
+	if raw == "" {
+		raw = strings.TrimSpace(fallbackReason)
+	}
+	payload := mergeConflictEventDetails{
+		Schema:        1,
+		Type:          "merge_conflict",
+		BatchRef:      strings.TrimSpace(batchRef),
+		BaseBranch:    strings.TrimSpace(baseBranch),
+		ConflictFiles: files,
+		RawReason:     raw,
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+func formatMergeConflictEventMessage(candidateRef, baseBranch string, conflictFiles []string) (msg, msgKey string, msgParams map[string]string) {
+	if len(conflictFiles) > 0 {
+		fileCount := strconv.Itoa(len(conflictFiles))
+		noun := "files"
+		if len(conflictFiles) == 1 {
+			noun = "file"
+		}
+		return fmt.Sprintf("Merge conflict against `%s` (%d %s) during %s", baseBranch, len(conflictFiles), noun, candidateRef),
+			"event_msg.ejected_merge_conflict",
+			map[string]string{
+				"ref":        candidateRef,
+				"base":       baseBranch,
+				"file_count": fileCount,
+				"first_file": conflictFiles[0],
+			}
+	}
+	return fmt.Sprintf("Merge conflict against `%s` during %s", baseBranch, candidateRef),
+		"event_msg.ejected_merge_conflict_generic",
+		map[string]string{
+			"ref":  candidateRef,
+			"base": baseBranch,
+		}
+}
+
+func formatMergeConflictCommentReason(candidateRef, baseBranch string, conflictFiles []string, reason string) string {
+	if len(conflictFiles) > 0 {
+		noun := "files"
+		if len(conflictFiles) == 1 {
+			noun = "file"
+		}
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "Merge conflict during %s against `%s` (%d %s). Please rebase/merge `%s` locally.\n\n**Conflicting files**:", candidateRef, baseBranch, len(conflictFiles), noun, baseBranch)
+		for _, f := range conflictFiles {
+			fmt.Fprintf(&sb, "\n- `%s`", f)
+		}
+		return sb.String()
+	}
+	if trimmed := strings.TrimSpace(reason); trimmed != "" {
+		return fmt.Sprintf("Merge conflict during %s against `%s`: %s. Please rebase/merge `%s` locally.", candidateRef, baseBranch, trimmed, baseBranch)
+	}
+	return fmt.Sprintf("Merge conflict during %s against `%s`. Please rebase/merge `%s` locally.", candidateRef, baseBranch, baseBranch)
+}
 
 func (e *Engine) transitionLocalized(
 	ctx context.Context,
@@ -14,6 +94,18 @@ func (e *Engine) transitionLocalized(
 	kind domain.QueueEventKind,
 	msg, msgKey string,
 	msgParams map[string]string,
+) bool {
+	return e.transitionLocalizedWithDetails(ctx, item, next, kind, msg, msgKey, msgParams, "")
+}
+
+func (e *Engine) transitionLocalizedWithDetails(
+	ctx context.Context,
+	item *domain.QueueItem,
+	next domain.QueueState,
+	kind domain.QueueEventKind,
+	msg, msgKey string,
+	msgParams map[string]string,
+	detailsJSON string,
 ) bool {
 	prev := item.State
 	now := e.now()
@@ -41,6 +133,7 @@ func (e *Engine) transitionLocalized(
 		Message:       msg,
 		MessageKey:    msgKey,
 		MessageParams: domain.CloneMessageParams(msgParams),
+		DetailsJSON:   detailsJSON,
 		CreatedAt:     now,
 	})
 	if next.IsTerminal() && e.prStatuses != nil {
@@ -92,8 +185,34 @@ func (e *Engine) ejectLocalized(
 	reasonParams map[string]string,
 	ciURL string,
 ) bool {
+	return e.ejectLocalizedWithDetails(ctx, owner, repo, eff, item, category, reason, reasonKey, reasonParams, ciURL, "")
+}
+
+func (e *Engine) ejectLocalizedWithDetails(
+	ctx context.Context,
+	owner, repo string,
+	eff domain.EffectivePolicy,
+	item domain.QueueItem,
+	category domain.EjectCategory,
+	reason, reasonKey string,
+	reasonParams map[string]string,
+	ciURL, detailsJSON string,
+) bool {
+	return e.ejectLocalizedWithCommentAndDetails(ctx, owner, repo, eff, item, category, reason, reasonKey, reasonParams, "", ciURL, detailsJSON)
+}
+
+func (e *Engine) ejectLocalizedWithCommentAndDetails(
+	ctx context.Context,
+	owner, repo string,
+	eff domain.EffectivePolicy,
+	item domain.QueueItem,
+	category domain.EjectCategory,
+	reason, reasonKey string,
+	reasonParams map[string]string,
+	commentReason, ciURL, detailsJSON string,
+) bool {
 	setItemLastError(&item, reason, reasonKey, reasonParams)
-	return e.ejectWithPreparedError(ctx, owner, repo, eff, item, category, reason, ciURL)
+	return e.ejectWithPreparedError(ctx, owner, repo, eff, item, category, reason, commentReason, ciURL, detailsJSON)
 }
 
 func (e *Engine) recordUnconfirmedMergeLocalized(

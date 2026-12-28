@@ -56,17 +56,21 @@ type BuiltMember struct {
 
 // ConflictedMember records a PR ejected locally during batch construction due to a direct conflict with base.
 type ConflictedMember struct {
-	PRNumber int
-	HeadSHA  string
-	Reason   string
+	PRNumber      int
+	HeadSHA       string
+	Reason        string
+	ConflictFiles []string
+	RawReason     string
 }
 
 // DeferredMember records a PR skipped out of the current batch because it conflicted with an unmerged
 // earlier member or speculative predecessor (rather than directly against the target branch).
 type DeferredMember struct {
-	PRNumber int
-	HeadSHA  string
-	Reason   string
+	PRNumber      int
+	HeadSHA       string
+	Reason        string
+	ConflictFiles []string
+	RawReason     string
 }
 
 // BuildBatchResult captures the outcome of building and pushing a speculative batch branch.
@@ -201,8 +205,8 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 	style := strings.ToLower(strings.TrimSpace(req.CommitStyle))
 	prevHead := strings.TrimSpace(req.BaseSHA)
 	for _, it := range req.Items {
-		if reason, ok := b.mergeBatchItem(ctx, repoDir, style, req, it); !ok {
-			recordBatchConflict(&result, req.AllowBaseConflictDefer, it.PRNumber, it.HeadSHA, reason)
+		if failure, ok := b.mergeBatchItem(ctx, repoDir, style, req, it); !ok {
+			recordBatchConflict(&result, req.AllowBaseConflictDefer, it.PRNumber, it.HeadSHA, failure)
 			continue
 		}
 		commitSHA, err := b.runGit(ctx, repoDir, false, "rev-parse", "HEAD")
@@ -211,7 +215,11 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 		}
 		commitSHA = strings.TrimSpace(commitSHA)
 		if strings.EqualFold(commitSHA, prevHead) {
-			recordBatchConflict(&result, req.AllowBaseConflictDefer, it.PRNumber, it.HeadSHA, "PR introduces no new commit over current batch head")
+			noChangeReason := "PR introduces no new commit over current batch head"
+			recordBatchConflict(&result, req.AllowBaseConflictDefer, it.PRNumber, it.HeadSHA, mergeFailure{
+				reason:    noChangeReason,
+				rawReason: noChangeReason,
+			})
 			continue
 		}
 		prevHead = commitSHA
@@ -254,23 +262,27 @@ func (b *ExecBuilder) configureBatchAuthor(ctx context.Context, repoDir, name, e
 	_, _ = b.runGit(ctx, repoDir, false, "config", "user.email", authorEmail)
 }
 
-func recordBatchConflict(result *BuildBatchResult, allowBaseDefer bool, prNum int, headSHA, reason string) {
+func recordBatchConflict(result *BuildBatchResult, allowBaseDefer bool, prNum int, headSHA string, failure mergeFailure) {
 	if len(result.Included) == 0 && !allowBaseDefer {
 		result.Conflicted = append(result.Conflicted, ConflictedMember{
-			PRNumber: prNum,
-			HeadSHA:  headSHA,
-			Reason:   reason,
+			PRNumber:      prNum,
+			HeadSHA:       headSHA,
+			Reason:        failure.reason,
+			ConflictFiles: failure.conflictFiles,
+			RawReason:     failure.rawReason,
 		})
 		return
 	}
 	result.Deferred = append(result.Deferred, DeferredMember{
-		PRNumber: prNum,
-		HeadSHA:  headSHA,
-		Reason:   reason,
+		PRNumber:      prNum,
+		HeadSHA:       headSHA,
+		Reason:        failure.reason,
+		ConflictFiles: failure.conflictFiles,
+		RawReason:     failure.rawReason,
 	})
 }
 
-func (b *ExecBuilder) mergeBatchItem(ctx context.Context, repoDir, style string, req BuildBatchRequest, it BatchPRInput) (string, bool) {
+func (b *ExecBuilder) mergeBatchItem(ctx context.Context, repoDir, style string, req BuildBatchRequest, it BatchPRInput) (mergeFailure, bool) {
 	if style == "squash" {
 		return b.squashMergeItem(ctx, repoDir, req, it)
 	}
@@ -279,16 +291,16 @@ func (b *ExecBuilder) mergeBatchItem(ctx context.Context, repoDir, style string,
 		_, _ = b.runGit(ctx, repoDir, false, "merge", "--abort")
 		_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard", "HEAD")
 		_, _ = b.runGit(ctx, repoDir, false, "clean", "-fd")
-		return summarizeGitConflict(out, mErr), false
+		return newMergeFailure(out, mErr), false
 	}
-	return "", true
+	return mergeFailure{}, true
 }
 
-func (b *ExecBuilder) squashMergeItem(ctx context.Context, repoDir string, req BuildBatchRequest, it BatchPRInput) (string, bool) {
+func (b *ExecBuilder) squashMergeItem(ctx context.Context, repoDir string, req BuildBatchRequest, it BatchPRInput) (mergeFailure, bool) {
 	if out, mErr := b.runGit(ctx, repoDir, false, "merge", "--squash", it.HeadSHA); mErr != nil {
 		_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard", "HEAD")
 		_, _ = b.runGit(ctx, repoDir, false, "clean", "-fd")
-		return summarizeGitConflict(out, mErr), false
+		return newMergeFailure(out, mErr), false
 	}
 	msg := resolveCommitMessage(req, it, "squash")
 	args := []string{"commit", "--no-verify", "-m", msg}
@@ -297,11 +309,12 @@ func (b *ExecBuilder) squashMergeItem(ctx context.Context, repoDir string, req B
 	if _, diffErr := b.runGit(ctx, repoDir, false, "diff", "--cached", "--quiet"); diffErr == nil {
 		args = []string{"commit", "--allow-empty", "--no-verify", "-m", msg}
 	}
-	if _, cErr := b.runGit(ctx, repoDir, false, args...); cErr != nil {
+	if out, cErr := b.runGit(ctx, repoDir, false, args...); cErr != nil {
 		_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard", "HEAD")
-		return fmt.Sprintf("squash commit failed: %v", cErr), false
+		reason := fmt.Sprintf("squash commit failed: %v", cErr)
+		return mergeFailure{reason: reason, rawReason: rawConflictReason(out, cErr)}, false
 	}
-	return "", true
+	return mergeFailure{}, true
 }
 
 func (b *ExecBuilder) pushBatchBranch(ctx context.Context, repoDir string, req BuildBatchRequest, result BuildBatchResult) error {
@@ -468,30 +481,4 @@ func (b *ExecBuilder) runGit(ctx context.Context, dir string, withAuth bool, arg
 		return out, err
 	}
 	return out, nil
-}
-
-func summarizeGitConflict(out string, err error) string {
-	lines := strings.Split(out, "\n")
-	var conflicts []string
-	for _, ln := range lines {
-		ln = strings.TrimSpace(ln)
-		if strings.HasPrefix(ln, "CONFLICT") {
-			conflicts = append(conflicts, ln)
-		}
-	}
-	if len(conflicts) > 0 {
-		return truncateMsg(strings.Join(conflicts, "; "), 240)
-	}
-	if out != "" {
-		return truncateMsg(out, 240)
-	}
-	return fmt.Sprintf("merge conflict: %v", err)
-}
-
-func truncateMsg(s string, maxLen int) string {
-	s = strings.TrimSpace(s)
-	if len(s) <= maxLen {
-		return s
-	}
-	return s[:maxLen] + "..."
 }

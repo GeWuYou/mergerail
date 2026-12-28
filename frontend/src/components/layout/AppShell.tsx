@@ -14,7 +14,6 @@ import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { AppShellHeader } from './AppShellHeader'
 import { AppShellMobileBottomNav } from './AppShellMobileBottomNav'
-import { AppShellMobileDrawer } from './AppShellMobileDrawer'
 import { AppShellMoreSheet } from './AppShellMoreSheet'
 import {
   AppShellBotCard,
@@ -34,15 +33,23 @@ interface AppShellProps {
 }
 
 export function AppShell({ authRequired, user }: AppShellProps) {
-  const { locale, sidebarCollapsed, setUpdateModalOpen, setCommandOpen, toast, clearToast } = useUIStore()
+  const { locale, sidebarCollapsed, toggleSidebar, setUpdateModalOpen, setCommandOpen, toast, clearToast } =
+    useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
   const location = useLocation()
   const { isAdmin } = useAuthCapabilities()
   const isDesktop = useMediaQuery('(min-width: 1024px)', true)
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const isTablet = useMediaQuery('(min-width: 768px) and (max-width: 1023px)', false)
+  const [tabletExpanded, setTabletExpanded] = useState(false)
   const [moreSheetOpen, setMoreSheetOpen] = useState(false)
   const mainScrollRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!isTablet) {
+      setTabletExpanded(false)
+    }
+  }, [isTablet])
 
   useEffect(() => {
     mainScrollRef.current?.scrollTo({ top: 0 })
@@ -115,7 +122,15 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   const displayVersion = updateInfo?.current_version || overview?.version || 'dev'
   const hasUpdate = Boolean(updateInfo?.update_available)
   const botInitial = (overview?.bot_login || 'M').slice(0, 1).toUpperCase()
-  const railCollapsed = !isDesktop || sidebarCollapsed
+  const railCollapsed = isDesktop ? sidebarCollapsed : !tabletExpanded
+
+  function handleToggleSidebar() {
+    if (isDesktop) {
+      toggleSidebar()
+    } else {
+      setTabletExpanded((prev) => !prev)
+    }
+  }
 
   useEffect(() => {
     document.title = `${currentPageLabel} — ${t.brand}`
@@ -124,7 +139,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   return (
     <TooltipProvider>
       <div className="h-dvh w-full overflow-hidden flex app-canvas-bg text-[var(--app-fg)]">
-        {/* Tablet Persistent Icon-Rail (md..lg: 72px) & Desktop Collapsible Sidebar (lg+: 248px / 72px) */}
+        {/* Tablet Expandable Icon-Rail (md..lg: 72px / 248px) & Desktop Collapsible Sidebar (lg+: 248px / 72px) */}
         <aside
           className={cn(
             'hidden md:flex flex-col shrink-0 border-r border-[var(--app-border)] bg-[var(--app-surface)] transition-[width] duration-200 ease-out z-20',
@@ -207,7 +222,8 @@ export function AppShell({ authRequired, user }: AppShellProps) {
             hasUpdate={hasUpdate}
             authRequired={authRequired}
             user={user}
-            onOpenMobileMenu={() => setMobileMenuOpen(true)}
+            railCollapsed={railCollapsed}
+            onToggleSidebar={handleToggleSidebar}
             onOpenUpdateModal={() => setUpdateModalOpen(true)}
             onOpenCommandPalette={() => setCommandOpen(true)}
             onLogout={handleLogout}
@@ -245,17 +261,6 @@ export function AppShell({ authRequired, user }: AppShellProps) {
           botInitial={botInitial}
           botLogin={overview?.bot_login}
           dryRun={overview?.global_dry_run}
-          onOpenUpdateModal={() => setUpdateModalOpen(true)}
-        />
-
-        <AppShellMobileDrawer
-          open={mobileMenuOpen}
-          onOpenChange={setMobileMenuOpen}
-          navGroups={navGroups}
-          pathname={location.pathname}
-          displayVersion={displayVersion}
-          hasUpdate={hasUpdate}
-          latestTag={updateInfo?.latest_tag}
           onOpenUpdateModal={() => setUpdateModalOpen(true)}
         />
 

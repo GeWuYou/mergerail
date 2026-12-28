@@ -53,6 +53,7 @@ func (e *Engine) recordDeferredMembers(
 		if !e.markDeferredConflict(fullName, baseBranch, parentSHA, d.PRNumber, d.HeadSHA) {
 			continue
 		}
+		candidateRef := domain.FormatCandidateRef(batchID)
 		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 			RepoFullName:  fullName,
 			PRNumber:      d.PRNumber,
@@ -60,9 +61,10 @@ func (e *Engine) recordDeferredMembers(
 			FromState:     string(domain.StateQueued),
 			ToState:       string(domain.StateQueued),
 			HeadSHA:       d.HeadSHA,
-			Message:       fmt.Sprintf("Deferred PR #%d from %s due to conflict with unmerged predecessor (%s); keeping in queue", d.PRNumber, domain.FormatCandidateRef(batchID), d.Reason),
+			Message:       fmt.Sprintf("Deferred PR #%d from %s due to conflict with unmerged predecessor (%s); keeping in queue", d.PRNumber, candidateRef, d.Reason),
 			MessageKey:    "event_msg.batch_member_deferred",
-			MessageParams: map[string]string{"pr": strconv.Itoa(d.PRNumber), "ref": domain.FormatCandidateRef(batchID), "reason": d.Reason},
+			MessageParams: map[string]string{"pr": strconv.Itoa(d.PRNumber), "ref": candidateRef, "reason": d.Reason},
+			DetailsJSON:   marshalMergeConflictDetails(candidateRef, baseBranch, d.ConflictFiles, d.RawReason, d.Reason),
 		})
 	}
 }

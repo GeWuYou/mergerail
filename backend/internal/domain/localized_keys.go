@@ -176,6 +176,8 @@ var runtimeMessageKeys = []string{
 	"event_msg.dependencies_changed",
 	"event_msg.dependencies_satisfied",
 	"event_msg.dry_run_requeued",
+	"event_msg.ejected_merge_conflict",
+	"event_msg.ejected_merge_conflict_generic",
 	"event_msg.enqueued",
 	"event_msg.head_drifted_before_merge",
 	"event_msg.main_ci_cancelled",

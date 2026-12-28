@@ -1,18 +1,34 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
-import { api } from '@/api/client'
+import { api, type AuditEvent } from '@/api/client'
+import { TooltipProvider } from '@/components/ui/controls'
 import { ALL_EVENT_KINDS, getEventMeta } from '@/lib/eventMeta'
-import { AuditLogPage } from './AuditLogPage'
 import { useUIStore } from '@/stores/uiStore'
+import { AuditLogPage } from './AuditLogPage'
+import { buildLocalRebaseCommand, extractEventConflictDetails, hasExpandableEventDetails } from './eventConflictDetails'
 
 function LocationProbe() {
   const loc = useLocation()
   return <div data-testid="audit-loc">{`${loc.pathname}${loc.search}`}</div>
 }
 
-describe('AuditLogPage URL-synced AppPagination', () => {
+function renderAuditLog(initialEntry = '/events') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <QueryClientProvider client={client}>
+        <TooltipProvider>
+          <AuditLogPage />
+          <LocationProbe />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+}
+
+describe('AuditLogPage URL-synced AppPagination & expandable conflict details', () => {
   beforeEach(() => {
     useUIStore.getState().setLocale('en')
   })
@@ -37,17 +53,8 @@ describe('AuditLogPage URL-synced AppPagination', () => {
       ],
     })
 
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(
-      <MemoryRouter initialEntries={['/events?page=2']}>
-        <QueryClientProvider client={client}>
-          <AuditLogPage />
-          <LocationProbe />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    )
+    renderAuditLog('/events?page=2')
 
-    // Wait for events & pagination to load, then open Items per page selector and pick 20 / page
     const pageSizeTrigger = await screen.findByRole('combobox', { name: 'Items per page' })
     expect(screen.queryByRole('button', { name: /^Refresh$/i })).not.toBeInTheDocument()
     expect(listEventsSpy).toHaveBeenCalledWith(expect.objectContaining({ limit: 50, offset: 50 }))
@@ -61,6 +68,138 @@ describe('AuditLogPage URL-synced AppPagination', () => {
       expect(screen.getByTestId('audit-loc')).toHaveTextContent('/events?pageSize=20')
       expect(listEventsSpy).toHaveBeenCalledWith(expect.objectContaining({ limit: 20, offset: 0 }))
     })
+  })
+
+  it('parses structured details_json and legacy conflict prose, and sanitizes rebase commands', () => {
+    const structuredEv: AuditEvent = {
+      id: 'ev-structured',
+      repo_full_name: 'acme/app',
+      pr_number: 18,
+      kind: 'ejected',
+      message: 'Merge conflict against `release/v2` (2 files) during B-12',
+      message_key: 'event_msg.ejected_merge_conflict',
+      message_params: { base: 'release/v2', file_count: '2', first_file: 'pkg/a.go', ref: 'B-12' },
+      details_json: JSON.stringify({
+        schema: 1,
+        type: 'merge_conflict',
+        batch_ref: 'B-12',
+        base_branch: 'release/v2',
+        conflict_files: ['pkg/a.go', 'pkg/b.go', 'pkg/a.go'],
+        raw_reason: 'CONFLICT (content): Merge conflict in pkg/a.go\nCONFLICT (content): Merge conflict in pkg/b.go',
+      }),
+      created_at: '2026-12-20T10:00:00Z',
+    }
+
+    const structured = extractEventConflictDetails(structuredEv)
+    expect(structured).toEqual({
+      batchRef: 'B-12',
+      baseBranch: 'release/v2',
+      conflictFiles: ['pkg/a.go', 'pkg/b.go'],
+      rawReason: 'CONFLICT (content): Merge conflict in pkg/a.go\nCONFLICT (content): Merge conflict in pkg/b.go',
+      fromStructuredJson: true,
+    })
+    expect(hasExpandableEventDetails(structuredEv, 'Merge conflict against release/v2 (2 files)', structured)).toBe(
+      true,
+    )
+
+    const legacyEv: AuditEvent = {
+      id: 'ev-legacy',
+      repo_full_name: 'acme/app',
+      pr_number: 19,
+      kind: 'ejected',
+      message:
+        'Merge conflict during B-77 against `main`: CONFLICT (content): Merge conflict in src/alpha.ts; CONFLICT (modify/delete): src/beta.ts deleted in HEAD and modified in topic',
+      created_at: '2026-12-20T10:05:00Z',
+    }
+    const legacy = extractEventConflictDetails(legacyEv)
+    expect(legacy).toEqual({
+      batchRef: 'B-77',
+      baseBranch: 'main',
+      conflictFiles: ['src/alpha.ts', 'src/beta.ts'],
+      rawReason: legacyEv.message,
+      fromStructuredJson: false,
+    })
+    expect(hasExpandableEventDetails(legacyEv, legacyEv.message, legacy)).toBe(true)
+
+    expect(buildLocalRebaseCommand('release/v2.1')).toBe('git fetch origin && git rebase origin/release/v2.1')
+    expect(buildLocalRebaseCommand('main; rm -rf /')).toBe('git fetch origin && git rebase origin/main')
+    expect(buildLocalRebaseCommand('../bad')).toBe('git fetch origin && git rebase origin/main')
+  })
+
+  it('renders bounded single-line summaries with conflict file badges and expandable detail panels on desktop and mobile', async () => {
+    useUIStore.getState().setLocale('zh-CN')
+    vi.spyOn(api, 'listEvents').mockResolvedValue({
+      total: 3,
+      events: [
+        {
+          id: 'ev-1',
+          repo_full_name: 'acme/app',
+          pr_number: 101,
+          kind: 'ejected',
+          message: 'Merge conflict against `main` (2 files) during B-42',
+          message_key: 'event_msg.ejected_merge_conflict',
+          message_params: { base: 'main', file_count: '2', first_file: 'src/core.ts', ref: 'B-42' },
+          details_json: JSON.stringify({
+            schema: 1,
+            type: 'merge_conflict',
+            batch_ref: 'B-42',
+            base_branch: 'main',
+            conflict_files: ['src/core.ts', 'src/utils.ts'],
+            raw_reason:
+              'CONFLICT (content): Merge conflict in src/core.ts\nCONFLICT (content): Merge conflict in src/utils.ts',
+          }),
+          created_at: '2026-12-20T10:00:00Z',
+        },
+        {
+          id: 'ev-2',
+          repo_full_name: 'acme/app',
+          pr_number: 102,
+          kind: 'ejected',
+          message:
+            'Merge conflict during B-41 against `develop`: CONFLICT (content): Merge conflict in docs/guide.md; CONFLICT (content): Merge conflict in README.md',
+          created_at: '2026-12-20T09:50:00Z',
+        },
+        {
+          id: 'ev-3',
+          repo_full_name: 'acme/app',
+          pr_number: 103,
+          kind: 'merged',
+          message: 'Auto-merged PR #103',
+          created_at: '2026-12-20T09:40:00Z',
+        },
+      ],
+    })
+
+    renderAuditLog('/events')
+
+    // Structured event renders localized concise summary + conflict files badge
+    expect((await screen.findAllByText('与 main 合并冲突（2 个文件）')).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('2 个冲突文件').length).toBeGreaterThanOrEqual(2)
+
+    // Legacy event renders concise localized summary in table/card instead of raw 150-char wall
+    expect(screen.getAllByText('与 develop 合并冲突（2 个文件）').length).toBeGreaterThanOrEqual(1)
+
+    // Desktop table: only the 2 conflict rows are expandable (not short ev-3)
+    const table = screen.getByRole('table')
+    const expandBtns = within(table).getAllByRole('button', { name: '查看详情' })
+    expect(expandBtns).toHaveLength(2)
+
+    // Expand structured row in desktop table -> shows conflict files list, rebase command, and raw output
+    fireEvent.click(expandBtns[0])
+    const expandedPanel = within(table).getByTestId('event-detail-panel')
+    expect(expandedPanel).toHaveTextContent('src/core.ts')
+    expect(expandedPanel).toHaveTextContent('src/utils.ts')
+    expect(expandedPanel).toHaveTextContent('git fetch origin && git rebase origin/main')
+    expect(expandedPanel).toHaveTextContent('CONFLICT (content): Merge conflict in src/core.ts')
+
+    // Mobile card: toggle button reveals inline detail panel for legacy event
+    const mobileCards = screen.getByTestId('audit-events-mobile-cards')
+    const mobileDetailBtns = within(mobileCards).getAllByRole('button', { name: '查看详情' })
+    expect(mobileDetailBtns).toHaveLength(1) // ev-1 is already expanded via shared expandedKeys; ev-2 is collapsed
+    fireEvent.click(mobileDetailBtns[0])
+    expect(within(mobileCards).getAllByTestId('event-detail-panel')).toHaveLength(2)
+    expect(mobileCards).toHaveTextContent('docs/guide.md')
+    expect(mobileCards).toHaveTextContent('git fetch origin && git rebase origin/develop')
   })
 
   it('exposes pure queue event kinds without dead or security audit entries', () => {

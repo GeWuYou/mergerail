@@ -116,9 +116,14 @@ func (e *Engine) handleConflict(
 		e.launchAutoResolveWorker(owner, repo, item, req)
 		return
 	}
-	e.eject(ctx, owner, repo, eff, item, domain.EjectConflict,
-		fmt.Sprintf("Merge conflict against `%s`: %s. Please resolve conflicts locally (`git merge origin/%s`).", pr.BaseBranch, reason, pr.BaseBranch),
-		"")
+	detailsJSON := marshalMergeConflictDetails("", pr.BaseBranch, nil, reason, "")
+	conciseMsg := fmt.Sprintf("Merge conflict against `%s`", pr.BaseBranch)
+	commentReason := fmt.Sprintf("Merge conflict against `%s`: %s. Please resolve conflicts locally (`git merge origin/%s`).", pr.BaseBranch, reason, pr.BaseBranch)
+	e.ejectLocalizedWithCommentAndDetails(
+		ctx, owner, repo, eff, item, domain.EjectConflict,
+		conciseMsg, "queue_err.raw_detail", rawDetailParams(conciseMsg),
+		commentReason, "", detailsJSON,
+	)
 }
 
 func (e *Engine) stepAutoResolve(

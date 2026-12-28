@@ -59,10 +59,11 @@ export function AppShellMoreSheet({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         mobileSheet
+        sheetBreakpoint="md"
         scrollable={false}
         showSheetHandle
         data-testid="mobile-more-sheet"
-        className="p-0 flex flex-col gap-0 max-h-[82dvh] sm:w-[min(92vw,28rem)]"
+        className="p-0 flex flex-col gap-0 max-h-[82dvh] md:w-[min(92vw,28rem)]"
       >
         <div className="px-4 pt-2 pb-3 border-b border-[var(--app-border)] shrink-0">
           <DialogHeader className="space-y-0 pr-10">

@@ -18,7 +18,8 @@ export interface AppShellHeaderProps {
   hasUpdate: boolean
   authRequired: boolean
   user?: UserProfile
-  onOpenMobileMenu: () => void
+  railCollapsed: boolean
+  onToggleSidebar: () => void
   onOpenUpdateModal: () => void
   onOpenCommandPalette: () => void
   onLogout: () => void | Promise<void>
@@ -30,40 +31,29 @@ export function AppShellHeader({
   hasUpdate,
   authRequired,
   user,
-  onOpenMobileMenu,
+  railCollapsed,
+  onToggleSidebar,
   onOpenUpdateModal,
   onOpenCommandPalette,
   onLogout,
 }: AppShellHeaderProps) {
-  const { locale, sidebarCollapsed, toggleSidebar } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
 
   return (
     <header className="h-14 sm:h-16 shrink-0 border-b border-[var(--app-border)] app-glass-header px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-3 z-10">
       <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
-        {/* Tablet Overlay Expand Trigger (md..lg) */}
-        <Tooltip content={t.nav.expand} side="bottom">
+        {/* Tablet & Desktop Sidebar Collapse/Expand Toggle (>= md) */}
+        <Tooltip content={railCollapsed ? t.nav.expand : t.nav.collapse} side="bottom">
           <Button
             variant="ghost"
             size="icon"
-            className="hidden md:inline-flex lg:hidden shrink-0"
-            aria-label={t.nav.expand}
-            onClick={onOpenMobileMenu}
+            className="hidden md:inline-flex shrink-0"
+            aria-label={railCollapsed ? t.nav.expand : t.nav.collapse}
+            aria-expanded={!railCollapsed}
+            onClick={onToggleSidebar}
           >
-            <PanelLeftOpen className="h-4.5 w-4.5" />
-          </Button>
-        </Tooltip>
-
-        {/* Desktop Sidebar Collapse Toggle (>= lg) */}
-        <Tooltip content={sidebarCollapsed ? t.nav.expand : t.nav.collapse} side="bottom">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="hidden lg:inline-flex shrink-0"
-            aria-label={sidebarCollapsed ? t.nav.expand : t.nav.collapse}
-            onClick={toggleSidebar}
-          >
-            {sidebarCollapsed ? <PanelLeftOpen className="h-4.5 w-4.5" /> : <PanelLeftClose className="h-4.5 w-4.5" />}
+            {railCollapsed ? <PanelLeftOpen className="h-4.5 w-4.5" /> : <PanelLeftClose className="h-4.5 w-4.5" />}
           </Button>
         </Tooltip>
 

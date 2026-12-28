@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { api } from '@/api/client'
+import { TooltipProvider } from '@/components/ui/controls'
 import { useUIStore } from '@/stores/uiStore'
 import { SecurityAuditPage } from './SecurityAuditPage'
 
@@ -56,7 +57,9 @@ describe('SecurityAuditPage admin-only audit console', () => {
     render(
       <MemoryRouter initialEntries={['/audit']}>
         <QueryClientProvider client={client}>
-          <SecurityAuditPage />
+          <TooltipProvider>
+            <SecurityAuditPage />
+          </TooltipProvider>
         </QueryClientProvider>
       </MemoryRouter>,
     )
@@ -92,8 +95,10 @@ describe('SecurityAuditPage admin-only audit console', () => {
     render(
       <MemoryRouter initialEntries={['/audit']}>
         <QueryClientProvider client={client}>
-          <SecurityAuditPage />
-          <LocationProbe />
+          <TooltipProvider>
+            <SecurityAuditPage />
+            <LocationProbe />
+          </TooltipProvider>
         </QueryClientProvider>
       </MemoryRouter>,
     )

@@ -40,11 +40,13 @@ describe('AppTableColumnSettings', () => {
     window.localStorage.clear()
   })
 
-  it('toggles visibility, reorders columns, and resets via popover controls', () => {
+  it('toggles visibility, reorders columns, and resets via icon-only popover controls', () => {
     render(<Harness />)
     expect(screen.getByTestId('visible-keys').textContent).toBe('repo,pool,actions')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    const trigger = screen.getByRole('button', { name: 'Columns' })
+    expect(trigger.textContent?.trim()).toBe('')
+    fireEvent.click(trigger)
     const noteCheckbox = screen.getByRole('checkbox', { name: 'Note' })
     expect(noteCheckbox).toHaveAttribute('aria-checked', 'false')
 

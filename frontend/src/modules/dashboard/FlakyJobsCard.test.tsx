@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { api } from '@/api/client'
+import { TooltipProvider } from '@/components/ui/controls'
 import { useUIStore } from '@/stores/uiStore'
 import { FlakyJobsCard } from './FlakyJobsCard'
 import { RepoImpactCard } from './RepoImpactCard'
@@ -58,34 +59,36 @@ describe('Dashboard PR 6 enhancements (FlakyJobsCard & Repo Health Score)', () =
 
   it('displays Repo Health Score grade, score, and deduction factors tooltip in RepoImpactCard', () => {
     render(
-      <RepoImpactCard
-        repos={[
-          {
-            repo_full_name: 'acme/api',
-            pool_name: 'default',
-            enrollment_mode: 'auto_ready',
-            paused: false,
-            dry_run: false,
-            active_count: 1,
-            queued_count: 2,
-            merged_by_queue: 20,
-            merged_externally: 1,
-            ejected: 3,
-            branch_updates: 6,
-            cancelled_main_ci: 4,
-            success_rate: 87,
-            avg_lead_time_sec: 310,
-            health_score: {
-              score: 78,
-              grade: 'C',
-              factors: [{ code: 'ejection_rate', delta: -15, summary: 'High ejection rate' }],
+      <TooltipProvider>
+        <RepoImpactCard
+          repos={[
+            {
+              repo_full_name: 'acme/api',
+              pool_name: 'default',
+              enrollment_mode: 'auto_ready',
+              paused: false,
+              dry_run: false,
+              active_count: 1,
+              queued_count: 2,
+              merged_by_queue: 20,
+              merged_externally: 1,
+              ejected: 3,
+              branch_updates: 6,
+              cancelled_main_ci: 4,
+              success_rate: 87,
+              avg_lead_time_sec: 310,
+              health_score: {
+                score: 78,
+                grade: 'C',
+                factors: [{ code: 'ejection_rate', delta: -15, summary: 'High ejection rate' }],
+              },
             },
-          },
-        ]}
-        selectedRepo=""
-        onSelectRepo={vi.fn()}
-        isLoading={false}
-      />,
+          ]}
+          selectedRepo=""
+          onSelectRepo={vi.fn()}
+          isLoading={false}
+        />
+      </TooltipProvider>,
     )
 
     const badge = screen.getByTestId('repo-health-badge')

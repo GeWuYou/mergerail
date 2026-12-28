@@ -120,6 +120,8 @@ export const RUNTIME_MESSAGES_EN = {
   'event_msg.dependencies_changed': 'PR dependencies changed during verification',
   'event_msg.dependencies_satisfied': 'All Depends-On pull requests merged',
   'event_msg.dry_run_requeued': 'Released the serial slot for dry-run observation',
+  'event_msg.ejected_merge_conflict': 'Merge conflict against {base} ({file_count} files)',
+  'event_msg.ejected_merge_conflict_generic': 'Merge conflict against {base} ({ref})',
   'event_msg.enqueued': 'Enqueued PR #{pr} ({title}) with priority {priority}',
   'event_msg.head_drifted_before_merge': 'PR head SHA changed before merge; returning to CI verification',
   'event_msg.main_ci_cancelled':
