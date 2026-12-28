@@ -304,14 +304,18 @@ func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.Effec
 	return e.ejectLocalized(ctx, owner, repo, eff, item, category, reason, "queue_err.raw_detail", rawDetailParams(reason), ciURL)
 }
 
-func (e *Engine) ejectWithPreparedError(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, item domain.QueueItem, category domain.EjectCategory, reason, ciURL string) bool {
+func (e *Engine) ejectWithPreparedError(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, item domain.QueueItem, category domain.EjectCategory, reason, commentReason, ciURL, detailsJSON string) bool {
 	if category == "" {
 		category = domain.ClassifyEjectReason(reason)
 	}
 	item.EjectCategory = category
+	prReason := strings.TrimSpace(commentReason)
+	if prReason == "" {
+		prReason = reason
+	}
 	if !eff.DryRun {
 		e.updateLabelsOnEject(ctx, owner, repo, eff, item.PRNumber)
-		comment := fmt.Sprintf("🚫 **MergeRail Ejected** (`#%d` @ `%s`)\n\n- **Reason**: %s", item.PRNumber, shortSHA(item.HeadSHA), reason)
+		comment := fmt.Sprintf("🚫 **MergeRail Ejected** (`#%d` @ `%s`)\n\n- **Reason**: %s", item.PRNumber, shortSHA(item.HeadSHA), prReason)
 		if publicCIURL := e.publicForgeURL(ciURL); publicCIURL != "" {
 			comment += fmt.Sprintf("\n- **Checks**: %s", publicCIURL)
 		}
@@ -326,7 +330,7 @@ func (e *Engine) ejectWithPreparedError(ctx context.Context, owner, repo string,
 		}
 	}
 	wasActiveSerial := item.State.IsActive() && item.BatchID == ""
-	if !e.transitionLocalized(ctx, &item, domain.StateEjected, domain.QueueEventEjected, reason, item.LastErrorKey, item.LastErrorParams) {
+	if !e.transitionLocalizedWithDetails(ctx, &item, domain.StateEjected, domain.QueueEventEjected, reason, item.LastErrorKey, item.LastErrorParams, detailsJSON) {
 		return false
 	}
 	if wasActiveSerial {

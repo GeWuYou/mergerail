@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ConsoleRouteId } from '@/app/routeManifest'
+import { TooltipProvider } from '@/components/ui/controls'
 import { useUIStore } from '@/stores/uiStore'
 import { useWorkspaceTabsStore } from '@/stores/workspaceTabsStore'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
@@ -28,23 +29,25 @@ function Harness({
   const navigate = useNavigate()
 
   return (
-    <div>
-      <WorkspaceTabBar allowedRouteIds={allowedRouteIds} liveQueueCount={liveQueueCount} />
-      <div data-testid="location">{`${location.pathname}${location.search}`}</div>
-      <button type="button" onClick={() => navigate('/queues?tab=history')}>
-        go-queues-history
-      </button>
-      <button type="button" onClick={() => navigate('/repos')}>
-        go-repos
-      </button>
-      <button type="button" onClick={() => navigate('/audit')}>
-        go-audit
-      </button>
-      <button type="button" onClick={() => navigate('/auth/cli?req=123')}>
-        go-ceremony
-      </button>
-      <input aria-label="test-input" />
-    </div>
+    <TooltipProvider>
+      <div>
+        <WorkspaceTabBar allowedRouteIds={allowedRouteIds} liveQueueCount={liveQueueCount} />
+        <div data-testid="location">{`${location.pathname}${location.search}`}</div>
+        <button type="button" onClick={() => navigate('/queues?tab=history')}>
+          go-queues-history
+        </button>
+        <button type="button" onClick={() => navigate('/repos')}>
+          go-repos
+        </button>
+        <button type="button" onClick={() => navigate('/audit')}>
+          go-audit
+        </button>
+        <button type="button" onClick={() => navigate('/auth/cli?req=123')}>
+          go-ceremony
+        </button>
+        <input aria-label="test-input" />
+      </div>
+    </TooltipProvider>
   )
 }
 

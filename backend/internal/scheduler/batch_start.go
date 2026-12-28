@@ -345,20 +345,24 @@ func (e *Engine) handleCandidateBuildFeedback(
 	buildRes gitops.BuildBatchResult,
 ) {
 	fullName := owner + "/" + repo
+	candidateRef := domain.FormatCandidateRef(batchID)
 	// Immediately eject ONLY direct base-conflicting PRs; defer inter-PR conflicts safely in queue.
 	for _, conf := range buildRes.Conflicted {
 		if it, ok := candByPR[conf.PRNumber]; ok {
+			detailsJSON := marshalMergeConflictDetails(candidateRef, chosenBase, conf.ConflictFiles, conf.RawReason, conf.Reason)
 			_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 				RepoFullName:  fullName,
 				PRNumber:      conf.PRNumber,
 				Kind:          string(domain.QueueEventBatchConflictEjected),
 				HeadSHA:       conf.HeadSHA,
-				Message:       fmt.Sprintf("Ejected PR #%d during %s construction due to Git conflict: %s", conf.PRNumber, domain.FormatCandidateRef(batchID), conf.Reason),
+				Message:       fmt.Sprintf("Ejected PR #%d during %s construction due to Git conflict: %s", conf.PRNumber, candidateRef, conf.Reason),
 				MessageKey:    "event_msg.batch_conflict_ejected",
-				MessageParams: map[string]string{"pr": strconv.Itoa(conf.PRNumber), "ref": domain.FormatCandidateRef(batchID), "reason": conf.Reason},
+				MessageParams: map[string]string{"pr": strconv.Itoa(conf.PRNumber), "ref": candidateRef, "reason": conf.Reason},
+				DetailsJSON:   detailsJSON,
 			})
-			e.eject(ctx, owner, repo, eff, it, domain.EjectConflict,
-				fmt.Sprintf("Merge conflict during %s against `%s`: %s. Please rebase/merge `%s` locally.", domain.FormatCandidateRef(batchID), chosenBase, conf.Reason, chosenBase), "")
+			ejectMsg, ejectKey, ejectParams := formatMergeConflictEventMessage(candidateRef, chosenBase, conf.ConflictFiles)
+			commentReason := formatMergeConflictCommentReason(candidateRef, chosenBase, conf.ConflictFiles, conf.Reason)
+			e.ejectLocalizedWithCommentAndDetails(ctx, owner, repo, eff, it, domain.EjectConflict, ejectMsg, ejectKey, ejectParams, commentReason, "", detailsJSON)
 		}
 	}
 	if len(buildRes.Deferred) > 0 {

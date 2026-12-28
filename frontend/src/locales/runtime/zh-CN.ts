@@ -112,6 +112,8 @@ export const RUNTIME_MESSAGES_ZH_CN = {
   'event_msg.dependencies_changed': '验证期间 PR 依赖关系发生变化',
   'event_msg.dependencies_satisfied': '所有 Depends-On 前置 PR 已合并',
   'event_msg.dry_run_requeued': '演练模式已释放串行队首槽位',
+  'event_msg.ejected_merge_conflict': '与 {base} 合并冲突（{file_count} 个文件）',
+  'event_msg.ejected_merge_conflict_generic': '与 {base} 合并冲突（批次 {ref}）',
   'event_msg.enqueued': 'PR #{pr}（{title}）已入队，优先级 {priority}',
   'event_msg.head_drifted_before_merge': '合并前 PR 提交 SHA 已变化，返回 CI 验证阶段',
   'event_msg.main_ci_cancelled': '队列尚有等待 PR，已取消中间态 {base} 推送运行 #{run}（{path}）',

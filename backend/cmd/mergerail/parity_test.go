@@ -41,8 +41,9 @@ func registerCLIParityAccessRoutes(t *testing.T, routes map[string]http.HandlerF
 		if r.URL.Query().Get("cursor") != "cur_0" {
 			t.Errorf("events missing cursor=cur_0, got %s", r.URL.RawQuery)
 		}
+		details := `{"schema":1,"type":"merge_conflict","batch_ref":"B-1","base_branch":"main","conflict_files":["app.go"],"raw_reason":"CONFLICT"}`
 		_ = json.NewEncoder(w).Encode(generated.AuditEventListResponse{
-			Events:     []generated.AuditEvent{{ID: cliParityEventID, RepoFullName: "acme/app", PrNumber: 12, Kind: "merged", Message: "merged ok", CreatedAt: now}},
+			Events:     []generated.AuditEvent{{ID: cliParityEventID, RepoFullName: "acme/app", PrNumber: 12, Kind: "merged", Message: "merged ok", DetailsJSON: &details, CreatedAt: now}},
 			Total:      2,
 			NextCursor: &nextCur,
 		})
@@ -230,6 +231,7 @@ func TestCLIParityCommandsJSONAndHuman(t *testing.T) {
 	}{
 		{"events cursor human", []string{"events", "--cursor", "cur_0"}, "Next cursor: cur_next_1"},
 		{"events cursor json", []string{"events", "--cursor", "cur_0", "--json"}, `"next_cursor": "cur_next_1"`},
+		{"events details_json", []string{"events", "--cursor", "cur_0", "--json"}, `"details_json"`},
 		{"audit list human", []string{"audit", "list", "--category", "access", "--cursor", "au_0"}, "role changed"},
 		{"audit list json", []string{"audit", "list", "--category", "access", "--cursor", "au_0", "--json"}, cliParityAuditID},
 		{"queues list single repo", []string{"queues", "list", "--repo", "acme/app", "--json"}, `"repo_full_name": "acme/app"`},
