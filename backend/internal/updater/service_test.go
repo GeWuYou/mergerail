@@ -465,3 +465,137 @@ func TestUpdaterSidecarUnhealthyDisablesCanApply(t *testing.T) {
 		t.Fatalf("expected CanApply=true and cleared error after sidecar recovery, got %+v", info2)
 	}
 }
+
+func makeSignedManifestFixture(tag, channel, publishedAt, digest string) ([]byte, string) {
+	manifest := ReleaseManifest{
+		SchemaVersion: 1,
+		Version:       strings.TrimPrefix(tag, "v"),
+		ReleaseTag:    tag,
+		Channel:       channel,
+		PublishedAt:   publishedAt,
+	}
+	manifest.Images.Server = ManifestImage{
+		Image:     "ghcr.io/gewuyou/mergerail",
+		Tag:       tag,
+		Digest:    digest,
+		Reference: "ghcr.io/gewuyou/mergerail@" + digest,
+	}
+	raw, _ := json.Marshal(manifest)
+	sum := sha256.Sum256(raw)
+	return raw, hex.EncodeToString(sum[:]) + "  release-manifest.json\n"
+}
+
+func newTestWebFallbackServer(
+	t *testing.T,
+	stableManifest []byte,
+	stableSha string,
+	betaManifest []byte,
+	betaSha string,
+	leakedAuth *atomic.Bool,
+) *httptest.Server {
+	t.Helper()
+	var webSrv *httptest.Server
+	webSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" && leakedAuth != nil {
+			leakedAuth.Store(true)
+		}
+		switch r.URL.Path {
+		case "/GeWuYou/mergerail/releases/latest":
+			http.Redirect(w, r, webSrv.URL+"/GeWuYou/mergerail/releases/tag/v0.14.0", http.StatusFound)
+		case "/GeWuYou/mergerail/releases.atom":
+			w.Header().Set("Content-Type", "application/atom+xml")
+			_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>tag:github.com,2008:Repository/1/v0.15.0-beta.1</id>
+    <updated>2026-12-28T12:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="` + webSrv.URL + `/GeWuYou/mergerail/releases/tag/v0.15.0-beta.1"/>
+    <title>v0.15.0-beta.1</title>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/1/v0.14.0</id>
+    <updated>2026-12-28T10:30:00Z</updated>
+    <link rel="alternate" type="text/html" href="` + webSrv.URL + `/GeWuYou/mergerail/releases/tag/v0.14.0"/>
+    <title>v0.14.0</title>
+  </entry>
+</feed>`))
+		case "/GeWuYou/mergerail/releases/download/v0.14.0/release-manifest.json":
+			_, _ = w.Write(stableManifest)
+		case "/GeWuYou/mergerail/releases/download/v0.14.0/release-manifest.json.sha256":
+			_, _ = w.Write([]byte(stableSha))
+		case "/GeWuYou/mergerail/releases/download/v0.15.0-beta.1/release-manifest.json":
+			_, _ = w.Write(betaManifest)
+		case "/GeWuYou/mergerail/releases/download/v0.15.0-beta.1/release-manifest.json.sha256":
+			_, _ = w.Write([]byte(betaSha))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(webSrv.Close)
+	return webSrv
+}
+
+func TestUpdaterAPIRateLimitFallbackStableAndBeta(t *testing.T) {
+	stableDigest := "sha256:" + strings.Repeat("d", 64)
+	betaDigest := "sha256:" + strings.Repeat("e", 64)
+	stablePublished := "2026-12-28T10:30:00Z"
+	stableManifest, stableSha := makeSignedManifestFixture("v0.14.0", "stable", stablePublished, stableDigest)
+	betaManifest, betaSha := makeSignedManifestFixture("v0.15.0-beta.1", "beta", "2026-12-28T12:00:00Z", betaDigest)
+
+	var apiStatus atomic.Int32
+	apiStatus.Store(http.StatusForbidden)
+	rateLimitedAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(int(apiStatus.Load()))
+		_, _ = w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+	}))
+	defer rateLimitedAPI.Close()
+
+	var leakedAuth atomic.Bool
+	webSrv := newTestWebFallbackServer(t, stableManifest, stableSha, betaManifest, betaSha, &leakedAuth)
+
+	execSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "version": "v0.13.0"})
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer execSrv.Close()
+
+	svc := NewService(Options{
+		Build:         BuildInfo{Version: "v0.13.0"},
+		CheckEnabled:  true,
+		Channel:       "stable",
+		GitHubToken:   "secret-api-token",
+		GitHubAPIBase: rateLimitedAPI.URL,
+		GitHubWebBase: webSrv.URL,
+		ExecutorMode:  "sidecar",
+		ExecutorURL:   execSrv.URL + "/apply",
+		StateDir:      t.TempDir(),
+	})
+
+	info := svc.GetInfo(context.Background(), 0)
+	if info.CheckError != "" || !info.UpdateAvailable || info.LatestTag != "v0.14.0" || info.LatestVersion != "0.14.0" {
+		t.Fatalf("unexpected stable fallback version info: %+v", info)
+	}
+	if !info.ManifestVerified || info.ImageDigest != stableDigest || info.ImageRef != "ghcr.io/gewuyou/mergerail@"+stableDigest || !info.CanApply {
+		t.Fatalf("expected verified manifest and imageRef/imageDigest on stable fallback, got %+v", info)
+	}
+	if info.PublishedAt == nil || info.PublishedAt.Format(time.RFC3339) != stablePublished {
+		t.Fatalf("expected PublishedAt=%s from verified manifest, got %v", stablePublished, info.PublishedAt)
+	}
+
+	// Switch to beta channel with HTTP 429 rate-limit response -> falls back to releases.atom.
+	apiStatus.Store(http.StatusTooManyRequests)
+	svc.ApplyRuntimeConfig(true, "beta")
+	betaInfo := svc.GetInfo(context.Background(), 0)
+	if betaInfo.CheckError != "" || !betaInfo.UpdateAvailable || betaInfo.LatestTag != "v0.15.0-beta.1" {
+		t.Fatalf("unexpected beta fallback version info: %+v", betaInfo)
+	}
+	if !betaInfo.ManifestVerified || betaInfo.ImageDigest != betaDigest || betaInfo.ImageRef != "ghcr.io/gewuyou/mergerail@"+betaDigest {
+		t.Fatalf("expected verified manifest on beta fallback, got %+v", betaInfo)
+	}
+	if leakedAuth.Load() {
+		t.Fatal("GitHubToken must never be sent to GitHubWebBase during web fallback or manifest downloads")
+	}
+}

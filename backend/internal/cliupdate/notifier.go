@@ -33,6 +33,7 @@ type NotifierOptions struct {
 	Repo              string
 	GitHubToken       string
 	GitHubAPIBase     string
+	GitHubWebBase     string
 	AllowInsecureHTTP bool
 	CachePath         string
 	IsTTY             bool
@@ -94,6 +95,7 @@ func StartBackgroundCheck(parent context.Context, opts NotifierOptions) *Notifie
 			Channel:           "stable",
 			GitHubToken:       opts.GitHubToken,
 			GitHubAPIBase:     opts.GitHubAPIBase,
+			GitHubWebBase:     opts.GitHubWebBase,
 			AllowInsecureHTTP: opts.AllowInsecureHTTP,
 			HTTPClient:        opts.HTTPClient,
 		})

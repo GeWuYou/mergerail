@@ -78,30 +78,17 @@ func validateDownloadURL(raw string, allowInsecure bool) error {
 
 func fetchTargetRelease(ctx context.Context, client *http.Client, opts Options) (githubRelease, error) {
 	if target := strings.TrimSpace(opts.TargetVersion); target != "" {
-		sv, ok := updater.ParseSemVer(target)
-		if !ok {
-			return githubRelease{}, fmt.Errorf("invalid target version %q (expected SemVer such as v0.10.0)", target)
-		}
-		tag := "v" + sv.String()
-		endpoint := fmt.Sprintf("%s/repos/%s/releases/tags/%s", opts.GitHubAPIBase, opts.Repo, url.PathEscape(tag))
-		raw, err := downloadBytesLimited(ctx, client, opts, endpoint, maxReleasesResponseBytes)
-		if err != nil {
-			return githubRelease{}, fmt.Errorf("fetch release %s from %s: %w", tag, opts.Repo, err)
-		}
-		var rel githubRelease
-		if err := json.Unmarshal(raw, &rel); err != nil {
-			return githubRelease{}, fmt.Errorf("decode GitHub release %s: %w", tag, err)
-		}
-		if rel.Draft {
-			return githubRelease{}, fmt.Errorf("release %s is a draft and cannot be installed", tag)
-		}
-		return rel, nil
+		return fetchExplicitTargetRelease(ctx, client, opts, target)
 	}
 
 	endpoint := fmt.Sprintf("%s/repos/%s/releases?per_page=20", opts.GitHubAPIBase, opts.Repo)
-	raw, err := downloadBytesLimited(ctx, client, opts, endpoint, maxReleasesResponseBytes)
-	if err != nil {
-		return githubRelease{}, fmt.Errorf("fetch releases from %s: %w", opts.Repo, err)
+	raw, apiErr := downloadBytesLimited(ctx, client, opts, endpoint, maxReleasesResponseBytes)
+	if apiErr != nil {
+		webRel, webErr := fetchTargetReleaseFromWeb(ctx, client, opts)
+		if webErr == nil {
+			return webRel, nil
+		}
+		return githubRelease{}, fmt.Errorf("fetch releases from %s: %w (web fallback failed: %w)", opts.Repo, apiErr, webErr)
 	}
 	var releases []githubRelease
 	if err := json.Unmarshal(raw, &releases); err != nil {
@@ -112,6 +99,30 @@ func fetchTargetRelease(ctx context.Context, client *http.Client, opts Options) 
 		return githubRelease{}, fmt.Errorf("no %s release found in %s", opts.Channel, opts.Repo)
 	}
 	return best, nil
+}
+
+func fetchExplicitTargetRelease(ctx context.Context, client *http.Client, opts Options, target string) (githubRelease, error) {
+	sv, ok := updater.ParseSemVer(target)
+	if !ok {
+		return githubRelease{}, fmt.Errorf("invalid target version %q (expected SemVer such as v0.10.0)", target)
+	}
+	tag := "v" + sv.String()
+	endpoint := fmt.Sprintf("%s/repos/%s/releases/tags/%s", opts.GitHubAPIBase, opts.Repo, url.PathEscape(tag))
+	raw, err := downloadBytesLimited(ctx, client, opts, endpoint, maxReleasesResponseBytes)
+	if err != nil {
+		if urlErr := validateDownloadURL(opts.GitHubWebBase, opts.AllowInsecureHTTP); urlErr != nil {
+			return githubRelease{}, fmt.Errorf("fetch release %s from %s: %w", tag, opts.Repo, err)
+		}
+		return synthesizeCLIRelease(opts, tag, sv.Prerelease != "", time.Time{}), nil
+	}
+	var rel githubRelease
+	if err := json.Unmarshal(raw, &rel); err != nil {
+		return githubRelease{}, fmt.Errorf("decode GitHub release %s: %w", tag, err)
+	}
+	if rel.Draft {
+		return githubRelease{}, fmt.Errorf("release %s is a draft and cannot be installed", tag)
+	}
+	return rel, nil
 }
 
 func selectBestRelease(releases []githubRelease, channel string) (githubRelease, bool) {

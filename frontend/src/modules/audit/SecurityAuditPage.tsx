@@ -25,7 +25,7 @@ import {
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useDeferredPending } from '@/lib/useDeferredPending'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
-import { useUrlPagination } from '@/lib/useUrlPagination'
+import { useServerPageBounds, useUrlPagination } from '@/lib/useUrlPagination'
 import { cn, formatDateTime, formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
@@ -49,7 +49,7 @@ export function SecurityAuditPage() {
   const t = getMessages(locale)
   const { auth, isAdmin } = useAuthCapabilities()
   const authResolved = auth !== undefined
-  const { searchParams, page, pageSize, updateParams, buildPagination } = useUrlPagination(
+  const { searchParams, page, pageSize, setPage, updateParams, buildPagination } = useUrlPagination(
     PAGE_SIZES,
     DEFAULT_PAGE_SIZE,
   )
@@ -84,6 +84,7 @@ export function SecurityAuditPage() {
   })
 
   const showPending = useDeferredPending(isFetching && isPlaceholderData)
+  useServerPageBounds(page, pageSize, data?.total, setPage, isPlaceholderData)
   const items = data?.items ?? []
   const total = data?.total ?? items.length
 

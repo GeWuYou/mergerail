@@ -276,6 +276,79 @@
       "validation_commands": [
         "just check-frontend"
       ]
+    },
+    {
+      "name": "useDeferredPending",
+      "type": "frontend-utility",
+      "path": "frontend/src/lib/useDeferredPending.ts",
+      "owner": "frontend",
+      "purpose": "Anti-flicker pending state hook re-exported from @gewuyou/gkit-ui v0.2.0 that suppresses fast pending flashes (<250ms) and holds visible pending states for at least 500ms.",
+      "use_when": [
+        "Smoothing loading/refetching opacity transitions on server-paginated tables and background refreshes"
+      ],
+      "do_not_use_when": [
+        "Tracking immediate button submission disable state (use mutation.isPending directly)"
+      ],
+      "examples": [
+        "frontend/src/lib/useDeferredPending.test.ts",
+        "frontend/src/modules/audit/SecurityAuditPage.tsx"
+      ],
+      "related_assets": [
+        "AppDataTable"
+      ],
+      "validation_commands": [
+        "just check-frontend"
+      ]
+    },
+    {
+      "name": "useUrlPagination",
+      "type": "frontend-utility",
+      "path": "frontend/src/lib/useUrlPagination.ts",
+      "owner": "frontend",
+      "purpose": "URL-synchronized pagination state and server page-bounds clamping helper (useServerPageBounds backed by @gewuyou/gkit-ui v0.2.0 usePageBounds) that clamps stale pages safely when server totals shrink.",
+      "use_when": [
+        "Building server-paginated list or audit views that persist page/pageSize in URL query params or need automatic out-of-bounds page clamping"
+      ],
+      "do_not_use_when": [
+        "Using purely client-side pagination on small in-memory arrays"
+      ],
+      "examples": [
+        "frontend/src/lib/useUrlPagination.test.tsx",
+        "frontend/src/modules/audit/SecurityAuditPage.tsx",
+        "frontend/src/modules/events/AuditLogPage.tsx",
+        "frontend/src/modules/queues/QueueHistoryTable.tsx"
+      ],
+      "related_assets": [
+        "AppPagination",
+        "AppDataTable"
+      ],
+      "validation_commands": [
+        "just check-frontend"
+      ]
+    },
+    {
+      "name": "check-a11y-governance",
+      "type": "governance-validator",
+      "path": "frontend/checks/check-a11y-governance.ts",
+      "owner": "frontend",
+      "purpose": "TypeScript AST accessibility governance check delegating to @gewuyou/gkit-ui/checks v0.2.0 to enforce icon-only button accessible names, prohibit nested interactive elements, and require role+keyboard handlers on clickable non-interactive tags.",
+      "use_when": [
+        "Validating frontend TSX accessibility invariants locally via bun --cwd frontend run a11y:check or CI"
+      ],
+      "do_not_use_when": [
+        "Replacing runtime WCAG 2.2 AA Axe checks in Playwright E2E"
+      ],
+      "examples": [
+        "frontend/checks/check-a11y-governance.test.ts"
+      ],
+      "related_assets": [
+        "AppSelect",
+        "AppCheckbox"
+      ],
+      "validation_commands": [
+        "bun --cwd frontend run a11y:check",
+        "just check-frontend"
+      ]
     }
   ]
 }

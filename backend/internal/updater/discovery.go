@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -36,26 +37,33 @@ func (s *Service) refresh(ctx context.Context) {
 	defer cancel()
 
 	res := &cachedDiscovery{checkedAt: time.Now().UTC()}
-	releases, err := s.fetchGitHubReleases(checkCtx)
-	if err != nil {
-		res.checkError = err.Error()
-		s.mu.Lock()
-		// Preserve previously discovered metadata if transient fetch failed.
-		if s.cache != nil && s.cache.latestVersion != "" {
-			prev := *s.cache
-			prev.checkedAt = res.checkedAt
-			prev.checkError = err.Error()
-			s.cache = &prev
-		} else {
-			s.cache = res
-		}
-		s.mu.Unlock()
-		return
-	}
-
 	s.mu.RLock()
 	channel := s.channel
 	s.mu.RUnlock()
+
+	releases, err := s.fetchGitHubReleases(checkCtx)
+	if err != nil {
+		fallbackReleases, fallbackErr := s.fetchGitHubReleasesFromWeb(checkCtx, channel)
+		if fallbackErr != nil {
+			combinedErr := fmt.Errorf("%w (web fallback failed: %w)", err, fallbackErr)
+			res.checkError = combinedErr.Error()
+			s.mu.Lock()
+			// Preserve previously discovered metadata if transient fetch failed.
+			if s.cache != nil && s.cache.latestVersion != "" {
+				prev := *s.cache
+				prev.checkedAt = res.checkedAt
+				prev.checkError = combinedErr.Error()
+				s.cache = &prev
+			} else {
+				s.cache = res
+			}
+			s.mu.Unlock()
+			return
+		}
+		s.opts.Logger.Warn("github api release discovery failed; using web fallback", "api_error", err, "channel", channel)
+		releases = fallbackReleases
+	}
+
 	best, ok := selectBestRelease(releases, channel)
 	if !ok {
 		s.mu.Lock()
@@ -77,6 +85,12 @@ func (s *Service) refresh(ctx context.Context) {
 		res.manifestVerified = true
 		res.imageRef = manifest.Images.Server.Reference
 		res.imageDigest = manifest.Images.Server.Digest
+		if res.publishedAt == nil && strings.TrimSpace(manifest.PublishedAt) != "" {
+			if parsed, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(manifest.PublishedAt)); parseErr == nil {
+				u := parsed.UTC()
+				res.publishedAt = &u
+			}
+		}
 	} else if verifyErr != nil {
 		s.opts.Logger.Debug("release manifest unavailable or unverified", "tag", best.TagName, "reason", verifyErr)
 	}
@@ -102,7 +116,7 @@ func (s *Service) fetchGitHubReleases(ctx context.Context) ([]githubRelease, err
 	if tok := strings.TrimSpace(s.opts.GitHubToken); tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
-	resp, err := s.opts.HTTPClient.Do(req)
+	resp, err := s.safeHTTPClient().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetch github releases: %w", err)
 	}
@@ -201,10 +215,10 @@ func (s *Service) downloadLimited(ctx context.Context, rawURL string, maxBytes i
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "mergerail/"+s.opts.Build.Version)
-	if tok := strings.TrimSpace(s.opts.GitHubToken); tok != "" {
+	if tok := strings.TrimSpace(s.opts.GitHubToken); tok != "" && isSameOriginHost(rawURL, s.opts.GitHubAPIBase) {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
-	resp, err := s.opts.HTTPClient.Do(req)
+	resp, err := s.safeHTTPClient().Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +226,48 @@ func (s *Service) downloadLimited(ctx context.Context, rawURL string, maxBytes i
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("download %s returned HTTP %d", rawURL, resp.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, maxBytes))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("download %s exceeds %d byte safety limit", rawURL, maxBytes)
+	}
+	return data, nil
+}
+
+func (s *Service) safeHTTPClient() *http.Client {
+	base := s.opts.HTTPClient
+	cloned := *base
+	origCheck := base.CheckRedirect
+	cloned.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		if len(via) > 0 {
+			prev := via[len(via)-1]
+			if strings.EqualFold(prev.URL.Scheme, "https") && !strings.EqualFold(req.URL.Scheme, "https") {
+				return fmt.Errorf("refusing insecure redirect from %s to %s", prev.URL.Scheme, req.URL.Scheme)
+			}
+			if !strings.EqualFold(prev.URL.Host, req.URL.Host) {
+				req.Header.Del("Authorization")
+			}
+		}
+		if origCheck != nil {
+			return origCheck(req, via)
+		}
+		return nil
+	}
+	return &cloned
+}
+
+func isSameOriginHost(rawURL, apiBase string) bool {
+	u1, err1 := url.Parse(rawURL)
+	u2, err2 := url.Parse(apiBase)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return strings.EqualFold(u1.Host, u2.Host)
 }
 
 func parseChecksumLine(raw string) string {
