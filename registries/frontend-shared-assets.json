@@ -235,7 +235,7 @@
       "type": "frontend-component",
       "path": "frontend/src/components/layout/WorkspaceTabBar.tsx",
       "owner": "frontend",
-      "purpose": "Desktop-only multi-page workspace tab strip built on @gewuyou/gkit-ui AppHorizontalScroll (vertical-wheel-to-horizontal scroll, dynamic bidirectional edge fades, and active-item reveal), pinned Dashboard tab, keyboard shortcuts (Alt+1..8, Alt+Shift+W, ArrowLeft/Right, Delete), overflow close menu, and Personalization toggle.",
+      "purpose": "Desktop-only multi-page workspace tab strip wrapping @gewuyou/gkit-ui WorkbenchTabStrip (built on AppHorizontalScroll with vertical-wheel-to-horizontal scroll, dynamic bidirectional edge fades, and active-item reveal), pinned Dashboard tab, keyboard shortcuts (Alt+1..8, Alt+Shift+W, ArrowLeft/Right, Delete), overflow close menu, and Personalization toggle.",
       "use_when": [
         "Mounting persistent multi-route tab navigation inside AppShell on desktop viewports (>= 1024px)"
       ],
