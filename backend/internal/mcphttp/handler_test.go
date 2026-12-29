@@ -397,12 +397,12 @@ func assertMCPToolRBACAndServiceToken(cli mcpTestClient, adminToken, mcpAccessTo
 		t.Fatalf("mq_get_overview failed: code=%d body=%s", ovRec.Code, ovRec.Body.String())
 	}
 
-	patchRec := cli.do(http.MethodPost, "https://mq.example.com/mcp", []byte(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mq_patch_policy","arguments":{"dry_run":true}}}`), map[string]string{
+	patchRec := cli.do(http.MethodPost, "https://mq.example.com/mcp", []byte(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mq_patch_policy","arguments":{"preview_only":true}}}`), map[string]string{
 		"Authorization":  "Bearer " + mcpAccessToken,
 		"Mcp-Session-Id": sid,
 	})
-	if patchRec.Code != http.StatusOK || !strings.Contains(patchRec.Body.String(), `"isError":true`) || !strings.Contains(patchRec.Body.String(), "403 forbidden") {
-		t.Fatalf("mq_patch_policy expected 403 forbidden tool error, got code=%d body=%s", patchRec.Code, patchRec.Body.String())
+	if patchRec.Code != http.StatusOK || !strings.Contains(patchRec.Body.String(), `"code":-32003`) || !strings.Contains(patchRec.Body.String(), "403 forbidden") {
+		t.Fatalf("mq_patch_policy expected JSON-RPC -32003 403 forbidden error, got code=%d body=%s", patchRec.Code, patchRec.Body.String())
 	}
 
 	apiTokRec := cli.do(http.MethodPost, "https://mq.example.com/api/v1/auth/tokens", []byte(`{
@@ -428,8 +428,8 @@ func assertMCPToolRBACAndServiceToken(cli mcpTestClient, adminToken, mcpAccessTo
 	mrkDenied := cli.do(http.MethodPost, "https://mq.example.com/mcp", []byte(`{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"mq_list_queues","arguments":{}}}`), map[string]string{
 		"Authorization": "Bearer " + apiTokResp.PlainToken,
 	})
-	if mrkDenied.Code != http.StatusOK || !strings.Contains(mrkDenied.Body.String(), `"isError":true`) || !strings.Contains(mrkDenied.Body.String(), "403 forbidden") {
-		t.Fatalf("mrk_ token without queues.read expected 403 forbidden, got code=%d body=%s", mrkDenied.Code, mrkDenied.Body.String())
+	if mrkDenied.Code != http.StatusOK || !strings.Contains(mrkDenied.Body.String(), `"code":-32003`) || !strings.Contains(mrkDenied.Body.String(), "403 forbidden") {
+		t.Fatalf("mrk_ token without queues.read expected JSON-RPC -32003 403 forbidden, got code=%d body=%s", mrkDenied.Code, mrkDenied.Body.String())
 	}
 }
 
@@ -452,10 +452,10 @@ func assertMCPSSEDeleteRefreshAndDeny(cli mcpTestClient, adminToken string, tokR
 		t.Fatalf("mismatched session owner expected 404, got %d", crossSID.Code)
 	}
 
-	adminPatch := cli.do(http.MethodPost, "https://mq.example.com/mcp", []byte(`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"mq_patch_policy","arguments":{"dry_run":true}}}`), map[string]string{
+	adminPatch := cli.do(http.MethodPost, "https://mq.example.com/mcp", []byte(`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"mq_patch_policy","arguments":{"preview_only":true}}}`), map[string]string{
 		"Authorization": "Bearer admin-secret",
 	})
-	if adminPatch.Code != http.StatusOK || strings.Contains(adminPatch.Body.String(), `"isError":true`) || !strings.Contains(adminPatch.Body.String(), `\"dry_run\": true`) {
+	if adminPatch.Code != http.StatusOK || strings.Contains(adminPatch.Body.String(), `"isError":true`) || !strings.Contains(adminPatch.Body.String(), `\"preview_only\": true`) {
 		t.Fatalf("admin mq_patch_policy failed: code=%d body=%s", adminPatch.Code, adminPatch.Body.String())
 	}
 

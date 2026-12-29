@@ -5888,6 +5888,8 @@ components:
           type: string
         base_branch:
           type: string
+        lane:
+          type: string
         eligible:
           type: boolean
         reason:
@@ -5909,6 +5911,8 @@ components:
       required: [base_branch, candidate_kind, member_prs]
       properties:
         base_branch:
+          type: string
+        lane:
           type: string
         candidate_kind:
           type: string
@@ -5946,6 +5950,10 @@ components:
           type: string
         effective_policy:
           $ref: '#/components/schemas/GlobalPolicy'
+        lanes:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueueLane'
         provenance:
           type: array
           items:

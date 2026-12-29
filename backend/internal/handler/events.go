@@ -14,11 +14,13 @@ import (
 
 // ListEvents returns paginated queue audit events filtered by repository, kind, PR, and time bounds.
 func (s *Server) ListEvents(ctx context.Context, request generated.ListEventsRequestObject) (generated.ListEventsResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapEventsRead); err != nil {
+	actor, err := s.authorize(ctx, auth.CapEventsRead)
+	if err != nil {
 		return nil, err
 	}
 	reqCtx := requestContext(ctx)
 	filter := parseEventFilter(request.Params)
+	filter.AllowedRepos = actor.AllowedRepos
 	filterHash := hashEventFilter(filter)
 
 	secret := s.cursorHMACSecret(reqCtx)
@@ -94,17 +96,19 @@ func parseEventFilter(params generated.ListEventsParams) store.EventFilter {
 
 func hashEventFilter(filter store.EventFilter) string {
 	return pagination.HashFilters(struct {
-		Repo  string `json:"r"`
-		PR    int    `json:"p"`
-		Kind  string `json:"k"`
-		Since string `json:"s"`
-		Until string `json:"u"`
+		Repo         string   `json:"r"`
+		AllowedRepos []string `json:"ar,omitempty"`
+		PR           int      `json:"p"`
+		Kind         string   `json:"k"`
+		Since        string   `json:"s"`
+		Until        string   `json:"u"`
 	}{
-		Repo:  strings.ToLower(filter.RepoFullName),
-		PR:    filter.PRNumber,
-		Kind:  filter.Kind,
-		Since: formatOptionalFilterTime(filter.Since),
-		Until: formatOptionalFilterTime(filter.Until),
+		Repo:         strings.ToLower(filter.RepoFullName),
+		AllowedRepos: filter.AllowedRepos,
+		PR:           filter.PRNumber,
+		Kind:         filter.Kind,
+		Since:        formatOptionalFilterTime(filter.Since),
+		Until:        formatOptionalFilterTime(filter.Until),
 	})
 }
 

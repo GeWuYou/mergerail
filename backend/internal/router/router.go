@@ -130,6 +130,10 @@ func metricsEndpointHandler(apiServer *handler.Server, errorWriter *httpresponse
 		httpresponse.SetOperation(c, "GetMetrics")
 		actor, err := apiServer.AuthenticateGin(c)
 		if err != nil {
+			if errors.Is(err, domain.ErrForbidden) {
+				errorWriter.WriteError(c, http.StatusForbidden, "forbidden", "credential is not permitted")
+				return
+			}
 			c.Header("WWW-Authenticate", "Bearer")
 			errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "authentication required")
 			return
@@ -282,6 +286,10 @@ func adminAuthMiddleware(apiServer *handler.Server, errorWriter *httpresponse.Wr
 		}
 		actor, err := apiServer.AuthenticateGin(c)
 		if err != nil {
+			if errors.Is(err, domain.ErrForbidden) {
+				errorWriter.WriteError(c, http.StatusForbidden, "forbidden", "credential is not permitted")
+				return
+			}
 			c.Header("WWW-Authenticate", "Bearer")
 			errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "authentication required")
 			return

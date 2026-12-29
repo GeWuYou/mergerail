@@ -192,7 +192,7 @@ func (e *Engine) handleVerifiedPush(
 		return
 	}
 	if e.usesVerifiedFastForward(eff) {
-		e.abortSpeculativeDescendants(ctx, owner, repo, item.BaseBranch, 0, nil,
+		e.abortSpeculativeDescendants(ctx, owner, repo, item.BaseBranch, item.Lane, 0, nil,
 			fmt.Sprintf("Predecessor PR #%d head changed; rebuilding speculative train", pr.Number))
 	}
 	e.NotifyRepo(owner, repo)

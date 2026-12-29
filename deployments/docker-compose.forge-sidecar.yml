@@ -13,7 +13,7 @@ services:
     networks:
       - forge
     mem_limit: 512m
-    stop_grace_period: 30s
+    stop_grace_period: 40s
     cap_drop:
       - ALL
     security_opt:

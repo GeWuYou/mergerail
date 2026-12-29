@@ -97,7 +97,7 @@ func normalizeUniqueCapabilities(perms []string) []string {
 }
 
 func (s *Store) loadRolePermissions(ctx context.Context, roleID string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.readDB.QueryContext(ctx,
 		`SELECT capability FROM role_permissions WHERE role_id = ? ORDER BY capability ASC`, roleID)
 	if err != nil {
 		return nil, err
@@ -116,7 +116,7 @@ func (s *Store) loadRolePermissions(ctx context.Context, roleID string) ([]strin
 
 // ListRoles returns all persisted RBAC roles with their permissions and assigned user counts.
 func (s *Store) ListRoles(ctx context.Context) ([]domain.RoleRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT r.id, r.slug, r.name, r.description, r.is_system, r.rank, r.created_at, r.updated_at,
 		       COALESCE(uc.cnt, 0)
 		FROM roles r
@@ -149,7 +149,7 @@ func (s *Store) ListRoles(ctx context.Context) ([]domain.RoleRecord, error) {
 		return nil, err
 	}
 
-	permRows, err := s.db.QueryContext(ctx, `SELECT role_id, capability FROM role_permissions ORDER BY role_id ASC, capability ASC`)
+	permRows, err := s.readDB.QueryContext(ctx, `SELECT role_id, capability FROM role_permissions ORDER BY role_id ASC, capability ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +171,7 @@ func (s *Store) GetRoleByID(ctx context.Context, id string) (*domain.RoleRecord,
 	var rec domain.RoleRecord
 	var isSys int
 	var createdAt, updatedAt string
-	err := s.db.QueryRowContext(ctx, `
+	err := s.readDB.QueryRowContext(ctx, `
 		SELECT r.id, r.slug, r.name, r.description, r.is_system, r.rank, r.created_at, r.updated_at,
 		       (SELECT COUNT(1) FROM users u WHERE u.role_id = r.id)
 		FROM roles r
@@ -197,7 +197,7 @@ func (s *Store) GetRoleByID(ctx context.Context, id string) (*domain.RoleRecord,
 // GetRoleBySlug returns one role by case-insensitive slug, or nil when not found.
 func (s *Store) GetRoleBySlug(ctx context.Context, slug string) (*domain.RoleRecord, error) {
 	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM roles WHERE lower(slug) = lower(?) LIMIT 1`, domain.NormalizeRoleSlug(slug)).Scan(&id)
+	err := s.readDB.QueryRowContext(ctx, `SELECT id FROM roles WHERE lower(slug) = lower(?) LIMIT 1`, domain.NormalizeRoleSlug(slug)).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -222,7 +222,7 @@ func (s *Store) CreateRole(ctx context.Context, role domain.RoleRecord, permissi
 	}
 	now := formatTime(time.Now().UTC())
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.RoleRecord{}, err
 	}
@@ -285,7 +285,7 @@ func resolveUpdatedRoleSlugTx(ctx context.Context, tx *sql.Tx, roleID, curSlug, 
 
 // UpdateRole updates metadata (and slug for non-system roles) on an existing role.
 func (s *Store) UpdateRole(ctx context.Context, role domain.RoleRecord) (domain.RoleRecord, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.RoleRecord{}, err
 	}
@@ -322,6 +322,15 @@ func (s *Store) UpdateRole(ctx context.Context, role domain.RoleRecord) (domain.
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET role = ?, updated_at = ? WHERE role_id = ?`, nextSlug, now, role.ID); err != nil {
 			return domain.RoleRecord{}, err
 		}
+		if _, err := tx.ExecContext(ctx, `UPDATE api_tokens SET role = ? WHERE lower(role) = lower(?)`, nextSlug, curSlug); err != nil {
+			return domain.RoleRecord{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE auth_sessions SET role_cap = ? WHERE lower(role_cap) = lower(?)`, nextSlug, curSlug); err != nil {
+			return domain.RoleRecord{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE cli_auth_requests SET approved_role = ? WHERE lower(approved_role) = lower(?)`, nextSlug, curSlug); err != nil {
+			return domain.RoleRecord{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return domain.RoleRecord{}, err
@@ -338,7 +347,7 @@ func (s *Store) UpdateRole(ctx context.Context, role domain.RoleRecord) (domain.
 
 // DeleteRole removes a custom role when no users are assigned to it.
 func (s *Store) DeleteRole(ctx context.Context, id string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -364,6 +373,34 @@ func (s *Store) DeleteRole(ctx context.Context, id string) error {
 	if assigned > 0 {
 		return domain.ErrRoleInUse
 	}
+	nowStr := formatTime(time.Now().UTC())
+	var activeTokens int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(1) FROM api_tokens WHERE lower(role) = lower(?) AND revoked_at = '' AND (expires_at = '' OR expires_at > ?)`,
+		slug, nowStr).Scan(&activeTokens); err != nil {
+		return err
+	}
+	if activeTokens > 0 {
+		return domain.ErrRoleInUse
+	}
+	var activeSessions int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(1) FROM auth_sessions WHERE lower(role_cap) = lower(?) AND consumed_at = '' AND revoked_at = '' AND expires_at > ?`,
+		slug, nowStr).Scan(&activeSessions); err != nil {
+		return err
+	}
+	if activeSessions > 0 {
+		return domain.ErrRoleInUse
+	}
+	var pendingCLI int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(1) FROM cli_auth_requests WHERE lower(approved_role) = lower(?) AND status IN ('pending', 'approved') AND expires_at > ?`,
+		slug, nowStr).Scan(&pendingCLI); err != nil {
+		return err
+	}
+	if pendingCLI > 0 {
+		return domain.ErrRoleInUse
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM roles WHERE id = ?`, id); err != nil {
 		return err
 	}
@@ -373,7 +410,7 @@ func (s *Store) DeleteRole(ctx context.Context, id string) error {
 // SetRolePermissions atomically replaces all capability assignments for a role.
 func (s *Store) SetRolePermissions(ctx context.Context, roleID string, permissions []string) (domain.RoleRecord, error) {
 	cleanPerms := normalizeUniqueCapabilities(permissions)
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.RoleRecord{}, err
 	}
@@ -430,7 +467,7 @@ func (s *Store) SetRolePermissions(ctx context.Context, roleID string, permissio
 
 // GetRolePermissionsBySlug returns the capability list assigned to slug.
 func (s *Store) GetRolePermissionsBySlug(ctx context.Context, slug string) ([]string, error) {
-	roleID, _, err := resolveRoleBySlug(ctx, s.db, slug)
+	roleID, _, err := resolveRoleBySlug(ctx, s.readDB, slug)
 	if err != nil {
 		return nil, err
 	}

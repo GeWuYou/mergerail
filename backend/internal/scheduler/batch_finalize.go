@@ -53,7 +53,7 @@ func (e *Engine) finalizeBatch(
 		e.logger.Warn("persist reconciled candidate failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return
 	}
-	e.setBisectCap(batch.RepoFullName, batch.BaseBranch, 0)
+	e.setBisectCap(batch.RepoFullName, batch.BaseBranch, batch.Lane, 0)
 
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName:  batch.RepoFullName,
@@ -67,7 +67,7 @@ func (e *Engine) finalizeBatch(
 		MessageParams: map[string]string{"ref": domain.FormatCandidateRef(batch.ID), "prs": formatPRList(batch.MemberPRs), "sha": shortSHA(mergeSHA)},
 	})
 	e.abortStaleBisectSiblings(ctx, owner, repo, batch, mergeSHA, itemByPR)
-	e.promoteSpeculativeTrain(ctx, owner, repo, batch.BaseBranch, mergeSHA, itemByPR)
+	e.promoteSpeculativeTrain(ctx, owner, repo, batch.BaseBranch, batch.Lane, mergeSHA, itemByPR)
 	e.wakeRemainingAfterBatchMerge(ctx, owner, repo, eff, batch, mergeSHA)
 }
 
@@ -283,7 +283,7 @@ func (e *Engine) abortBatch(
 	reason string,
 	forceSerial bool,
 ) bool {
-	e.abortSpeculativeDescendants(ctx, owner, repo, batch.BaseBranch, batch.TrainPosition, itemByPR, reason)
+	e.abortSpeculativeDescendants(ctx, owner, repo, batch.BaseBranch, batch.Lane, batch.TrainPosition, itemByPR, reason)
 	e.cleanupBatchRemote(ctx, owner, repo, batch)
 	return e.finishBatchAbort(ctx, owner, repo, batch, itemByPR, reason, forceSerial)
 }
@@ -344,7 +344,7 @@ func (e *Engine) fallbackBatch(
 	if isTimeout {
 		descendantReason = fmt.Sprintf("Predecessor %s CI timed out; rebuilding speculative train", domain.FormatCandidateRef(batch.ID))
 	}
-	e.abortSpeculativeDescendants(ctx, owner, repo, batch.BaseBranch, batch.TrainPosition, itemByPR, descendantReason)
+	e.abortSpeculativeDescendants(ctx, owner, repo, batch.BaseBranch, batch.Lane, batch.TrainPosition, itemByPR, descendantReason)
 	e.cleanupBatchRemote(ctx, owner, repo, batch)
 	now := e.now()
 	batch.State = domain.BatchFallback
@@ -407,7 +407,7 @@ func (e *Engine) fallbackBatch(
 		},
 	)
 	if retryOnTimeout {
-		e.setBatchRetryBackoff(batch.RepoFullName, batch.BaseBranch, now.Add(batchTimeoutRetryDelay))
+		e.setBatchRetryBackoff(batch.RepoFullName, batch.BaseBranch, batch.Lane, now.Add(batchTimeoutRetryDelay))
 		e.scheduleDelayedWake(owner, repo, batchTimeoutRetryDelay)
 		return
 	}

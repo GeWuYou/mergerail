@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AppSegmentedControl } from '@gewuyou/gkit-ui'
 import { GitPullRequest, History, RefreshCw, Search, Sliders } from 'lucide-react'
 import { api, type RepoQueueView } from '@/api/client'
 import { Button } from '@/components/ui/button'
@@ -51,6 +52,7 @@ export function QueuesPage() {
   const statusFilter = parseQueueStatusFilter(searchParams.get('status'))
   const initialRepo = searchParams.get('repo') ?? ''
   const initialState = searchParams.get('state') ?? ''
+  const initialCategory = searchParams.get('category') ?? ''
 
   const [query, setQuery] = useState(initialRepo)
   const [ejectTarget, setEjectTarget] = useState<{ full: string; pr: number } | null>(null)
@@ -186,11 +188,18 @@ export function QueuesPage() {
     )
   }
 
-  const statusFilterTabs: { id: QueueStatusFilter; label: string }[] = [
-    { id: 'all', label: t.queues.filterAll.replace('{count}', String(statusCounts.all)) },
-    { id: 'active', label: t.queues.filterActive.replace('{count}', String(statusCounts.active)) },
-    { id: 'paused', label: t.queues.filterPaused.replace('{count}', String(statusCounts.paused)) },
+  const statusFilterOptions: { value: QueueStatusFilter; label: string }[] = [
+    { value: 'all', label: t.queues.filterAll.replace('{count}', String(statusCounts.all)) },
+    { value: 'active', label: t.queues.filterActive.replace('{count}', String(statusCounts.active)) },
+    { value: 'paused', label: t.queues.filterPaused.replace('{count}', String(statusCounts.paused)) },
   ]
+
+  const activePendingKey =
+    promoteMut.isPending && promoteMut.variables
+      ? `promote:${promoteMut.variables.full}#${promoteMut.variables.pr}`
+      : abortBatchMut.isPending && abortBatchMut.variables
+        ? `abort:${abortBatchMut.variables}`
+        : null
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -237,31 +246,15 @@ export function QueuesPage() {
                 className="pl-9"
               />
             </div>
-            <div
-              role="group"
-              aria-label={t.queues.statusFilterLabel}
-              className="grid grid-cols-3 sm:inline-flex items-center rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-1 shadow-2xs w-full sm:w-auto"
-            >
-              {statusFilterTabs.map((tab) => {
-                const active = statusFilter === tab.id
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => handleStatusFilterChange(tab.id)}
-                    aria-pressed={active}
-                    className={cn(
-                      'rounded-lg px-2.5 sm:px-3 min-h-9 sm:min-h-8 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap text-center tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
-                      active
-                        ? 'bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] shadow-2xs'
-                        : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
-                    )}
-                  >
-                    {tab.label}
-                  </button>
-                )
-              })}
-            </div>
+            <AppSegmentedControl
+              value={statusFilter}
+              onValueChange={handleStatusFilterChange}
+              options={statusFilterOptions}
+              size="sm"
+              scrollable
+              ariaLabel={t.queues.statusFilterLabel}
+              className="w-full sm:w-auto"
+            />
           </div>
 
           <DomainCard title={t.dashboard.repoQueues} description={t.dashboard.repoQueuesDesc} icon={GitPullRequest}>
@@ -324,9 +317,9 @@ export function QueuesPage() {
                     nowMs={nowMs}
                     locale={locale}
                     canOperate={canOperate}
-                    reconcilePending={reconcileMut.isPending}
-                    pausePending={pauseToggleMut.isPending}
-                    promotePending={promoteMut.isPending}
+                    reconcilePending={reconcileMut.isPending && reconcileMut.variables === q.repo_full_name}
+                    pausePending={pauseToggleMut.isPending && pauseToggleMut.variables?.full === q.repo_full_name}
+                    pendingKey={activePendingKey}
                     onReconcile={(full) => reconcileMut.mutate(full)}
                     onTogglePause={(full, paused) => pauseToggleMut.mutate({ full, paused })}
                     onPromote={(full, pr) => promoteMut.mutate({ full, pr })}
@@ -340,19 +333,15 @@ export function QueuesPage() {
         </TabsContent>
 
         <TabsContent value="history">
-          <QueueHistoryTable initialRepo={initialRepo} initialState={initialState} />
+          <QueueHistoryTable initialRepo={initialRepo} initialState={initialState} initialCategory={initialCategory} />
         </TabsContent>
       </Tabs>
 
       <EjectConfirmDialog
         target={ejectTarget}
-        title={t.dashboard.ejectConfirmTitle}
-        description={t.dashboard.ejectConfirmDesc}
-        confirmLabel={t.dashboard.eject}
-        cancelLabel={t.status.cancel}
         loading={ejectMut.isPending}
         onClose={() => setEjectTarget(null)}
-        onConfirm={(target) => ejectMut.mutate(target)}
+        onConfirm={(target, reason) => ejectMut.mutate({ ...target, reason })}
       />
       <ConfirmDialog
         open={Boolean(abortBatchTarget)}

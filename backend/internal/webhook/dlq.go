@@ -1,17 +1,24 @@
 package webhook
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
-const maxStoredPayloadBytes = 32 << 10 // 32 KiB
+const (
+	maxStoredPayloadBytes   = 256 << 10 // 256 KiB
+	compressedPayloadPrefix = "gz:"
+)
 
 type deliveryRecordMeta struct {
 	deliveryID  string
@@ -65,7 +72,10 @@ func (h *Handler) ReplayDelivery(ctx context.Context, delivery domain.WebhookDel
 	if ctx != nil && ctx.Err() != nil {
 		return ctx.Err()
 	}
-	raw := strings.TrimSpace(delivery.PayloadJSON)
+	raw, err := DecodeStoredPayload(delivery.PayloadJSON)
+	if err != nil {
+		return fmt.Errorf("decode stored webhook payload: %w", err)
+	}
 	if raw == "" {
 		return errors.New("webhook delivery has no stored payload to replay")
 	}
@@ -141,7 +151,55 @@ func redactAndBoundPayload(raw []byte) string {
 	if len(out) > maxStoredPayloadBytes {
 		return marshalTruncatedPayload(len(raw))
 	}
-	return string(out)
+	compressed, err := compressStoredPayload(out)
+	if err != nil {
+		return string(out)
+	}
+	return compressed
+}
+
+func compressStoredPayload(plain []byte) (string, error) {
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	if _, err := gw.Write(plain); err != nil {
+		_ = gw.Close()
+		return "", err
+	}
+	if err := gw.Close(); err != nil {
+		return "", err
+	}
+	return compressedPayloadPrefix + base64.StdEncoding.EncodeToString(buf.Bytes()), nil
+}
+
+// DecodeStoredPayload transparently decompresses gzip-encoded DLQ payloads while
+// remaining backward-compatible with existing uncompressed JSON rows in SQLite.
+func DecodeStoredPayload(stored string) (string, error) {
+	trimmed := strings.TrimSpace(stored)
+	if trimmed == "" {
+		return "", nil
+	}
+	if !strings.HasPrefix(trimmed, compressedPayloadPrefix) {
+		return trimmed, nil
+	}
+	encoded := strings.TrimPrefix(trimmed, compressedPayloadPrefix)
+	gzBytes, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return "", fmt.Errorf("decode base64 webhook payload: %w", err)
+	}
+	gr, err := gzip.NewReader(bytes.NewReader(gzBytes))
+	if err != nil {
+		return "", fmt.Errorf("open gzip webhook payload: %w", err)
+	}
+	defer func() { _ = gr.Close() }()
+
+	decoded, err := io.ReadAll(io.LimitReader(gr, maxStoredPayloadBytes+1))
+	if err != nil {
+		return "", fmt.Errorf("decompress webhook payload: %w", err)
+	}
+	if len(decoded) > maxStoredPayloadBytes {
+		return "", fmt.Errorf("decompressed webhook payload exceeds %d byte limit", maxStoredPayloadBytes)
+	}
+	return strings.TrimSpace(string(decoded)), nil
 }
 
 func marshalTruncatedPayload(size int) string {

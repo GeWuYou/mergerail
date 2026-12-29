@@ -32,7 +32,7 @@ func (s *Server) GetSystemSettings(ctx context.Context, _ generated.GetSystemSet
 
 // UpdateSystemSettings validates and persists runtime system settings with CAS version checking.
 func (s *Server) UpdateSystemSettings(ctx context.Context, request generated.UpdateSystemSettingsRequestObject) (generated.UpdateSystemSettingsResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapUsersManage)
+	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +117,7 @@ func (s *Server) UpdateSystemSettings(ctx context.Context, request generated.Upd
 
 // ProbeForgeConnection verifies connectivity to the configured Git forge.
 func (s *Server) ProbeForgeConnection(ctx context.Context, _ generated.ProbeForgeConnectionRequestObject) (generated.ProbeForgeConnectionResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
+	if _, err := s.authorizeGlobal(ctx, auth.CapUsersManage); err != nil {
 		return nil, err
 	}
 	if s.engine == nil {
@@ -151,7 +151,7 @@ const maxManualBackupsToKeep = 10
 
 // CreateSystemBackup creates an on-demand SQLite backup archive.
 func (s *Server) CreateSystemBackup(ctx context.Context, _ generated.CreateSystemBackupRequestObject) (generated.CreateSystemBackupResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapUsersManage)
+	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +195,7 @@ func (s *Server) CreateSystemBackup(ctx context.Context, _ generated.CreateSyste
 // ListSystemBackups lists SQLite backup archives in the managed backups directory with optional integrity checks.
 func (s *Server) ListSystemBackups(ctx context.Context, request generated.ListSystemBackupsRequestObject) (generated.ListSystemBackupsResponseObject, error) {
 	ctx = requestContext(ctx)
-	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
+	if _, err := s.authorizeGlobal(ctx, auth.CapUsersManage); err != nil {
 		if isErr(err, domain.ErrForbidden) {
 			return generated.ListSystemBackups403JSONResponse(buildErrorResponse(ctx, "forbidden", err.Error())), nil
 		}
@@ -227,7 +227,7 @@ func (s *Server) ListSystemBackups(ctx context.Context, request generated.ListSy
 
 // SendTestNotification sends a test webhook notification using current settings.
 func (s *Server) SendTestNotification(ctx context.Context, _ generated.SendTestNotificationRequestObject) (generated.SendTestNotificationResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
+	if _, err := s.authorizeGlobal(ctx, auth.CapUsersManage); err != nil {
 		return nil, err
 	}
 	reqCtx := requestContext(ctx)

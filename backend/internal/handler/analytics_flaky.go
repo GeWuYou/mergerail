@@ -18,7 +18,8 @@ import (
 // GetFlakyJobs returns the aggregated flaky CI job leaderboard with suggested retry glob patterns.
 func (s *Server) GetFlakyJobs(ctx context.Context, request generated.GetFlakyJobsRequestObject) (generated.GetFlakyJobsResponseObject, error) {
 	ctx = requestContext(ctx)
-	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
+	actor, err := s.authorize(ctx, auth.CapDashboardRead)
+	if err != nil {
 		return nil, err
 	}
 	window := "7d"
@@ -29,11 +30,14 @@ func (s *Server) GetFlakyJobs(ctx context.Context, request generated.GetFlakyJob
 	if request.Params.Repo != nil {
 		repoFilter = strings.TrimSpace(*request.Params.Repo)
 	}
+	if repoFilter != "" && !actor.AllowsRepo(repoFilter) {
+		return nil, domain.ErrForbidden
+	}
 	limit := 20
 	if request.Params.Limit != nil {
 		limit = *request.Params.Limit
 	}
-	resp, err := s.computeFlakyJobs(ctx, window, repoFilter, limit)
+	resp, err := s.computeFlakyJobs(ctx, window, repoFilter, limit, actor.AllowedRepos)
 	if err != nil {
 		return nil, err
 	}
@@ -53,20 +57,20 @@ type flakyJobAgg struct {
 	lastSeenAt  time.Time
 }
 
-func (s *Server) computeFlakyJobs(ctx context.Context, window, repoFilter string, limit int) (generated.FlakyJobsResponse, error) {
+func (s *Server) computeFlakyJobs(ctx context.Context, window, repoFilter string, limit int, allowedRepos []string) (generated.FlakyJobsResponse, error) {
 	now := time.Now().UTC()
 	window, since := resolveAnalyticsWindow(window, now)
 	limit = clampFlakyLimit(limit)
 
-	events, err := s.store.ListAnalyticsEvents(ctx, since, repoFilter)
+	events, err := s.store.ListAnalyticsEventsScoped(ctx, since, repoFilter, allowedRepos)
 	if err != nil {
 		return generated.FlakyJobsResponse{}, err
 	}
-	completed, err := s.store.ListCompletedItemsSince(ctx, since, repoFilter)
+	completed, err := s.store.ListCompletedItemsSinceScoped(ctx, since, repoFilter, allowedRepos)
 	if err != nil {
 		return generated.FlakyJobsResponse{}, err
 	}
-	openItems, err := s.store.ListOpenQueueItems(ctx)
+	openItems, err := s.store.ListOpenQueueItemsScoped(ctx, allowedRepos)
 	if err != nil {
 		return generated.FlakyJobsResponse{}, err
 	}

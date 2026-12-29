@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -55,6 +56,7 @@ const (
 // Handler receives Forge webhooks with provider-aware signature/token verification.
 type Handler struct {
 	secret         string
+	allowUnsigned  bool
 	parser         Parser
 	notifier       Notifier
 	recorder       DeliveryRecorder
@@ -65,6 +67,10 @@ type Handler struct {
 	logger         *slog.Logger
 
 	now            func() time.Time
+	rateLimiter    *ipRateLimiter
+	sigAlertWindow time.Duration
+	sigAlertMu     sync.Mutex
+	sigAlertLast   map[string]time.Time
 	statusBurstMu  sync.Mutex
 	statusBurst    map[string]time.Time
 	commentDedupMu sync.Mutex
@@ -84,17 +90,47 @@ func NewHandler(secret string, notifier Notifier, writer *httpresponse.Writer, l
 	}
 	baseCtx, cancel := context.WithCancel(context.Background())
 	return &Handler{
-		secret:       secret,
-		parser:       MultiForgeParser{},
-		notifier:     notifier,
-		writer:       writer,
-		logger:       logger,
-		now:          func() time.Time { return time.Now().UTC() },
-		statusBurst:  make(map[string]time.Time),
-		commentDedup: make(map[string]time.Time),
-		cmdBaseCtx:   baseCtx,
-		cmdCancel:    cancel,
+		secret:         secret,
+		parser:         MultiForgeParser{},
+		notifier:       notifier,
+		writer:         writer,
+		logger:         logger,
+		now:            func() time.Time { return time.Now().UTC() },
+		rateLimiter:    newIPRateLimiter(defaultWebhookRatePerSec, defaultWebhookRateBurst),
+		sigAlertWindow: defaultSigAlertDedupWindow,
+		sigAlertLast:   make(map[string]time.Time),
+		statusBurst:    make(map[string]time.Time),
+		commentDedup:   make(map[string]time.Time),
+		cmdBaseCtx:     baseCtx,
+		cmdCancel:      cancel,
 	}
+}
+
+// WithForgeType binds the handler strictly to a single configured forge provider.
+func (h *Handler) WithForgeType(forgeType string) *Handler {
+	if strings.TrimSpace(forgeType) == "" {
+		return h
+	}
+	h.parser = NewStrictForgeParser(forgeType)
+	return h
+}
+
+// WithAllowUnsigned explicitly enables unsigned webhook acceptance for local development.
+func (h *Handler) WithAllowUnsigned(allow bool) *Handler {
+	h.allowUnsigned = allow
+	return h
+}
+
+// WithRateLimit configures the per-IP webhook token-bucket rate limiter (ratePerSec <= 0 or burst <= 0 disables it).
+func (h *Handler) WithRateLimit(ratePerSec float64, burst int) *Handler {
+	h.rateLimiter = newIPRateLimiter(ratePerSec, burst)
+	return h
+}
+
+// WithSigAlertDedupWindow configures the per-IP deduplication window for signature error alerts.
+func (h *Handler) WithSigAlertDedupWindow(window time.Duration) *Handler {
+	h.sigAlertWindow = window
+	return h
 }
 
 // WithContext binds asynchronous PR comment command goroutines to parent ctx.
@@ -172,6 +208,11 @@ func (h *Handler) activeParser() Parser {
 // Handle processes POST /webhook without blocking Forge delivery.
 func (h *Handler) Handle(c *gin.Context) {
 	startedAt := time.Now()
+	if allowed, retryAfter := h.allowRequest(c.ClientIP()); !allowed {
+		c.Header("Retry-After", strconv.Itoa(retryAfter))
+		h.writer.WriteError(c, http.StatusTooManyRequests, "rate_limited", "webhook rate limit exceeded")
+		return
+	}
 	parser := h.activeParser()
 	meta := parser.Detect(c.Request.Header)
 	body, ok := h.readAndVerifyBody(c, parser, meta, startedAt)
@@ -278,7 +319,12 @@ func (h *Handler) readAndVerifyBody(c *gin.Context, parser Parser, meta RequestM
 		h.writer.WriteError(c, http.StatusRequestEntityTooLarge, "payload_too_large", "webhook payload exceeds 2 MiB limit")
 		return nil, false
 	}
-	if !parser.Verify(meta, h.secret, c.Request.Header, body) {
+	if h.secret == "" {
+		if !h.allowUnsigned {
+			h.handleInvalidSignature(c, meta.DeliveryID, meta.Event, meta.EventType, startedAt)
+			return nil, false
+		}
+	} else if !parser.Verify(meta, h.secret, c.Request.Header, body) {
 		h.handleInvalidSignature(c, meta.DeliveryID, meta.Event, meta.EventType, startedAt)
 		return nil, false
 	}
@@ -420,7 +466,7 @@ func (h *Handler) handleInvalidSignature(c *gin.Context, deliveryID, event, even
 		outcome: "invalid_signature", httpStatus: http.StatusUnauthorized, startedAt: startedAt,
 		message: "webhook signature verification failed",
 	})
-	if h.eventNotifier != nil {
+	if h.eventNotifier != nil && h.shouldNotifySignatureError(c.ClientIP()) {
 		h.eventNotifier.Notify(
 			domain.NotifyEventWebhookSignatureError,
 			"Inbound Forge webhook failed signature verification",

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { CalendarClock, Plus, Trash2 } from 'lucide-react'
 import type { FreezeWindow } from '@/api/client'
 import { Button } from '@/components/ui/button'
@@ -44,8 +45,31 @@ export function FreezeWindowsSection({
     { day: 6, label: t.policies.freezeDaySat },
   ]
 
+  const [untilDrafts, setUntilDrafts] = useState<Record<number, string>>({})
+
   function updateWindow(idx: number, patch: Partial<FreezeWindow>) {
     onChange(windows.map((w, i) => (i === idx ? { ...w, ...patch } : w)))
+  }
+
+  function handleUntilChange(idx: number, raw: string) {
+    setUntilDrafts((prev) => ({ ...prev, [idx]: raw }))
+    if (!raw.trim()) {
+      updateWindow(idx, { until: null })
+      return
+    }
+    const parsed = fromDatetimeLocalUTC(raw)
+    if (parsed) {
+      updateWindow(idx, { until: parsed })
+    }
+  }
+
+  function handleUntilBlur(idx: number) {
+    setUntilDrafts((prev) => {
+      if (!(idx in prev)) return prev
+      const next = { ...prev }
+      delete next[idx]
+      return next
+    })
   }
 
   function toggleDay(idx: number, day: number) {
@@ -168,10 +192,13 @@ export function FreezeWindowsSection({
                   <Label htmlFor={`freeze-until-${idx}`}>{t.policies.freezeUntil}</Label>
                   <Input
                     id={`freeze-until-${idx}`}
-                    type="datetime-local"
+                    type="text"
                     disabled={!canWritePolicies}
-                    value={toDatetimeLocalUTC(win.until)}
-                    onChange={(e) => updateWindow(idx, { until: fromDatetimeLocalUTC(e.target.value) })}
+                    value={untilDrafts[idx] ?? toDatetimeLocalUTC(win.until)}
+                    placeholder="2026-12-31T23:59"
+                    className="font-mono text-xs"
+                    onChange={(e) => handleUntilChange(idx, e.target.value)}
+                    onBlur={() => handleUntilBlur(idx)}
                   />
                 </div>
               </div>

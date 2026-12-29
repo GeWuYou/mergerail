@@ -20,7 +20,7 @@ func TestMigration020SchemaAndIndexes(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 
 	var count int
-	if err := st.db.QueryRowContext(ctx,
+	if err := st.writeDB.QueryRowContext(ctx,
 		`SELECT COUNT(1) FROM schema_migrations WHERE version = '020_lanes_and_autoresolve.sql'`,
 	).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("expected migration 020 applied, count=%d err=%v", count, err)
@@ -31,7 +31,7 @@ func TestMigration020SchemaAndIndexes(t *testing.T) {
 		"idx_queue_items_single_active_serial_head_lane",
 	} {
 		var name string
-		if err := st.db.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`, idx).Scan(&name); err != nil || name != idx {
+		if err := st.writeDB.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`, idx).Scan(&name); err != nil || name != idx {
 			t.Fatalf("expected index %s to exist, got name=%q err=%v", idx, name, err)
 		}
 	}
@@ -41,7 +41,7 @@ func TestMigration020SchemaAndIndexes(t *testing.T) {
 		"idx_queue_items_single_active_serial_head",
 	} {
 		var cnt int
-		if err := st.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM sqlite_master WHERE type = 'index' AND name = ?`, dropped).Scan(&cnt); err != nil || cnt != 0 {
+		if err := st.writeDB.QueryRowContext(ctx, `SELECT COUNT(1) FROM sqlite_master WHERE type = 'index' AND name = ?`, dropped).Scan(&cnt); err != nil || cnt != 0 {
 			t.Fatalf("expected legacy index %s dropped, got cnt=%d err=%v", dropped, cnt, err)
 		}
 	}

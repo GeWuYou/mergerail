@@ -1,12 +1,21 @@
 import { useEffect, useRef } from 'react'
 import * as echarts from 'echarts/core'
 import { BarChart, LineChart, PieChart } from 'echarts/charts'
-import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
+import { GridComponent, LegendComponent, TitleComponent, TooltipComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
 import type { EChartsCoreOption } from 'echarts/core'
 import { cn } from '@/lib/utils'
 
-echarts.use([SVGRenderer, LineChart, BarChart, PieChart, GridComponent, TooltipComponent, LegendComponent])
+echarts.use([
+  SVGRenderer,
+  LineChart,
+  BarChart,
+  PieChart,
+  GridComponent,
+  TitleComponent,
+  TooltipComponent,
+  LegendComponent,
+])
 
 interface EChartProps {
   option: EChartsCoreOption
@@ -84,7 +93,7 @@ export function EChart({ option, className, height = 260, ariaLabel, onWidthChan
     const chart = chartRef.current
     if (!chart) return
     try {
-      chart.setOption(option, { notMerge: true, lazyUpdate: false })
+      chart.setOption(option, { replaceMerge: ['series', 'title'], lazyUpdate: false })
     } catch {
       // Guard non-browser test environments
     }

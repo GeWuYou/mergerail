@@ -69,8 +69,17 @@ func isNoopResolver(r resolver.ConflictResolver) bool {
 	return strings.EqualFold(strings.TrimSpace(r.Name()), "noop")
 }
 
+func isForkPullRequest(headRepoFullName, repoFullName string) bool {
+	head := strings.TrimSpace(headRepoFullName)
+	repo := strings.TrimSpace(repoFullName)
+	return head != "" && repo != "" && !strings.EqualFold(head, repo)
+}
+
 func (e *Engine) canAttemptAutoResolve(ctx context.Context, item domain.QueueItem, req resolver.Request) bool {
 	if isNoopResolver(e.resolver) {
+		return false
+	}
+	if isForkPullRequest(req.HeadRepoFullName, req.RepoFullName) {
 		return false
 	}
 	if item.AutoResolveCount >= maxAutoResolveAttempts {
@@ -90,12 +99,13 @@ func (e *Engine) handleConflict(
 	reason string,
 ) {
 	req := resolver.Request{
-		RepoFullName: item.RepoFullName,
-		PRNumber:     item.PRNumber,
-		BaseBranch:   pr.BaseBranch,
-		HeadBranch:   pr.HeadBranch,
-		BaseSHA:      baseBranch.CommitID,
-		HeadSHA:      pr.HeadSHA,
+		RepoFullName:     item.RepoFullName,
+		HeadRepoFullName: pr.HeadRepoFullName,
+		PRNumber:         item.PRNumber,
+		BaseBranch:       pr.BaseBranch,
+		HeadBranch:       pr.HeadBranch,
+		BaseSHA:          baseBranch.CommitID,
+		HeadSHA:          pr.HeadSHA,
 	}
 	if e.canAttemptAutoResolve(ctx, item, req) {
 		item.AutoResolveCount++
@@ -148,12 +158,18 @@ func (e *Engine) stepAutoResolve(
 		return
 	}
 	req := resolver.Request{
-		RepoFullName: item.RepoFullName,
-		PRNumber:     item.PRNumber,
-		BaseBranch:   pr.BaseBranch,
-		HeadBranch:   pr.HeadBranch,
-		BaseSHA:      baseBranch.CommitID,
-		HeadSHA:      pr.HeadSHA,
+		RepoFullName:     item.RepoFullName,
+		HeadRepoFullName: pr.HeadRepoFullName,
+		PRNumber:         item.PRNumber,
+		BaseBranch:       pr.BaseBranch,
+		HeadBranch:       pr.HeadBranch,
+		BaseSHA:          baseBranch.CommitID,
+		HeadSHA:          pr.HeadSHA,
+	}
+	if isForkPullRequest(req.HeadRepoFullName, req.RepoFullName) {
+		e.eject(ctx, owner, repo, eff, item, domain.EjectConflict,
+			"Automated conflict resolution skipped: fork pull requests are not supported", "")
+		return
 	}
 	if ok, reason := e.resolver.CanResolve(ctx, req); !ok {
 		e.eject(ctx, owner, repo, eff, item, domain.EjectConflict,

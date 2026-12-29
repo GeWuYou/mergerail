@@ -83,8 +83,8 @@ interface WorkspaceTabsState {
   tabs: WorkspaceTab[]
   openOrUpdateTab: (id: ConsoleRouteId, pathname: string, search: string) => void
   closeTab: (id: ConsoleRouteId) => WorkspaceTab | null
-  closeOtherTabs: (keepId: ConsoleRouteId) => void
-  closeRightTabs: (anchorId: ConsoleRouteId) => void
+  closeOtherTabs: (keepId: ConsoleRouteId) => WorkspaceTab[]
+  closeRightTabs: (anchorId: ConsoleRouteId) => WorkspaceTab[]
   closeAllClosableTabs: () => WorkspaceTab
   reconcileTabs: (allowedIds: readonly ConsoleRouteId[]) => void
 }
@@ -119,18 +119,22 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>((set, get) => ({
   closeOtherTabs: (keepId) => {
     const current = get().tabs
     const next = current.filter((t) => t.pinned || t.id === keepId)
-    if (next.length === current.length) return
-    persistTabs(next)
-    set({ tabs: next })
+    if (next.length !== current.length) {
+      persistTabs(next)
+      set({ tabs: next })
+    }
+    return next
   },
   closeRightTabs: (anchorId) => {
     const current = get().tabs
     const idx = current.findIndex((t) => t.id === anchorId)
-    if (idx === -1) return
+    if (idx === -1) return current
     const next = current.filter((t, i) => t.pinned || i <= idx)
-    if (next.length === current.length) return
-    persistTabs(next)
-    set({ tabs: next })
+    if (next.length !== current.length) {
+      persistTabs(next)
+      set({ tabs: next })
+    }
+    return next
   },
   closeAllClosableTabs: () => {
     const current = get().tabs

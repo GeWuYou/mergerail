@@ -35,7 +35,7 @@ func (s *Server) ListNotificationChannels(ctx context.Context, _ generated.ListN
 // CreateNotificationChannel validates and persists a new notification channel.
 func (s *Server) CreateNotificationChannel(ctx context.Context, request generated.CreateNotificationChannelRequestObject) (generated.CreateNotificationChannelResponseObject, error) {
 	ctx = requestContext(ctx)
-	actor, err := s.authorize(ctx, auth.CapUsersManage)
+	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +78,7 @@ func (s *Server) CreateNotificationChannel(ctx context.Context, request generate
 // UpdateNotificationChannel validates and updates an existing notification channel, preserving its secret when omitted.
 func (s *Server) UpdateNotificationChannel(ctx context.Context, request generated.UpdateNotificationChannelRequestObject) (generated.UpdateNotificationChannelResponseObject, error) {
 	ctx = requestContext(ctx)
-	actor, err := s.authorize(ctx, auth.CapUsersManage)
+	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +138,7 @@ func (s *Server) UpdateNotificationChannel(ctx context.Context, request generate
 // DeleteNotificationChannel removes a configured notification channel.
 func (s *Server) DeleteNotificationChannel(ctx context.Context, request generated.DeleteNotificationChannelRequestObject) (generated.DeleteNotificationChannelResponseObject, error) {
 	ctx = requestContext(ctx)
-	actor, err := s.authorize(ctx, auth.CapUsersManage)
+	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +181,7 @@ func (s *Server) DeleteNotificationChannel(ctx context.Context, request generate
 // TestNotificationChannel sends a live test alert to one persisted notification channel.
 func (s *Server) TestNotificationChannel(ctx context.Context, request generated.TestNotificationChannelRequestObject) (generated.TestNotificationChannelResponseObject, error) {
 	ctx = requestContext(ctx)
-	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
+	if _, err := s.authorizeGlobal(ctx, auth.CapUsersManage); err != nil {
 		return nil, err
 	}
 	if !businessid.Valid(request.ID) {

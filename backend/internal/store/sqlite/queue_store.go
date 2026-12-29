@@ -22,11 +22,18 @@ const queueItemSelectCols = `id, repo_full_name, pr_number, base_branch, lane, h
 
 // ListOpenQueueItems returns all non-terminal queue items ordered by priority and enqueue time.
 func (s *Store) ListOpenQueueItems(ctx context.Context) ([]domain.QueueItem, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	return s.ListOpenQueueItemsScoped(ctx, nil)
+}
+
+// ListOpenQueueItemsScoped returns non-terminal queue items filtered by allowedRepos in SQL.
+func (s *Store) ListOpenQueueItemsScoped(ctx context.Context, allowedRepos []string) ([]domain.QueueItem, error) {
+	scopeParam := encodeAllowedReposSQLParam(allowedRepos)
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT `+queueItemSelectCols+`
 		FROM queue_items
 		WHERE state IN `+openStatesSQL+`
-		ORDER BY priority_weight ASC, enqueued_at ASC, pr_number ASC`)
+		  AND `+allowedRepoFullNameSQL+`
+		ORDER BY priority_weight ASC, enqueued_at ASC, pr_number ASC`, scopeParam, scopeParam)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +43,7 @@ func (s *Store) ListOpenQueueItems(ctx context.Context) ([]domain.QueueItem, err
 
 // ListOpenQueueItemsByRepo returns all non-terminal queue items for a single repository.
 func (s *Store) ListOpenQueueItemsByRepo(ctx context.Context, repoFullName string) ([]domain.QueueItem, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT `+queueItemSelectCols+`
 		FROM queue_items
 		WHERE repo_full_name = ? COLLATE NOCASE AND state IN `+openStatesSQL+`
@@ -50,7 +57,7 @@ func (s *Store) ListOpenQueueItemsByRepo(ctx context.Context, repoFullName strin
 
 // GetOpenQueueItem returns the active or queued item for a repository PR, or nil if none is open.
 func (s *Store) GetOpenQueueItem(ctx context.Context, repoFullName string, prNumber int) (*domain.QueueItem, error) {
-	return getOpenQueueItemQuery(ctx, s.db, repoFullName, prNumber)
+	return getOpenQueueItemQuery(ctx, s.readDB, repoFullName, prNumber)
 }
 
 type sqlQueryer interface {
@@ -80,7 +87,7 @@ func getOpenQueueItemQuery(ctx context.Context, q sqlQueryer, repoFullName strin
 
 // UpsertQueueItem atomically updates an existing open queue item for the PR or inserts a new one.
 func (s *Store) UpsertQueueItem(ctx context.Context, item domain.QueueItem) (domain.QueueItem, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.QueueItem{}, err
 	}
@@ -168,7 +175,7 @@ func insertQueueItemTx(ctx context.Context, tx *sql.Tx, item domain.QueueItem, n
 
 // UpdateQueueItem persists mutable fields for an existing queue item by ID.
 func (s *Store) UpdateQueueItem(ctx context.Context, item domain.QueueItem) error {
-	return updateQueueItemExec(ctx, s.db, item)
+	return updateQueueItemExec(ctx, s.writeDB, item)
 }
 
 func updateQueueItemExec(ctx context.Context, exec sqlExecer, item domain.QueueItem) error {
@@ -204,13 +211,15 @@ func updateQueueItemExec(ctx context.Context, exec sqlExecer, item domain.QueueI
 func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.HistoryFilter) ([]domain.QueueItem, int, error) {
 	repoFullName := strings.TrimSpace(filter.RepoFullName)
 	state := strings.TrimSpace(filter.State)
+	scopeParam := encodeAllowedReposSQLParam(filter.AllowedRepos)
 	var total int
-	if err := s.db.QueryRowContext(ctx, `
+	if err := s.readDB.QueryRowContext(ctx, `
 		SELECT COUNT(1) FROM queue_items
 		WHERE state IN `+terminalStatesSQL+`
 		  AND (? = '' OR repo_full_name = ? COLLATE NOCASE)
-		  AND (? = '' OR state = ?)`,
-		repoFullName, repoFullName, state, state,
+		  AND (? = '' OR state = ?)
+		  AND `+allowedRepoFullNameSQL,
+		repoFullName, repoFullName, state, state, scopeParam, scopeParam,
 	).Scan(&total); err != nil {
 		return nil, 0, err
 	}
@@ -222,15 +231,16 @@ func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.History
 	if offset < 0 {
 		offset = 0
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT `+queueItemSelectCols+`
 		FROM queue_items
 		WHERE state IN `+terminalStatesSQL+`
 		  AND (? = '' OR repo_full_name = ? COLLATE NOCASE)
 		  AND (? = '' OR state = ?)
+		  AND `+allowedRepoFullNameSQL+`
 		ORDER BY COALESCE(NULLIF(completed_at, ''), updated_at) DESC, id DESC
 		LIMIT ? OFFSET ?`,
-		repoFullName, repoFullName, state, state, limit, offset,
+		repoFullName, repoFullName, state, state, scopeParam, scopeParam, limit, offset,
 	)
 	if err != nil {
 		return nil, 0, err
@@ -242,19 +252,26 @@ func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.History
 
 // ListCompletedItemsSince returns terminal queue items completed on or after since.
 func (s *Store) ListCompletedItemsSince(ctx context.Context, since *time.Time, repoFullName string) ([]domain.QueueItem, error) {
+	return s.ListCompletedItemsSinceScoped(ctx, since, repoFullName, nil)
+}
+
+// ListCompletedItemsSinceScoped returns terminal queue items completed on or after since, filtered by allowedRepos in SQL.
+func (s *Store) ListCompletedItemsSinceScoped(ctx context.Context, since *time.Time, repoFullName string, allowedRepos []string) ([]domain.QueueItem, error) {
 	sinceStr := ""
 	if since != nil {
 		sinceStr = formatTime(since.UTC())
 	}
 	repo := strings.TrimSpace(repoFullName)
-	rows, err := s.db.QueryContext(ctx, `
+	scopeParam := encodeAllowedReposSQLParam(allowedRepos)
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT `+queueItemSelectCols+`
 		FROM queue_items
 		WHERE state IN `+terminalStatesSQL+`
 		  AND (? = '' OR COALESCE(NULLIF(completed_at, ''), updated_at) >= ?)
 		  AND (? = '' OR repo_full_name = ? COLLATE NOCASE)
+		  AND `+allowedRepoFullNameSQL+`
 		ORDER BY COALESCE(NULLIF(completed_at, ''), updated_at) ASC, id ASC`,
-		sinceStr, sinceStr, repo, repo,
+		sinceStr, sinceStr, repo, repo, scopeParam, scopeParam,
 	)
 	if err != nil {
 		return nil, err
@@ -271,7 +288,7 @@ func (s *Store) ListCompletedDurationsSince(ctx context.Context, since *time.Tim
 		sinceStr = formatTime(since.UTC())
 	}
 	repo := strings.TrimSpace(repoFullName)
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT state, merged_by_queue, enqueued_at, promoted_at, ci_started_at, completed_at
 		FROM queue_items
 		WHERE state IN `+terminalStatesSQL+`

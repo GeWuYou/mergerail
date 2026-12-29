@@ -27,9 +27,19 @@ export function AccessSessionsTab({ sessions, isLoading, isError, onRetry, roleL
   const [revokeTarget, setRevokeTarget] = useState<AuthSessionView | null>(null)
 
   const revokeSessionMut = useMutation({
-    mutationFn: (familyId: string) => api.revokeAuthSession(familyId),
-    onSuccess: () => {
+    mutationFn: (session: AuthSessionView) => api.revokeAuthSession(session.family_id),
+    onSuccess: async (_res, session) => {
       setRevokeTarget(null)
+      if (session.current) {
+        try {
+          await api.logout()
+        } catch {
+          // Session is already revoked server-side; still clear local state.
+        }
+        qc.clear()
+        await qc.invalidateQueries({ queryKey: ['auth'] })
+        return
+      }
       showToast('success', t.access.sessionRevoked)
       void qc.invalidateQueries({ queryKey: ['access-sessions'] })
     },
@@ -140,7 +150,7 @@ export function AccessSessionsTab({ sessions, isLoading, isError, onRetry, roleL
         confirmLabel={t.access.sessionRevoke}
         cancelLabel={t.status.cancel}
         onConfirm={() => {
-          if (revokeTarget) revokeSessionMut.mutate(revokeTarget.family_id)
+          if (revokeTarget) revokeSessionMut.mutate(revokeTarget)
         }}
       />
     </>

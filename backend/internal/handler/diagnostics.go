@@ -15,7 +15,8 @@ import (
 
 // GetDiagnosticBrief returns an AI-ready operational summary combining policy, pools, queues, analytics, and recommendations.
 func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDiagnosticBriefRequestObject) (generated.GetDiagnosticBriefResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
+	actor, err := s.authorize(ctx, auth.CapDashboardRead)
+	if err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
@@ -28,23 +29,30 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 	if request.Params.Repo != nil {
 		repoFilter = strings.TrimSpace(*request.Params.Repo)
 	}
-	brief, err := s.computeDiagnosticBrief(ctx, window, repoFilter)
+	if repoFilter != "" && !actor.AllowsRepo(repoFilter) {
+		return nil, domain.ErrForbidden
+	}
+	brief, err := s.computeDiagnosticBrief(ctx, actor, window, repoFilter)
 	if err != nil {
 		return nil, err
 	}
 	return generated.GetDiagnosticBrief200JSONResponse(brief), nil
 }
 
-func (s *Server) computeDiagnosticBrief(ctx context.Context, window, repoFilter string) (generated.DiagnosticBriefResponse, error) {
-	analyticsResp, err := s.computeAnalytics(ctx, window, repoFilter, 0)
+func (s *Server) computeDiagnosticBrief(ctx context.Context, actor *auth.Actor, window, repoFilter string) (generated.DiagnosticBriefResponse, error) {
+	var allowedRepos []string
+	if actor != nil {
+		allowedRepos = actor.AllowedRepos
+	}
+	analyticsResp, err := s.computeAnalytics(ctx, window, repoFilter, 0, allowedRepos)
 	if err != nil {
 		return generated.DiagnosticBriefResponse{}, err
 	}
-	queues, err := s.computeLiveQueues(ctx, repoFilter)
+	queues, err := s.computeLiveQueues(ctx, repoFilter, allowedRepos)
 	if err != nil {
 		return generated.DiagnosticBriefResponse{}, err
 	}
-	diags, acceptedWebhook, err := s.loadDiagnosticRepoEvidence(ctx, repoFilter)
+	diags, acceptedWebhook, err := s.loadDiagnosticRepoEvidence(ctx, repoFilter, allowedRepos)
 	if err != nil {
 		return generated.DiagnosticBriefResponse{}, err
 	}
@@ -53,7 +61,7 @@ func (s *Server) computeDiagnosticBrief(ctx context.Context, window, repoFilter 
 		repoDTOs = append(repoDTOs, s.toRepoDiagnosticDTO(d))
 	}
 
-	poolViews, err := s.buildDiagnosticPoolViews(ctx)
+	poolViews, err := s.buildDiagnosticPoolViews(ctx, allowedRepos)
 	if err != nil {
 		return generated.DiagnosticBriefResponse{}, err
 	}
@@ -65,10 +73,12 @@ func (s *Server) computeDiagnosticBrief(ctx context.Context, window, repoFilter 
 
 	gp := s.policy.Global()
 	now := time.Now().UTC()
-	runnerTopo := s.currentRunnerTopologyDTO()
-	apiTokens, _ := s.store.ListAPITokens(ctx, "")
+	runnerTopo := s.currentRunnerTopologyDTOForScope(allowedRepos)
 	recs := buildDiagnosticRecommendations(gp, analyticsResp, diags, runnerTopo)
-	recs = appendExpiringTokenRecommendations(recs, apiTokens, now)
+	if len(allowedRepos) == 0 && (actor == nil || auth.Authorize(actor, auth.CapUsersManage) == nil) {
+		apiTokens, _ := s.store.ListAPITokens(ctx, "")
+		recs = appendExpiringTokenRecommendations(recs, apiTokens, now)
+	}
 
 	return generated.DiagnosticBriefResponse{
 		GeneratedAt:         now,
@@ -89,11 +99,20 @@ func (s *Server) computeDiagnosticBrief(ctx context.Context, window, repoFilter 
 	}, nil
 }
 
-func (s *Server) loadDiagnosticRepoEvidence(ctx context.Context, repoFilter string) ([]scheduler.RepoDiagnostic, *domain.WebhookDelivery, error) {
+func (s *Server) loadDiagnosticRepoEvidence(ctx context.Context, repoFilter string, allowedRepos []string) ([]scheduler.RepoDiagnostic, *domain.WebhookDelivery, error) {
 	if repoFilter == "" {
 		// Keep local queue and analytics data available if the Forge is unreachable.
 		diags, _ := s.engine.RepoDiagnostics(ctx)
-		return diags, nil, nil
+		if len(allowedRepos) == 0 {
+			return diags, nil, nil
+		}
+		filtered := make([]scheduler.RepoDiagnostic, 0, len(diags))
+		for _, d := range diags {
+			if domain.MatchAnyRepoPattern(allowedRepos, d.FullName) {
+				filtered = append(filtered, d)
+			}
+		}
+		return filtered, nil, nil
 	}
 	owner, repo, ok := strings.Cut(repoFilter, "/")
 	if !ok || owner == "" || repo == "" || strings.Contains(repo, "/") {
@@ -110,12 +129,12 @@ func (s *Server) loadDiagnosticRepoEvidence(ctx context.Context, repoFilter stri
 	return diags, acceptedWebhook, nil
 }
 
-func (s *Server) buildDiagnosticPoolViews(ctx context.Context) ([]generated.PoolStatus, error) {
-	openItems, err := s.store.ListOpenQueueItems(ctx)
+func (s *Server) buildDiagnosticPoolViews(ctx context.Context, allowedRepos []string) ([]generated.PoolStatus, error) {
+	openItems, err := s.store.ListOpenQueueItemsScoped(ctx, allowedRepos)
 	if err != nil {
 		return nil, err
 	}
-	activeBatches, err := s.store.ListActiveBatches(ctx)
+	activeBatches, err := s.store.ListActiveBatchesScoped(ctx, allowedRepos)
 	if err != nil {
 		return nil, err
 	}

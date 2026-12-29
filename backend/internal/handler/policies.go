@@ -22,7 +22,7 @@ func (s *Server) GetGlobalPolicy(ctx context.Context, _ generated.GetGlobalPolic
 
 // UpdateGlobalPolicy persists a new global merge queue policy with optimistic CAS versioning.
 func (s *Server) UpdateGlobalPolicy(ctx context.Context, request generated.UpdateGlobalPolicyRequestObject) (generated.UpdateGlobalPolicyResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
+	actor, err := s.authorizeGlobal(ctx, auth.CapPoliciesWrite)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +82,7 @@ func (s *Server) ListRunnerPools(ctx context.Context, _ generated.ListRunnerPool
 
 // UpsertRunnerPool creates or updates a named CI runner pool.
 func (s *Server) UpsertRunnerPool(ctx context.Context, request generated.UpsertRunnerPoolRequestObject) (generated.UpsertRunnerPoolResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
+	actor, err := s.authorizeGlobal(ctx, auth.CapPoliciesWrite)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +115,7 @@ func (s *Server) UpsertRunnerPool(ctx context.Context, request generated.UpsertR
 
 // DeleteRunnerPool removes a named CI runner pool.
 func (s *Server) DeleteRunnerPool(ctx context.Context, request generated.DeleteRunnerPoolRequestObject) (generated.DeleteRunnerPoolResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
+	actor, err := s.authorizeGlobal(ctx, auth.CapPoliciesWrite)
 	if err != nil {
 		return nil, err
 	}
@@ -138,10 +138,19 @@ func (s *Server) DeleteRunnerPool(ctx context.Context, request generated.DeleteR
 
 // ListRepoOverrides lists all per-repository policy overrides.
 func (s *Server) ListRepoOverrides(ctx context.Context, _ generated.ListRepoOverridesRequestObject) (generated.ListRepoOverridesResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapPoliciesRead); err != nil {
+	actor, err := s.authorize(ctx, auth.CapPoliciesRead)
+	if err != nil {
 		return nil, err
 	}
-	ovs := s.policy.RepoOverrides()
+	var ovs []domain.RepoOverride
+	if len(actor.AllowedRepos) > 0 && s.store != nil {
+		ovs, err = s.store.ListRepoOverridesScoped(requestContext(ctx), actor.AllowedRepos)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		ovs = s.policy.RepoOverrides()
+	}
 	out := make([]generated.RepoOverride, 0, len(ovs))
 	for _, ov := range ovs {
 		out = append(out, toRepoOverrideDTO(ov))

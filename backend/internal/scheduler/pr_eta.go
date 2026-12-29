@@ -50,20 +50,26 @@ func (e *Engine) invalidateETACache(repoFullName string) {
 }
 
 // repoBranchP50CISec returns the cached rolling median CI duration in seconds for merged
-// items on (repoFullName, baseBranch), refreshing at most once per etaCacheTTL per repo.
+// items on (repoFullName, baseBranch, ""), refreshing at most once per etaCacheTTL per repo.
 func (e *Engine) repoBranchP50CISec(ctx context.Context, repoFullName, baseBranch string, now time.Time) int {
+	return e.repoBranchLaneP50CISec(ctx, repoFullName, baseBranch, "", now)
+}
+
+// repoBranchLaneP50CISec returns the cached rolling median CI duration in seconds for merged
+// items on (repoFullName, baseBranch, lane), refreshing at most once per etaCacheTTL per repo.
+func (e *Engine) repoBranchLaneP50CISec(ctx context.Context, repoFullName, baseBranch, lane string, now time.Time) int {
 	if e == nil || e.store == nil || repoFullName == "" || baseBranch == "" {
 		return 0
 	}
 	repoKey := strings.ToLower(strings.TrimSpace(repoFullName))
-	branchKey := strings.ToLower(strings.TrimSpace(baseBranch))
+	slotKey := etaSlotKey(baseBranch, lane)
 	cache := e.ensureETACache()
 
 	cache.mu.RLock()
 	ent, ok := cache.entries[repoKey]
 	cache.mu.RUnlock()
 	if ok && now.Before(ent.expiresAt) {
-		return ent.byBase[branchKey]
+		return ent.byBase[slotKey]
 	}
 
 	since := now.Add(-etaLookbackWindow)
@@ -78,7 +84,11 @@ func (e *Engine) repoBranchP50CISec(ctx context.Context, repoFullName, baseBranc
 		expiresAt: now.Add(etaCacheTTL),
 	}
 	cache.mu.Unlock()
-	return byBase[branchKey]
+	return byBase[slotKey]
+}
+
+func etaSlotKey(baseBranch, lane string) string {
+	return strings.ToLower(strings.TrimSpace(baseBranch)) + "\x00" + normalizeLane(lane)
 }
 
 type completedCISample struct {
@@ -96,11 +106,11 @@ func computeRepoBranchP50s(completed []domain.QueueItem) map[string]int {
 		if ciSec == nil || *ciSec <= 0 {
 			continue
 		}
-		bKey := strings.ToLower(strings.TrimSpace(it.BaseBranch))
-		if bKey == "" {
+		if strings.TrimSpace(it.BaseBranch) == "" {
 			continue
 		}
-		grouped[bKey] = append(grouped[bKey], completedCISample{
+		sKey := etaSlotKey(it.BaseBranch, it.Lane)
+		grouped[sKey] = append(grouped[sKey], completedCISample{
 			completedAt: it.CompletedAt,
 			ciSec:       *ciSec,
 		})
@@ -178,27 +188,28 @@ type prQueuePosition struct {
 	AheadCount int
 }
 
-// computeQueuePositions orders open queue items per base branch (active heads/batches first,
+// computeQueuePositions orders open queue items per (baseBranch, lane) slot (active heads/batches first,
 // then QUEUED by priority, then WAITING_DEP by priority) and computes 1-based positions.
 func computeQueuePositions(items []domain.QueueItem, batches []domain.QueueBatch) map[int]prQueuePosition {
 	batchPosByID := make(map[string]int, len(batches))
 	for _, b := range batches {
 		batchPosByID[b.ID] = b.TrainPosition
 	}
-	byBase := make(map[string][]domain.QueueItem)
+	bySlot := make(map[string][]domain.QueueItem)
 	for _, it := range items {
 		if !it.State.IsOpen() {
 			continue
 		}
-		byBase[it.BaseBranch] = append(byBase[it.BaseBranch], it)
+		key := branchLaneKey(it.BaseBranch, it.Lane)
+		bySlot[key] = append(bySlot[key], it)
 	}
 	positions := make(map[int]prQueuePosition, len(items))
-	for _, branchItems := range byBase {
-		sort.Slice(branchItems, func(i, j int) bool {
-			return queuePositionLess(branchItems[i], branchItems[j], batchPosByID)
+	for _, slotItems := range bySlot {
+		sort.Slice(slotItems, func(i, j int) bool {
+			return queuePositionLess(slotItems[i], slotItems[j], batchPosByID)
 		})
-		total := len(branchItems)
-		for idx, it := range branchItems {
+		total := len(slotItems)
+		for idx, it := range slotItems {
 			positions[it.PRNumber] = prQueuePosition{
 				Position:   idx + 1,
 				Total:      total,

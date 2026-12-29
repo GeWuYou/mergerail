@@ -81,13 +81,13 @@ func credentialToolDefinitions() []toolDefinition {
 		},
 		{
 			Name:        "mq_create_token",
-			Description: "Create a revocable service API token (plaintext secret returned once).",
+			Description: "Create a revocable service API token (plaintext secret returned once; requires an interactive web session or break-glass admin token — unavailable to non-interactive MCP/CLI/API-token credentials).",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"name", "role"},
 				"properties": map[string]any{
 					"name":            map[string]any{"type": "string", "description": "Human-readable token name"},
-					"role":            map[string]any{"type": "string", "enum": []string{"viewer", "operator", "admin"}},
+					"role":            map[string]any{"type": "string", "description": "Built-in or custom RBAC role slug"},
 					"scopes":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional capability scopes"},
 					"allowed_repos":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional owner/repo glob patterns restricting token repository access"},
 					"expires_in_days": map[string]any{"type": "integer", "minimum": 0, "description": "Expiration in days (omit or 0 for non-expiring)"},

@@ -84,6 +84,10 @@ type Service struct {
 	oauthTokenLimiter          *RateLimiter
 	adminBearerAuditMu         sync.Mutex
 	adminBearerAuditAt         map[string]time.Time
+	tokenTouchMu               sync.Mutex
+	tokenTouchAt               map[string]time.Time
+	breakGlassMu               sync.RWMutex
+	breakGlassUserID           string
 	roleCacheMu                sync.RWMutex
 	roleCache                  map[string]roleSnapshot
 	passkeys                   *passkeyChallengeStore
@@ -119,6 +123,7 @@ func NewService(ctx context.Context, st store.Store, opts Options) (*Service, er
 		oauthRegisterGlobalLimiter: NewRateLimiter(30, time.Minute),
 		oauthTokenLimiter:          NewRateLimiter(45, time.Minute),
 		adminBearerAuditAt:         make(map[string]time.Time),
+		tokenTouchAt:               make(map[string]time.Time),
 		passkeys:                   newPasskeyChallengeStore(),
 		now:                        func() time.Time { return time.Now().UTC() },
 		trustedOrigins:             buildTrustedOrigins(opts.TrustedOrigins, opts.PublicURL),

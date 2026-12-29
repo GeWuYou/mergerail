@@ -15,7 +15,7 @@ import (
 
 // ListNotificationChannels returns all configured notification channels ordered case-insensitively by name.
 func (s *Store) ListNotificationChannels(ctx context.Context) ([]domain.NotificationChannel, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT id, name, kind, enabled, target_url, secret, config_json, events_json, repo_patterns_json, created_at, updated_at
 		FROM notification_channels
 		ORDER BY lower(name) ASC, id ASC`)
@@ -37,7 +37,7 @@ func (s *Store) ListNotificationChannels(ctx context.Context) ([]domain.Notifica
 
 // GetNotificationChannel returns one notification channel by UUIDv7 ID, or nil when not found.
 func (s *Store) GetNotificationChannel(ctx context.Context, id string) (*domain.NotificationChannel, error) {
-	row := s.db.QueryRowContext(ctx, `
+	row := s.readDB.QueryRowContext(ctx, `
 		SELECT id, name, kind, enabled, target_url, secret, config_json, events_json, repo_patterns_json, created_at, updated_at
 		FROM notification_channels
 		WHERE id = ?`, strings.TrimSpace(id))
@@ -70,7 +70,7 @@ func (s *Store) CreateNotificationChannel(ctx context.Context, ch domain.Notific
 	now := time.Now().UTC()
 	nowStr := formatTime(now)
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.NotificationChannel{}, err
 	}
@@ -119,7 +119,7 @@ func (s *Store) UpdateNotificationChannel(ctx context.Context, ch domain.Notific
 		return domain.NotificationChannel{}, err
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.NotificationChannel{}, err
 	}
@@ -168,7 +168,7 @@ func (s *Store) UpdateNotificationChannel(ctx context.Context, ch domain.Notific
 
 // DeleteNotificationChannel removes a notification channel by ID, returning ErrNotFound if absent.
 func (s *Store) DeleteNotificationChannel(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM notification_channels WHERE id = ?`, strings.TrimSpace(id))
+	res, err := s.writeDB.ExecContext(ctx, `DELETE FROM notification_channels WHERE id = ?`, strings.TrimSpace(id))
 	if err != nil {
 		return err
 	}
@@ -193,7 +193,7 @@ func (s *Store) AppendNotificationDelivery(ctx context.Context, d domain.Notific
 	if d.Status == "" {
 		d.Status = domain.NotifyDeliveryStatusSent
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.writeDB.ExecContext(ctx, `
 		INSERT INTO notification_deliveries (
 			channel_id, channel_name, channel_kind, event, repo_full_name,
 			status, http_status, attempts, error_message, created_at
@@ -253,14 +253,14 @@ func (s *Store) ListNotificationDeliveries(ctx context.Context, filter domain.No
 
 	var total int
 	//nolint:gosec // G202: WHERE clause composed strictly from static parameterized predicates
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM notification_deliveries `+where, args...).Scan(&total); err != nil {
+	if err := s.readDB.QueryRowContext(ctx, `SELECT COUNT(1) FROM notification_deliveries `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
 	limit := normalizePageLimit(filter.Limit, 50, 200, false)
 	queryArgs := append(append([]any{}, args...), limit, max(filter.Offset, 0))
 	//nolint:gosec // G202: WHERE clause composed strictly from static parameterized predicates
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT id, channel_id, channel_name, channel_kind, event, repo_full_name,
 		       status, http_status, attempts, error_message, created_at
 		FROM notification_deliveries `+where+`
@@ -291,7 +291,7 @@ func (s *Store) ListNotificationDeliveries(ctx context.Context, filter domain.No
 
 // PruneNotificationDeliveries deletes notification delivery records older than before.
 func (s *Store) PruneNotificationDeliveries(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM notification_deliveries WHERE created_at < ?`, formatTime(before.UTC()))
+	_, err := s.writeDB.ExecContext(ctx, `DELETE FROM notification_deliveries WHERE created_at < ?`, formatTime(before.UTC()))
 	return err
 }
 

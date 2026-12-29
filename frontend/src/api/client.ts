@@ -85,10 +85,12 @@ export {
   ensureFreshAccessToken,
   getAccessToken,
   refreshSessionOnce,
+  refreshSessionWithOutcome,
   request,
   setAccessToken,
   subscribeAuthChange,
   type AuthChangeEvent,
+  type RefreshOutcome,
 } from './authSession'
 
 export function fetchPermissions() {

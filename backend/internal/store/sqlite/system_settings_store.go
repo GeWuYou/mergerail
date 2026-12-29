@@ -13,7 +13,7 @@ import (
 
 // PruneAuditEvents deletes audit events older than before.
 func (s *Store) PruneAuditEvents(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM audit_events WHERE created_at < ?`, formatTime(before.UTC()))
+	_, err := s.writeDB.ExecContext(ctx, `DELETE FROM audit_events WHERE created_at < ?`, formatTime(before.UTC()))
 	return err
 }
 
@@ -21,7 +21,7 @@ func (s *Store) PruneAuditEvents(ctx context.Context, before time.Time) error {
 func (s *Store) GetSystemSettings(ctx context.Context) (*domain.SystemSettingsRecord, error) {
 	var version int
 	var raw, updatedAt string
-	err := s.db.QueryRowContext(ctx,
+	err := s.readDB.QueryRowContext(ctx,
 		`SELECT version, settings_json, updated_at FROM system_settings WHERE id = 1`,
 	).Scan(&version, &raw, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -55,7 +55,7 @@ func (s *Store) UpsertSystemSettings(ctx context.Context, settings domain.System
 	}
 
 	nextVersion := expectedVersion + 1
-	res, err := s.db.ExecContext(ctx,
+	res, err := s.writeDB.ExecContext(ctx,
 		`UPDATE system_settings SET version = ?, settings_json = ?, updated_at = ? WHERE id = 1 AND version = ?`,
 		nextVersion, string(raw), formatTime(now), expectedVersion,
 	)
@@ -68,11 +68,11 @@ func (s *Store) UpsertSystemSettings(ctx context.Context, settings domain.System
 	}
 	if affected == 0 {
 		var exists int
-		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM system_settings WHERE id = 1`).Scan(&exists); err != nil {
+		if err := s.writeDB.QueryRowContext(ctx, `SELECT COUNT(1) FROM system_settings WHERE id = 1`).Scan(&exists); err != nil {
 			return domain.SystemSettingsRecord{}, err
 		}
 		if exists == 0 && expectedVersion == 0 {
-			if _, err := s.db.ExecContext(ctx,
+			if _, err := s.writeDB.ExecContext(ctx,
 				`INSERT INTO system_settings (id, version, settings_json, updated_at) VALUES (1, 1, ?, ?)`,
 				string(raw), formatTime(now),
 			); err != nil {

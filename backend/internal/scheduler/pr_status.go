@@ -124,11 +124,11 @@ func (e *Engine) submitLivePRStatuses(ctx context.Context, repo, defaultBranch s
 	}
 	for _, item := range items {
 		batch := byPR[item.PRNumber]
-		if batch != nil && (batch.BaseBranch != item.BaseBranch || (batch.ID != item.BatchID && batch.CreatedAt.Before(item.EnqueuedAt))) {
+		if batch != nil && (batch.BaseBranch != item.BaseBranch || normalizeLane(batch.Lane) != normalizeLane(item.Lane) || (batch.ID != item.BatchID && batch.CreatedAt.Before(item.EnqueuedAt))) {
 			batch = nil
 		}
 		pos := positions[item.PRNumber]
-		p50 := e.repoBranchP50CISec(ctx, repo, item.BaseBranch, now)
+		p50 := e.repoBranchLaneP50CISec(ctx, repo, item.BaseBranch, item.Lane, now)
 		eta, _ := estimateQueueETA(p50, pos.AheadCount, effectiveBatchSize)
 		meta := prStatusMeta{
 			QueuePosition: pos.Position,

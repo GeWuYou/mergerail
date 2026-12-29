@@ -32,11 +32,11 @@ func buildDryRunResult(action string, before, after any) map[string]any {
 		}
 	}
 	return map[string]any{
-		"dry_run": true,
-		"action":  action,
-		"before":  before,
-		"after":   after,
-		"changes": changes,
+		"preview_only": true,
+		"action":       action,
+		"before":       before,
+		"after":        after,
+		"changes":      changes,
 	}
 }
 
@@ -106,7 +106,7 @@ func (s *Server) dryRunLinkRepo(ctx context.Context, owner, repo string, req gen
 		"bot_permission":             req.BotPermission,
 		"enrollment_mode":            req.EnrollmentMode,
 		"pool_name":                  req.PoolName,
-		"policy_dry_run":             req.DryRun,
+		"dry_run":                    req.DryRun,
 		"sync_labels":                req.SyncLabels,
 		"enable_batch_prerequisites": req.EnableBatchPrerequisites,
 	}

@@ -21,7 +21,7 @@ func TestMigration019SchemaAndIndexes(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 
 	var count int
-	if err := st.db.QueryRowContext(ctx,
+	if err := st.writeDB.QueryRowContext(ctx,
 		`SELECT COUNT(1) FROM schema_migrations WHERE version = '019_bisect_dlq_token_scope.sql'`,
 	).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("expected migration 019 applied, count=%d err=%v", count, err)
@@ -32,7 +32,7 @@ func TestMigration019SchemaAndIndexes(t *testing.T) {
 		"idx_webhook_deliveries_repo_id",
 	} {
 		var name string
-		if err := st.db.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`, idx).Scan(&name); err != nil || name != idx {
+		if err := st.writeDB.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`, idx).Scan(&name); err != nil || name != idx {
 			t.Fatalf("expected index %s to exist, got name=%q err=%v", idx, name, err)
 		}
 	}

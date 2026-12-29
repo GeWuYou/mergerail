@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"net/url"
-	"path/filepath"
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/config"
@@ -39,7 +38,7 @@ func buildConflictResolver(cfg config.Config, caps forge.Capabilities) resolver.
 	if mode == "lockfile" || (mode == "" && cfg.AutoResolveLockfiles) {
 		return resolver.NewDeterministicLockfileResolver(resolver.LockfileResolverConfig{
 			Enabled:         true,
-			WorkDir:         filepath.Join(cfg.GitCacheDir, "auto-resolve"),
+			WorkDir:         resolver.DefaultWorkDir(cfg.GitCacheDir),
 			BaseURL:         normalizeResolverBaseURL(cfg.ForgeURL),
 			Token:           cfg.ForgeToken,
 			PRRefFormat:     caps.PRRefFormat,

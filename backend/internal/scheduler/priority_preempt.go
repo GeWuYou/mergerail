@@ -176,19 +176,16 @@ func (e *Engine) maybePreemptForUrgent(
 		return
 	}
 
-	urgentByBase := indexUrgentQueuedByBase(items)
-	if len(urgentByBase) == 0 {
+	urgentItems := orderedUrgentQueuedItems(items)
+	if len(urgentItems) == 0 {
 		return
 	}
 
 	itemByPR := indexQueueItems(items)
-	byBranch, branchOrder := groupBatchesByBranch(activeBatches)
-	for _, base := range branchOrder {
-		urgentItem, hasUrgent := urgentByBase[base]
-		if !hasUrgent {
-			continue
-		}
-		branchBatches := filterConflictingLaneBatches(byBranch[base], urgentItem.Lane)
+	byBranch, _ := groupBatchesByBranch(activeBatches)
+	preempted := make(map[string]bool)
+	for _, urgentItem := range urgentItems {
+		branchBatches := filterConflictingLaneBatches(byBranch[urgentItem.BaseBranch], urgentItem.Lane, preempted)
 		if !canPreemptBranchBatches(branchBatches, itemByPR) {
 			continue
 		}
@@ -197,13 +194,41 @@ func (e *Engine) maybePreemptForUrgent(
 		})
 		for _, batch := range branchBatches {
 			e.preemptWaitingCIBatch(ctx, owner, repo, batch, urgentItem, itemByPR)
+			preempted[batch.ID] = true
 		}
 	}
 }
 
-func filterConflictingLaneBatches(batches []domain.QueueBatch, lane string) []domain.QueueBatch {
+func orderedUrgentQueuedItems(items []domain.QueueItem) []domain.QueueItem {
+	urgentBySlot := indexUrgentQueuedByBranchLane(items)
+	if len(urgentBySlot) == 0 {
+		return nil
+	}
+	urgentItems := make([]domain.QueueItem, 0, len(urgentBySlot))
+	for _, it := range urgentBySlot {
+		urgentItems = append(urgentItems, it)
+	}
+	sort.Slice(urgentItems, func(i, j int) bool {
+		if domain.PriorityLess(urgentItems[i], urgentItems[j]) {
+			return true
+		}
+		if domain.PriorityLess(urgentItems[j], urgentItems[i]) {
+			return false
+		}
+		if urgentItems[i].BaseBranch != urgentItems[j].BaseBranch {
+			return urgentItems[i].BaseBranch < urgentItems[j].BaseBranch
+		}
+		return normalizeLane(urgentItems[i].Lane) < normalizeLane(urgentItems[j].Lane)
+	})
+	return urgentItems
+}
+
+func filterConflictingLaneBatches(batches []domain.QueueBatch, lane string, preempted map[string]bool) []domain.QueueBatch {
 	out := make([]domain.QueueBatch, 0, len(batches))
 	for _, b := range batches {
+		if preempted[b.ID] {
+			continue
+		}
 		if lanesConflict(b.Lane, lane) {
 			out = append(out, b)
 		}
@@ -211,17 +236,18 @@ func filterConflictingLaneBatches(batches []domain.QueueBatch, lane string) []do
 	return out
 }
 
-func indexUrgentQueuedByBase(items []domain.QueueItem) map[string]domain.QueueItem {
-	urgentByBase := make(map[string]domain.QueueItem)
+func indexUrgentQueuedByBranchLane(items []domain.QueueItem) map[string]domain.QueueItem {
+	urgentBySlot := make(map[string]domain.QueueItem)
 	for _, it := range items {
 		if it.State != domain.StateQueued || !isUrgentQueueItem(it) {
 			continue
 		}
-		if cur, exists := urgentByBase[it.BaseBranch]; !exists || domain.PriorityLess(it, cur) {
-			urgentByBase[it.BaseBranch] = it
+		key := branchLaneKey(it.BaseBranch, it.Lane)
+		if cur, exists := urgentBySlot[key]; !exists || domain.PriorityLess(it, cur) {
+			urgentBySlot[key] = it
 		}
 	}
-	return urgentByBase
+	return urgentBySlot
 }
 
 func canPreemptBranchBatches(branchBatches []domain.QueueBatch, itemByPR map[int]domain.QueueItem) bool {

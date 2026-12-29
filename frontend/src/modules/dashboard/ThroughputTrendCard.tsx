@@ -6,15 +6,18 @@ import { EChart } from '@/components/charts/EChart'
 import { useChartPalette } from '@/components/charts/useChartPalette'
 import { DomainCard } from '@/components/ui/card'
 import { EmptyState, Skeleton } from '@/components/ui/controls'
+import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
 interface ThroughputTrendCardProps {
   trends: AnalyticsTrendPoint[]
   isLoading: boolean
+  isError?: boolean
+  onRetry?: () => void
 }
 
-export function ThroughputTrendCard({ trends, isLoading }: ThroughputTrendCardProps) {
+export function ThroughputTrendCard({ trends, isLoading, isError = false, onRetry }: ThroughputTrendCardProps) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const palette = useChartPalette()
@@ -136,7 +139,9 @@ export function ThroughputTrendCard({ trends, isLoading }: ThroughputTrendCardPr
 
   return (
     <DomainCard title={t.dashboard.trendTitle} description={t.dashboard.trendDesc} icon={TrendingUp}>
-      {isLoading && trends.length === 0 ? (
+      {isError && trends.length === 0 ? (
+        <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
+      ) : isLoading && trends.length === 0 ? (
         <Skeleton className="h-[230px] sm:h-[268px] w-full rounded-xl" />
       ) : !hasData ? (
         <EmptyState icon={TrendingUp} title={t.dashboard.trendEmpty} />

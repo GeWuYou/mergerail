@@ -41,7 +41,7 @@ func (s *Service) CreateScopedAPIToken(
 	}
 	userID := actor.UserID
 	if userID == "" {
-		u, err := s.store.EnsureBreakGlassUser(ctx)
+		u, err := s.resolveBreakGlassUser(ctx)
 		if err != nil {
 			return domain.APIToken{}, "", err
 		}
@@ -236,7 +236,7 @@ func normalizeAllowedRepos(actor Actor, repos []string) ([]string, error) {
 			return nil, fmt.Errorf("%w: repo-scoped actor cannot mint unrestricted credentials", domain.ErrForbidden)
 		}
 		for _, p := range clean {
-			if !domain.MatchAnyRepoPattern(actor.AllowedRepos, p) {
+			if !domain.IsRepoPatternCoveredByAny(actor.AllowedRepos, p) {
 				return nil, fmt.Errorf("%w: allowed_repos pattern %q exceeds actor repository scope", domain.ErrForbidden, p)
 			}
 		}

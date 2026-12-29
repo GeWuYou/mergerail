@@ -11,6 +11,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
+	"github.com/GeWuYou/mergerail/internal/webhook"
 )
 
 type webhookDeliveryStore interface {
@@ -56,37 +57,14 @@ func (s *Server) ListWebhookDeliveries(ctx context.Context, request generated.Li
 	if request.Params.Offset != nil && *request.Params.Offset > 0 {
 		filter.Offset = *request.Params.Offset
 	}
+	filter.AllowedRepos = actor.AllowedRepos
 
-	if len(actor.AllowedRepos) == 0 {
-		items, total, err := ws.ListWebhookDeliveries(ctx, filter)
-		if err != nil {
-			return nil, err
-		}
-		return generated.ListWebhookDeliveries200JSONResponse{
-			Deliveries: toWebhookDeliverySummaryDTOs(items),
-			Total:      total,
-		}, nil
-	}
-
-	// Repo-scoped actor: filter deliveries strictly to repositories matching actor.AllowedRepos.
-	scopedFilter := filter
-	scopedFilter.Limit = 200
-	scopedFilter.Offset = 0
-	allItems, _, err := ws.ListWebhookDeliveries(ctx, scopedFilter)
+	items, total, err := ws.ListWebhookDeliveries(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
-	allowed := make([]domain.WebhookDelivery, 0, len(allItems))
-	for _, d := range allItems {
-		if d.RepoFullName != "" && actor.AllowsRepo(d.RepoFullName) {
-			allowed = append(allowed, d)
-		}
-	}
-	total := len(allowed)
-	start := min(filter.Offset, total)
-	end := min(start+filter.Limit, total)
 	return generated.ListWebhookDeliveries200JSONResponse{
-		Deliveries: toWebhookDeliverySummaryDTOs(allowed[start:end]),
+		Deliveries: toWebhookDeliverySummaryDTOs(items),
 		Total:      total,
 	}, nil
 }
@@ -222,6 +200,10 @@ func toWebhookDeliveryDetailDTO(d domain.WebhookDelivery) generated.WebhookDeliv
 		v := d.DurationMS
 		dur = &v
 	}
+	payload := d.PayloadJSON
+	if decoded, err := webhook.DecodeStoredPayload(payload); err == nil {
+		payload = decoded
+	}
 	return generated.WebhookDeliveryDetail{
 		ID:           d.ID,
 		DeliveryID:   strPtrOrNil(d.DeliveryID),
@@ -233,7 +215,7 @@ func toWebhookDeliveryDetailDTO(d domain.WebhookDelivery) generated.WebhookDeliv
 		HTTPStatus:   httpStatus,
 		DurationMs:   dur,
 		Message:      d.Message,
-		PayloadJSON:  strPtrOrNil(d.PayloadJSON),
+		PayloadJSON:  strPtrOrNil(payload),
 		ReplayedAt:   d.ReplayedAt,
 		ReplayedBy:   strPtrOrNil(d.ReplayedBy),
 		CreatedAt:    d.CreatedAt,

@@ -356,3 +356,40 @@ func TestAutoResolve_RunsOutsideRepoMutexAndDeduplicatesReconcileTicks(t *testin
 		t.Fatalf("expected item transitioned to WAITING_CI with resolved-sha-async, got %+v", item)
 	}
 }
+
+func TestAutoResolve_RefusesForkPullRequest(t *testing.T) {
+	var resolveCalls atomic.Int32
+	res := &hookResolver{
+		name: "deterministic-lockfile",
+		resolveFn: func(_ context.Context, _ resolver.Request) (resolver.Result, error) {
+			resolveCalls.Add(1)
+			return resolver.Result{Resolved: true, NewHead: "should-not-happen"}, nil
+		},
+	}
+	eng, ff, st := newAutoResolveHarness(t, res)
+	ff.addRepo("acme/app", "main-1")
+	ff.addPR("acme/app", forge.PullRequest{
+		Number:           11,
+		HeadBranch:       "feat/fork",
+		HeadSHA:          "h11",
+		BaseRepoFullName: "acme/app",
+		HeadRepoFullName: "external-user/app",
+		MergeBase:        "main-0",
+		Mergeable:        false,
+		Labels:           []forge.Label{{ID: 1, Name: "merge-queue"}},
+	})
+	ff.conflictPRs["acme/app#11"] = true
+
+	ctx := context.Background()
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	waitForEngineBG(t, eng)
+
+	if resolveCalls.Load() != 0 {
+		t.Fatalf("expected fork PR to skip auto-resolve completely, got %d calls", resolveCalls.Load())
+	}
+	if open, _ := st.GetOpenQueueItem(ctx, "acme/app", 11); open != nil {
+		t.Fatalf("expected conflicting fork PR ejected directly, still open: %+v", open)
+	}
+}

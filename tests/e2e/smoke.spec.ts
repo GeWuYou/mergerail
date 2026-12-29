@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { CONSOLE_ROUTE_PATHS } from '../../frontend/src/app/routeManifest'
+import { navigateSpa, signInAsAdmin, signInAsViewer, waitForUiSettled } from './e2e-helpers'
 import { startE2EEnvironment, type E2EEnvironment } from './server-harness'
 
 let env: E2EEnvironment
@@ -12,55 +13,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await env?.stop()
 })
-
-async function signInAsAdmin(page: Page, baseURL: string, adminToken: string): Promise<void> {
-  await page.goto(baseURL, { waitUntil: 'domcontentloaded' })
-
-  // Expand collapsible admin token login if OAuth primary button is shown.
-  const collapsible = page.getByTestId('auth-token-collapsible')
-  await expect(collapsible).toBeAttached()
-  if ((await collapsible.getAttribute('data-open')) !== 'true') {
-    const toggleBtn = page.getByRole('button', { name: /MERGERAIL_ADMIN_TOKEN/ })
-    await toggleBtn.click()
-    await expect(collapsible).toHaveAttribute('data-open', 'true')
-  }
-
-  await page.locator('#admin-token-input').fill(adminToken)
-  await page.locator('form button[type="submit"]').click()
-
-  // Wait until authenticated AppShell header mounts.
-  await expect(page.getByTestId('realtime-status-badge')).toBeVisible()
-}
-
-async function navigateSpa(page: Page, route: string): Promise<void> {
-  await page.evaluate((nextPath) => {
-    window.history.pushState({}, '', nextPath)
-    window.dispatchEvent(new PopStateEvent('popstate'))
-  }, route)
-  await expect.poll(() => new URL(page.url()).pathname).toBe(route)
-}
-
-/**
- * Waits until the current route reaches its final rendered state: authenticated shell mounted,
- * lazy route module rendered its PageHeader, no data-loading skeletons remain, and every finite
- * Web Animation has finished. Use this instead of fixed sleeps before Axe or layout assertions.
- */
-async function waitForUiSettled(page: Page, route?: string): Promise<void> {
-  await expect(page.getByTestId('realtime-status-badge')).toBeVisible()
-  await expect(page.locator('main h1').first()).toBeVisible()
-  if (route === '/policies') {
-    await expect(page.locator('main form').first()).toBeVisible()
-  } else if (route === '/settings') {
-    await expect(page.locator('main nav').first()).toBeVisible()
-  }
-  await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0)
-  await page.evaluate(async () => {
-    const finite = document
-      .getAnimations()
-      .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
-    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)))
-  })
-}
 
 test.describe('MergeRail real-backend Chromium smoke suite', () => {
   test('1. AuthGate collapsible token form toggles cleanly and admin login succeeds with zero errors', async ({
@@ -471,6 +423,77 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
           )}`,
         ).toEqual([])
       }
+    }
+  })
+
+  test('8. Seeded scenario renders ECharts analytics, active train + bisect + depends_on queue, history, and webhook diagnostics', async ({
+    page,
+  }) => {
+    await signInAsAdmin(page, env.baseURL, env.adminToken)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await navigateSpa(page, '/')
+    await waitForUiSettled(page, '/')
+
+    // Seeded analytics render real ECharts SVG instances and non-zero auto-merged KPI
+    await expect(page.locator('main [role="img"] svg').first()).toBeVisible()
+    await expect(page.getByTestId('kpi-card-auto_merged')).toContainText('3')
+
+    // Webhook-signature alert routes to /settings?section=diagnostics and displays seeded deliveries
+    const diagAlertLink = page.getByRole('link', { name: /Open Diagnostics|查看连接诊断/ })
+    await expect(diagAlertLink).toHaveAttribute('href', '/settings?section=diagnostics')
+    await diagAlertLink.click()
+    await waitForUiSettled(page, '/settings')
+    await expect(page.locator('main')).toContainText(/Invalid signature|签名无效/)
+    await expect(page.locator('main')).toContainText('HMAC-SHA256 mismatch')
+
+    // Ejection breakdown category drills down to /queues?tab=history&state=EJECTED&category=...
+    await navigateSpa(page, '/')
+    await waitForUiSettled(page, '/')
+    await page.getByRole('button', { name: /CI Check Failed|CI 检查失败/ }).click()
+    await waitForUiSettled(page, '/queues')
+    await expect.poll(() => new URL(page.url()).searchParams.get('tab')).toBe('history')
+    await expect.poll(() => new URL(page.url()).searchParams.get('category')).toBe('ci_failed')
+    await expect(page.locator('main')).toContainText('#304')
+
+    // Live Queues renders active train slots (including BUILDING stepper), bisect candidate, and depends_on PR #405
+    await navigateSpa(page, '/queues')
+    await waitForUiSettled(page, '/queues')
+    await expect(page.locator('main')).toContainText('acme/demo-app')
+    await expect(page.locator('main')).toContainText('#405')
+    await expect(page.locator('main')).toContainText('#401')
+    await expect(page.getByTestId('queue-pos-405')).toBeVisible()
+    await expect(page.getByLabel(/Pipeline state: Build|流水线阶段：构建/)).toBeVisible()
+  })
+
+  test('9. Viewer browser session displays read-only banner, hides mutating controls, and blocks admin routes', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const page = await context.newPage()
+    try {
+      await signInAsViewer(context, page, env.baseURL, env.viewerRefreshToken)
+      await waitForUiSettled(page, '/')
+
+      await expect(page.getByTestId('viewer-readonly-banner')).toBeVisible()
+      await expect(page.getByRole('button', { name: /Reconcile All|全仓对账/ })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: /Pause Engine|暂停引擎/ })).toHaveCount(0)
+
+      await navigateSpa(page, '/queues')
+      await waitForUiSettled(page, '/queues')
+      await expect(page.getByTestId('viewer-readonly-banner')).toBeVisible()
+      await expect(page.getByRole('button', { name: /Reconcile|对账/ })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: /Abort & Split|拆批回退串行/ })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: /Promote|置顶优先/ })).toHaveCount(0)
+
+      await navigateSpa(page, '/audit')
+      await waitForUiSettled(page, '/audit')
+      await expect(page.getByTestId('security-audit-access-denied')).toBeVisible()
+
+      await navigateSpa(page, '/settings')
+      await waitForUiSettled(page, '/settings')
+      await expect(page.getByTestId('settings-access-denied')).toBeVisible()
+    } finally {
+      await context.close()
     }
   })
 })

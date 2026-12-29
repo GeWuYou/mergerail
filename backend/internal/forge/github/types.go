@@ -180,6 +180,18 @@ type apiFileContent struct {
 	Content  string `json:"content"`
 }
 
-type apiErrorBody struct {
+type apiCompareResponse struct {
+	Status          string `json:"status"`
+	MergeBaseCommit struct {
+		SHA string `json:"sha"`
+	} `json:"merge_base_commit"`
+}
+
+type apiErrorDetail struct {
 	Message string `json:"message"`
+}
+
+type apiErrorBody struct {
+	Message string           `json:"message"`
+	Errors  []apiErrorDetail `json:"errors,omitempty"`
 }

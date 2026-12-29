@@ -23,10 +23,11 @@ import (
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
-// Store implements store.Store backed by pure-Go SQLite in WAL mode.
+// Store implements store.Store backed by pure-Go SQLite in WAL mode with dual read/write pools.
 type Store struct {
-	db     *sql.DB
-	dbPath string
+	writeDB *sql.DB
+	readDB  *sql.DB
+	dbPath  string
 }
 
 var _ store.Store = (*Store)(nil)
@@ -36,7 +37,52 @@ var _ store.HistoryMaintainer = (*Store)(nil)
 var _ store.MetricsReader = (*Store)(nil)
 var _ store.StorageStatsProvider = (*Store)(nil)
 
-// Open initializes the SQLite database, enables WAL & foreign keys, and runs forward-only migrations.
+const (
+	sqliteReadPoolMaxOpen = 8
+	sqliteReadPoolMaxIdle = 4
+)
+
+var (
+	sqliteWritePragmas = []string{
+		"journal_mode(WAL)",
+		"busy_timeout(5000)",
+		"foreign_keys(ON)",
+		"synchronous(NORMAL)",
+	}
+	sqliteReadPragmas = []string{
+		"busy_timeout(5000)",
+		"query_only(ON)",
+	}
+)
+
+func isInMemorySQLitePath(dbPath string) bool {
+	lower := strings.ToLower(strings.TrimSpace(dbPath))
+	return lower == ":memory:" || strings.Contains(lower, ":memory:") || strings.Contains(lower, "mode=memory")
+}
+
+func buildSQLiteDSN(dbPath string, pragmas []string) string {
+	dsn := strings.TrimSpace(dbPath)
+	lower := strings.ToLower(dsn)
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	var b strings.Builder
+	b.WriteString(dsn)
+	for _, pragma := range pragmas {
+		param := "_pragma=" + pragma
+		if strings.Contains(lower, strings.ToLower(param)) {
+			continue
+		}
+		b.WriteString(sep)
+		b.WriteString(param)
+		sep = "&"
+	}
+	return b.String()
+}
+
+// Open initializes the SQLite database with serialized writeDB (MaxOpenConns=1) and concurrent
+// read-only readDB (MaxOpenConns=8, query_only=ON), enables WAL & foreign keys, and runs migrations.
 func Open(ctx context.Context, dbPath string) (*Store, error) {
 	if dbPath != ":memory:" && !strings.HasPrefix(dbPath, "file:") {
 		if dir := filepath.Dir(dbPath); dir != "" && dir != "." {
@@ -45,35 +91,51 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 			}
 		}
 	}
-	dsn := dbPath
-	if !strings.Contains(dsn, "?") {
-		dsn += "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)"
-	}
-	db, err := sql.Open("sqlite", dsn)
+	writeDSN := buildSQLiteDSN(dbPath, sqliteWritePragmas)
+	writeDB, err := sql.Open("sqlite", writeDSN)
 	if err != nil {
-		return nil, fmt.Errorf("open sqlite: %w", err)
+		return nil, fmt.Errorf("open sqlite write pool: %w", err)
 	}
-	// Serializing connections eliminates SQLITE_BUSY under concurrent webhook + reconciler goroutines.
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
+	// Serializing write connections eliminates SQLITE_BUSY under concurrent webhook + reconciler goroutines.
+	writeDB.SetMaxOpenConns(1)
+	writeDB.SetMaxIdleConns(1)
 
-	if err := db.PingContext(ctx); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("ping sqlite: %w", err)
+	if err := writeDB.PingContext(ctx); err != nil {
+		_ = writeDB.Close()
+		return nil, fmt.Errorf("ping sqlite write pool: %w", err)
 	}
-	s := &Store{db: db, dbPath: dbPath}
+	s := &Store{writeDB: writeDB, readDB: writeDB, dbPath: dbPath}
 	if err := s.migrate(ctx); err != nil {
-		_ = db.Close()
+		_ = writeDB.Close()
 		return nil, fmt.Errorf("migrate sqlite: %w", err)
+	}
+	if !isInMemorySQLitePath(dbPath) {
+		readDSN := buildSQLiteDSN(dbPath, sqliteReadPragmas)
+		readDB, err := sql.Open("sqlite", readDSN)
+		if err != nil {
+			_ = writeDB.Close()
+			return nil, fmt.Errorf("open sqlite read pool: %w", err)
+		}
+		readDB.SetMaxOpenConns(sqliteReadPoolMaxOpen)
+		readDB.SetMaxIdleConns(sqliteReadPoolMaxIdle)
+		if err := readDB.PingContext(ctx); err != nil {
+			_ = readDB.Close()
+			_ = writeDB.Close()
+			return nil, fmt.Errorf("ping sqlite read pool: %w", err)
+		}
+		s.readDB = readDB
 	}
 	return s, nil
 }
 
-// DB exposes the underlying SQL handle for read-only schema inspection tools (e.g. id-check).
-func (s *Store) DB() *sql.DB { return s.db }
+// DB exposes the underlying write SQL handle for schema inspection tools (e.g. id-check).
+func (s *Store) DB() *sql.DB { return s.writeDB }
+
+// ReadDB exposes the read-only SQL pool for diagnostics and tests.
+func (s *Store) ReadDB() *sql.DB { return s.readDB }
 
 func (s *Store) migrate(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+	if _, err := s.writeDB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
 		return err
 	}
 	applied, err := s.loadAppliedMigrations(ctx)
@@ -100,7 +162,7 @@ func (s *Store) migrate(ctx context.Context) error {
 }
 
 func (s *Store) loadAppliedMigrations(ctx context.Context) (map[string]struct{}, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT version FROM schema_migrations`)
+	rows, err := s.writeDB.QueryContext(ctx, `SELECT version FROM schema_migrations`)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +193,7 @@ func (s *Store) applyMigrationVersion(ctx context.Context, version string) error
 	if err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -146,21 +208,36 @@ func (s *Store) applyMigrationVersion(ctx context.Context, version string) error
 	return tx.Commit()
 }
 
-// Ping verifies database connectivity using the provided context.
-func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
+// Ping verifies database connectivity across both pools using the provided context.
+func (s *Store) Ping(ctx context.Context) error {
+	if err := s.writeDB.PingContext(ctx); err != nil {
+		return err
+	}
+	if s.readDB != nil && s.readDB != s.writeDB {
+		return s.readDB.PingContext(ctx)
+	}
+	return nil
+}
 
-// Close releases the underlying SQLite database handle.
-func (s *Store) Close() error { return s.db.Close() }
+// Close releases both read and write SQLite database pools.
+func (s *Store) Close() error {
+	var readErr error
+	if s.readDB != nil && s.readDB != s.writeDB {
+		readErr = s.readDB.Close()
+	}
+	writeErr := s.writeDB.Close()
+	return errors.Join(readErr, writeErr)
+}
 
 // CheckpointWAL runs a passive WAL checkpoint so long-lived instances keep the WAL file bounded.
 func (s *Store) CheckpointWAL(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`)
+	_, err := s.writeDB.ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`)
 	return err
 }
 
 // Optimize refreshes SQLite query planner statistics without blocking readers.
 func (s *Store) Optimize(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `PRAGMA optimize`)
+	_, err := s.writeDB.ExecContext(ctx, `PRAGMA optimize`)
 	return err
 }
 
@@ -177,7 +254,7 @@ func (s *Store) Backup(ctx context.Context, destPath string) error {
 	if err := os.Remove(clean); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("clear existing backup file: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, clean); err != nil {
+	if _, err := s.writeDB.ExecContext(ctx, `VACUUM INTO ?`, clean); err != nil {
 		return fmt.Errorf("sqlite vacuum backup: %w", err)
 	}
 	if err := verifyBackupIntegrity(ctx, clean); err != nil {

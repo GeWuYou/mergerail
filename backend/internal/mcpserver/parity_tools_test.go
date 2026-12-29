@@ -203,7 +203,7 @@ func TestMCPServerParityToolsEndToEnd(t *testing.T) {
 		{"mq_upsert_pool", `{"name":"gpu","max_active":3,"repo_patterns":["acme/*"]}`, `"max_active": 3`},
 		{"mq_delete_pool", `{"name":"gpu"}`, `"pool deleted"`},
 		{"mq_reconcile_all", `{}`, `"reconciling all"`},
-		{"mq_operate_queue", `{"action":"rerun_failed","repo":"acme/app","pr":7}`, `"failed CI jobs rerun triggered"`},
+		{"mq_rerun_failed_pr", `{"repo":"acme/app","pr":7}`, `"failed CI jobs rerun triggered"`},
 		{"mq_wait_pr", `{"repo":"acme/app","pr":7,"timeout_sec":10}`, `"state": "MERGED"`},
 		{"mq_list_users", `{}`, parityTestUserID},
 		{"mq_update_user", `{"id":"` + parityTestUserID + `","role":"operator","disabled":false}`, `"operator"`},

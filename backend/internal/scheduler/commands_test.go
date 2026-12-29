@@ -392,3 +392,54 @@ func assertPRCommandAudits(t *testing.T, st *sqlite.Store, wantAudits int, repo 
 	}
 	t.Fatalf("expected commenter actor attribution in audit_events, got %+v", events)
 }
+
+func TestManualDequeueAutoReadyAppliesHoldSuppression(t *testing.T) {
+	ctx := context.Background()
+	eng, st, ff := newCommandTestEnv(t, func(gp *domain.GlobalPolicy) {
+		gp.EnrollmentMode = "auto_ready"
+	})
+	ff.addPR("acme/app", forge.PullRequest{
+		Number: 20, State: "open", Title: "Auto-ready PR", Author: "dev",
+		BaseBranch: "main", HeadBranch: "feat-20", HeadSHA: "sha-20", MergeBase: "base-sha", Mergeable: true,
+	})
+	ff.setStatus("acme/app", "sha-20", "CI", "pending")
+
+	// Initial reconcile auto-enrolls PR #20.
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("reconcile 1: %v", err)
+	}
+	if it, _ := st.GetOpenQueueItem(ctx, "acme/app", 20); it == nil {
+		t.Fatal("expected PR #20 auto-enrolled before ManualDequeue")
+	}
+
+	// ManualDequeue removes PR #20 AND applies hold label so auto_ready does not re-enqueue it.
+	if err := eng.ManualDequeue(ctx, "acme", "app", 20, "Manual dequeue in auto_ready"); err != nil {
+		t.Fatalf("ManualDequeue: %v", err)
+	}
+	if it, _ := st.GetOpenQueueItem(ctx, "acme/app", 20); it != nil {
+		t.Fatalf("expected PR #20 removed after ManualDequeue, got %+v", it)
+	}
+	prAfter, _ := ff.GetPull(ctx, "acme", "app", 20)
+	if !prAfter.HasLabel("merge-queue:paused") {
+		t.Fatalf("expected ManualDequeue in auto_ready mode to apply hold label, got labels=%+v", prAfter.Labels)
+	}
+
+	// Subsequent reconcile must NOT re-enqueue PR #20 while held.
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("reconcile 2: %v", err)
+	}
+	if it, _ := st.GetOpenQueueItem(ctx, "acme/app", 20); it != nil {
+		t.Fatalf("expected auto_ready NOT to re-enqueue manually dequeued PR #20, got %+v", it)
+	}
+
+	// ManualUnhold clears the hold label and allows auto_ready enrollment again.
+	if err := eng.ManualUnhold(ctx, "acme", "app", 20); err != nil {
+		t.Fatalf("ManualUnhold: %v", err)
+	}
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("reconcile 3: %v", err)
+	}
+	if it, _ := st.GetOpenQueueItem(ctx, "acme/app", 20); it == nil {
+		t.Fatal("expected PR #20 to re-enroll after ManualUnhold")
+	}
+}

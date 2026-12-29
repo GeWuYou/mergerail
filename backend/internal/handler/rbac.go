@@ -73,7 +73,7 @@ func (s *Server) GetRole(ctx context.Context, request generated.GetRoleRequestOb
 // CreateRole creates a custom RBAC role and its initial capability assignments.
 func (s *Server) CreateRole(ctx context.Context, request generated.CreateRoleRequestObject) (generated.CreateRoleResponseObject, error) {
 	ctx = requestContext(ctx)
-	actor, err := s.authorize(ctx, auth.CapUsersManage)
+	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +139,7 @@ func (s *Server) CreateRole(ctx context.Context, request generated.CreateRoleReq
 // UpdateRole updates metadata (or slug for custom roles) on an existing RBAC role.
 func (s *Server) UpdateRole(ctx context.Context, request generated.UpdateRoleRequestObject) (generated.UpdateRoleResponseObject, error) {
 	ctx = requestContext(ctx)
-	actor, err := s.authorize(ctx, auth.CapUsersManage)
+	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +217,7 @@ func (s *Server) UpdateRole(ctx context.Context, request generated.UpdateRoleReq
 // DeleteRole deletes a custom role when no users are assigned to it.
 func (s *Server) DeleteRole(ctx context.Context, request generated.DeleteRoleRequestObject) (generated.DeleteRoleResponseObject, error) {
 	ctx = requestContext(ctx)
-	actor, err := s.authorize(ctx, auth.CapUsersManage)
+	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {
 		return nil, err
 	}
@@ -266,7 +266,7 @@ func (s *Server) DeleteRole(ctx context.Context, request generated.DeleteRoleReq
 // SetRolePermissions atomically replaces all capability assignments for a role.
 func (s *Server) SetRolePermissions(ctx context.Context, request generated.SetRolePermissionsRequestObject) (generated.SetRolePermissionsResponseObject, error) {
 	ctx = requestContext(ctx)
-	actor, err := s.authorize(ctx, auth.CapUsersManage)
+	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {
 		return nil, err
 	}

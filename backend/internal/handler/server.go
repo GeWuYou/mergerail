@@ -293,6 +293,19 @@ func (s *Server) authorize(ctx context.Context, required auth.Capability) (*auth
 	return actor, nil
 }
 
+// authorizeGlobal verifies required capability and rejects repo-scoped credentials
+// on instance-global mutations and administration operations.
+func (s *Server) authorizeGlobal(ctx context.Context, required auth.Capability) (*auth.Actor, error) {
+	actor, err := s.authorize(ctx, required)
+	if err != nil {
+		return nil, err
+	}
+	if len(actor.AllowedRepos) > 0 {
+		return nil, fmt.Errorf("%w: repo-scoped credential cannot perform instance-global operations", domain.ErrForbidden)
+	}
+	return actor, nil
+}
+
 // authorizeRepo verifies required capability and that the caller's allowed_repos scope permits repoFullName.
 func (s *Server) authorizeRepo(ctx context.Context, required auth.Capability, repoFullName string) (*auth.Actor, error) {
 	actor, err := s.authorize(ctx, required)

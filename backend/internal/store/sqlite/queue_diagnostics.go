@@ -16,7 +16,7 @@ import (
 func (s *Store) GetQueueDiagnosticSnapshot(
 	ctx context.Context, repoFullName string, prNumber int, attemptID string, includeSlots bool,
 ) (*store.QueueDiagnosticSnapshot, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}

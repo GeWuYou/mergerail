@@ -88,6 +88,8 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 	enrollment := fs.String("enrollment-mode", "", "label|auto_ready")
 	mergeMethod := fs.String("merge-method", "", "auto|merge|squash|rebase|rebase-merge|fast-forward-only")
 	updateStyle := fs.String("update-style", "", "merge|rebase")
+	deleteBranch := fs.String("delete-branch", "", "repo_default|true|false")
+	onActivePush := fs.String("on-active-push", "", "reverify|requeue_tail|eject")
 	cancelMain := fs.String("cancel-superseded-main-ci", "", "true|false")
 	cancelQueued := fs.String("cancel-queued-pr-ci", "", "true|false")
 	prCommands := fs.String("pr-commands-enabled", "", "true|false")
@@ -116,6 +118,34 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 	if err := fs.Parse(args); err != nil {
 		return railclient.PolicyPatch{}, false, err
 	}
+	patch, err := buildPolicySetPatch(
+		enabled, dryRun, enrollment, mergeMethod, updateStyle, deleteBranch, onActivePush,
+		cancelMain, cancelQueued, prCommands, requireApprovals, skipFailedCI, preemptUrgent,
+		freezeWindowsJSON, authorWeights, botAuthors, ciQueueWait, ciEarlyFailFast, ciFlakyMax,
+		ciFlakyMaxJobs, ciFlakyPatterns, batchEnabled, batchMax, batchWait, batchFallback,
+		batchStyle, specDepth, backpressureEnabled, backpressureThreshold, allowCSV, denyCSV,
+	)
+	if err != nil {
+		return railclient.PolicyPatch{}, false, err
+	}
+	return patch, *asJSON, nil
+}
+
+func buildPolicySetPatch(
+	enabled, dryRun, enrollment, mergeMethod, updateStyle, deleteBranch, onActivePush,
+	cancelMain, cancelQueued, prCommands, requireApprovals, skipFailedCI, preemptUrgent,
+	freezeWindowsJSON, authorWeights, botAuthors *string,
+	ciQueueWait *int,
+	ciEarlyFailFast *string,
+	ciFlakyMax, ciFlakyMaxJobs *int,
+	ciFlakyPatterns, batchEnabled *string,
+	batchMax, batchWait *int,
+	batchFallback, batchStyle *string,
+	specDepth *int,
+	backpressureEnabled *string,
+	backpressureThreshold *int,
+	allowCSV, denyCSV *string,
+) (railclient.PolicyPatch, error) {
 	var patch railclient.PolicyPatch
 	if err := parseOptionalBools([]boolFlagSpec{
 		{"--enabled", *enabled, &patch.Enabled},
@@ -130,11 +160,13 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 		{"--batch-enabled", *batchEnabled, &patch.BatchEnabled},
 		{"--runner-backpressure-enabled", *backpressureEnabled, &patch.RunnerBackpressureEnabled},
 	}); err != nil {
-		return railclient.PolicyPatch{}, false, err
+		return railclient.PolicyPatch{}, err
 	}
 	setNonEmptyStringPtr(&patch.EnrollmentMode, enrollment)
 	setNonEmptyStringPtr(&patch.MergeMethod, mergeMethod)
 	setNonEmptyStringPtr(&patch.UpdateStyle, updateStyle)
+	setNonEmptyStringPtr(&patch.DeleteBranchAfterMerge, deleteBranch)
+	setNonEmptyStringPtr(&patch.OnActivePush, onActivePush)
 	setNonNegativeIntPtr(&patch.CIQueueWaitTimeoutMin, ciQueueWait)
 	setNonNegativeIntPtr(&patch.CIFlakyRetryMax, ciFlakyMax)
 	setPositiveIntPtr(&patch.CIFlakyRetryMaxFailedJobs, ciFlakyMaxJobs)
@@ -149,12 +181,12 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 	setCSVSlicePtr(&patch.RepoDenylist, *denyCSV)
 	setCSVSlicePtr(&patch.BotAuthors, *botAuthors)
 	if err := setAuthorPriorityWeightsPtr(&patch.AuthorPriorityWeights, *authorWeights); err != nil {
-		return railclient.PolicyPatch{}, false, fmt.Errorf("--author-priority-weights: %w", err)
+		return railclient.PolicyPatch{}, fmt.Errorf("--author-priority-weights: %w", err)
 	}
 	if err := setFreezeWindowsJSONPtr(&patch.FreezeWindows, *freezeWindowsJSON); err != nil {
-		return railclient.PolicyPatch{}, false, fmt.Errorf("--freeze-windows: %w", err)
+		return railclient.PolicyPatch{}, fmt.Errorf("--freeze-windows: %w", err)
 	}
-	return patch, *asJSON, nil
+	return patch, nil
 }
 
 func runPolicyRepo(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {

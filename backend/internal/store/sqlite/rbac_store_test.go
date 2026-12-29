@@ -49,7 +49,7 @@ func seedPre016LegacyUsersDB(ctx context.Context, t *testing.T, dbPath string) {
 	}
 	defer func() { _ = preDB.Close() }()
 
-	preStore := &Store{db: preDB, dbPath: dbPath}
+	preStore := &Store{writeDB: preDB, readDB: preDB, dbPath: dbPath}
 	if _, err := preDB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
 		t.Fatalf("create schema_migrations: %v", err)
 	}

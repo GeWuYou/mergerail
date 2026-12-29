@@ -71,7 +71,10 @@ func (s *Service) authenticateStandardJWT(ctx context.Context, raw string) (*Act
 	if err != nil {
 		return nil, err
 	}
-	a := s.resolveActorFromUserWithScope(ctx, *user, "jwt", claims.SessionID, sessionKind, roleCap, scopes, allowedRepos)
+	a, err := s.resolveActorFromUserWithScope(ctx, *user, "jwt", claims.SessionID, sessionKind, roleCap, scopes, allowedRepos)
+	if err != nil {
+		return nil, err
+	}
 	return &a, nil
 }
 
@@ -152,7 +155,10 @@ func (s *Service) authenticateMCPJWT(ctx context.Context, raw, expectedResource 
 	if fam.UserID != "" && fam.UserID != user.ID {
 		return nil, domain.ErrUnauthorized
 	}
-	a := s.resolveActorFromUserWithScope(ctx, *user, "jwt", claims.SessionID, "mcp", fam.RoleCap, fam.Scopes, fam.AllowedRepos)
+	a, err := s.resolveActorFromUserWithScope(ctx, *user, "jwt", claims.SessionID, "mcp", fam.RoleCap, fam.Scopes, fam.AllowedRepos)
+	if err != nil {
+		return nil, err
+	}
 	return &a, nil
 }
 
@@ -209,21 +215,76 @@ func (s *Service) authenticateAPITokenWithTouch(ctx context.Context, raw string,
 	if err != nil || owner == nil || owner.Disabled {
 		return nil, domain.ErrUnauthorized
 	}
-	if touch {
-		_ = s.store.TouchAPIToken(ctx, tok.ID, s.now())
-	}
 	// Effective role/capabilities cannot exceed token role or owner's current role.
-	a := s.resolveActorFromUserWithScope(ctx, *owner, "api_token", "", "", tok.Role, tok.Scopes, tok.AllowedRepos)
+	a, err := s.resolveActorFromUserWithScope(ctx, *owner, "api_token", "", "", tok.Role, tok.Scopes, tok.AllowedRepos)
+	if err != nil {
+		return nil, err
+	}
+	if touch {
+		s.touchAPITokenDebounced(ctx, tok.ID, s.now())
+	}
 	return &a, nil
 }
 
 const (
 	adminBearerAuditInterval   = 5 * time.Minute
 	adminBearerAuditMaxEntries = 512
+	apiTokenTouchInterval      = 5 * time.Minute
+	apiTokenTouchMaxEntries    = 2048
 )
 
+func (s *Service) touchAPITokenDebounced(ctx context.Context, tokenID string, now time.Time) {
+	if s == nil || s.store == nil || tokenID == "" {
+		return
+	}
+	s.tokenTouchMu.Lock()
+	if s.tokenTouchAt == nil {
+		s.tokenTouchAt = make(map[string]time.Time)
+	}
+	if last, ok := s.tokenTouchAt[tokenID]; ok && now.Sub(last) < apiTokenTouchInterval {
+		s.tokenTouchMu.Unlock()
+		return
+	}
+	if len(s.tokenTouchAt) >= apiTokenTouchMaxEntries {
+		for k, ts := range s.tokenTouchAt {
+			if now.Sub(ts) >= apiTokenTouchInterval {
+				delete(s.tokenTouchAt, k)
+			}
+		}
+		if len(s.tokenTouchAt) >= apiTokenTouchMaxEntries {
+			clear(s.tokenTouchAt)
+		}
+	}
+	s.tokenTouchAt[tokenID] = now
+	s.tokenTouchMu.Unlock()
+
+	_ = s.store.TouchAPIToken(ctx, tokenID, now)
+}
+
+func (s *Service) resolveBreakGlassUser(ctx context.Context) (domain.User, error) {
+	if s == nil || s.store == nil {
+		return domain.User{}, domain.ErrNotFound
+	}
+	s.breakGlassMu.RLock()
+	cachedID := s.breakGlassUserID
+	s.breakGlassMu.RUnlock()
+	if cachedID != "" {
+		if u, err := s.store.GetUserByID(ctx, cachedID); err == nil && u != nil && !u.Disabled && strings.EqualFold(u.Role, string(RoleAdmin)) {
+			return *u, nil
+		}
+	}
+	u, err := s.store.EnsureBreakGlassUser(ctx)
+	if err != nil {
+		return domain.User{}, err
+	}
+	s.breakGlassMu.Lock()
+	s.breakGlassUserID = u.ID
+	s.breakGlassMu.Unlock()
+	return u, nil
+}
+
 func (s *Service) authenticateAdminToken(ctx context.Context) (*Actor, error) {
-	user, err := s.store.EnsureBreakGlassUser(ctx)
+	user, err := s.resolveBreakGlassUser(ctx)
 	var a Actor
 	if err == nil {
 		a = s.resolveActorFromUser(ctx, user, "admin_token", "", nil)

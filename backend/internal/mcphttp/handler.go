@@ -131,10 +131,10 @@ func (h *Handler) handleMCPPost(c *gin.Context) {
 		return
 	}
 
-	// Long-running wait tools (e.g. mq_wait_pr up to 300s) can exceed http.Server.WriteTimeout (60s).
-	if isLongRunningMCPToolCall(body) {
+	// Long-running MCP tools (wait, backups, diagnostics, policy simulation, self-update) can exceed http.Server.WriteTimeout (60s).
+	if timeout, ok := longRunningMCPToolTimeout(body); ok {
 		rc := http.NewResponseController(c.Writer)
-		_ = rc.SetWriteDeadline(time.Now().Add(330 * time.Second))
+		_ = rc.SetWriteDeadline(time.Now().Add(timeout))
 	}
 
 	// Unwrap *gin.Context to immutable http.Request.Context and attach the verified Actor.
@@ -307,7 +307,12 @@ func peekJSONRPCMethod(raw []byte) string {
 	return envelope.Method
 }
 
-func isLongRunningMCPToolCall(raw []byte) bool {
+const (
+	mcpWaitToolWriteTimeout        = 330 * time.Second
+	mcpLongRunningToolWriteTimeout = 300 * time.Second
+)
+
+func longRunningMCPToolTimeout(raw []byte) (time.Duration, bool) {
 	var envelope struct {
 		Method string `json:"method"`
 		Params struct {
@@ -315,9 +320,24 @@ func isLongRunningMCPToolCall(raw []byte) bool {
 		} `json:"params"`
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return false
+		return 0, false
 	}
-	return envelope.Method == "tools/call" && envelope.Params.Name == "mq_wait_pr"
+	if envelope.Method != "tools/call" {
+		return 0, false
+	}
+	switch envelope.Params.Name {
+	case "mq_wait_pr":
+		return mcpWaitToolWriteTimeout, true
+	case "mq_backup_database",
+		"mq_list_system_backups",
+		"mq_create_diagnostics_bundle",
+		"mq_diagnose",
+		"mq_simulate_policy",
+		"mq_apply_server_update":
+		return mcpLongRunningToolWriteTimeout, true
+	default:
+		return 0, false
+	}
 }
 
 func prefersSSE(accept string) bool {

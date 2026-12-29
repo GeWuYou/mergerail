@@ -111,12 +111,16 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken, userAgent, ip st
 	if err != nil {
 		return TokenPair{}, err
 	}
+	actor, err := s.resolveActorFromUserWithScope(ctx, *user, "jwt", rotated.FamilyID, "web", "", nil, rotated.AllowedRepos)
+	if err != nil {
+		return TokenPair{}, err
+	}
 	return TokenPair{
 		AccessToken:      accessJWT,
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     newRaw,
 		RefreshExpiresAt: newExp,
-		Actor:            s.resolveActorFromUserWithScope(ctx, *user, "jwt", rotated.FamilyID, "web", "", nil, rotated.AllowedRepos),
+		Actor:            actor,
 	}, nil
 }
 
@@ -227,11 +231,15 @@ func (s *Service) issueDualTokenSession(ctx context.Context, user domain.User, a
 	if err != nil {
 		return TokenPair{}, err
 	}
+	actor, err := s.resolveActorFromUserWithCap(ctx, user, authMethod, familyID, "web", "", nil)
+	if err != nil {
+		return TokenPair{}, err
+	}
 	return TokenPair{
 		AccessToken:      accessJWT,
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     rawRefresh,
 		RefreshExpiresAt: refreshExp,
-		Actor:            s.resolveActorFromUserWithCap(ctx, user, authMethod, familyID, "web", "", nil),
+		Actor:            actor,
 	}, nil
 }

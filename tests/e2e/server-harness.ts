@@ -4,6 +4,7 @@ import http, { type Server } from 'node:http'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { seedE2EDatabase } from './seed-db'
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..')
 
@@ -11,6 +12,8 @@ export interface E2EEnvironment {
   baseURL: string
   adminToken: string
   viewerToken: string
+  viewerRefreshToken: string
+  webhookSecret: string
   stop: () => Promise<void>
 }
 
@@ -118,7 +121,73 @@ function startMockForge(): Promise<{ server: Server; url: string }> {
         res.end(JSON.stringify({ name: 'main', commit: { id: 'abc1234567890def1234567890abcdef12345678' } }))
         return
       }
-      if (sub === '/pulls' || sub === '/labels' || sub.endsWith('/runs')) {
+      if (sub === '/pulls') {
+        if (found.full_name === 'acme/demo-app') {
+          res.end(
+            JSON.stringify([
+              {
+                number: 401,
+                title: 'feat: stream cache invalidation',
+                state: 'open',
+                draft: false,
+                html_url: 'http://127.0.0.1/acme/demo-app/pulls/401',
+                head: { ref: 'feat/train-a', sha: 'sha401a' },
+                base: { ref: 'main', sha: 'base0001' },
+                user: { login: 'alice' },
+                labels: [{ name: 'merge-queue' }],
+              },
+              {
+                number: 402,
+                title: 'feat: bounded retry backoff',
+                state: 'open',
+                draft: false,
+                html_url: 'http://127.0.0.1/acme/demo-app/pulls/402',
+                head: { ref: 'feat/train-b', sha: 'sha402b' },
+                base: { ref: 'main', sha: 'base0001' },
+                user: { login: 'bob' },
+                labels: [{ name: 'merge-queue' }],
+              },
+              {
+                number: 403,
+                title: 'feat: speculative train slot 1',
+                state: 'open',
+                draft: false,
+                html_url: 'http://127.0.0.1/acme/demo-app/pulls/403',
+                head: { ref: 'feat/train-c', sha: 'sha403c' },
+                base: { ref: 'main', sha: 'head410a' },
+                user: { login: 'carol' },
+                labels: [{ name: 'merge-queue' }],
+              },
+              {
+                number: 404,
+                title: 'fix: isolate flaky integration check',
+                state: 'open',
+                draft: false,
+                html_url: 'http://127.0.0.1/acme/demo-app/pulls/404',
+                head: { ref: 'fix/bisect-left', sha: 'sha404d' },
+                base: { ref: 'main', sha: 'base0001' },
+                user: { login: 'dave' },
+                labels: [{ name: 'merge-queue' }],
+              },
+              {
+                number: 405,
+                title: 'feat: follow-up dependent change',
+                state: 'open',
+                draft: false,
+                html_url: 'http://127.0.0.1/acme/demo-app/pulls/405',
+                head: { ref: 'feat/dependent-pr', sha: 'sha405e' },
+                base: { ref: 'main', sha: 'base0001' },
+                user: { login: 'eve' },
+                labels: [{ name: 'merge-queue' }],
+              },
+            ]),
+          )
+          return
+        }
+        res.end('[]')
+        return
+      }
+      if (sub === '/labels' || sub.endsWith('/runs')) {
         res.end('[]')
         return
       }
@@ -232,6 +301,9 @@ async function createViewerToken(baseURL: string, adminToken: string): Promise<s
 export async function startE2EEnvironment(): Promise<E2EEnvironment> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mergerail-e2e-'))
   const adminToken = 'e2e-admin-secret-token'
+  const webhookSecret = 'e2e-webhook-hmac-secret'
+  const viewerRefreshToken = 'e2e-viewer-refresh-cookie-token-0195b4e2'
+  const dbPath = path.join(tmpDir, 'mergerail.db')
   const { server: forgeServer, url: forgeURL } = await startMockForge()
   const appPort = await getFreePort()
   const baseURL = `http://127.0.0.1:${appPort}`
@@ -269,9 +341,10 @@ export async function startE2EEnvironment(): Promise<E2EEnvironment> {
         MERGERAIL_FORGE_URL: forgeURL,
         MERGERAIL_FORGE_TOKEN: 'e2e-mock-forge-token',
         MERGERAIL_ADMIN_TOKEN: adminToken,
+        MERGERAIL_WEBHOOK_SECRET: webhookSecret,
         MERGERAIL_FORGE_OAUTH_CLIENT_ID: 'e2e-oauth-client',
         MERGERAIL_FORGE_OAUTH_CLIENT_SECRET: 'e2e-oauth-secret',
-        MERGERAIL_SQLITE_PATH: path.join(tmpDir, 'mergerail.db'),
+        MERGERAIL_SQLITE_PATH: dbPath,
         MERGERAIL_WEB_ENABLED: 'true',
         MERGERAIL_METRICS_ENABLED: 'true',
         MERGERAIL_UPDATE_CHECK_ENABLED: 'false',
@@ -282,9 +355,10 @@ export async function startE2EEnvironment(): Promise<E2EEnvironment> {
     child.stderr?.on('data', (chunk: Buffer) => stderrLines.push(chunk.toString('utf8')))
 
     await waitForReady(baseURL, child, stderrLines)
+    seedE2EDatabase(dbPath, viewerRefreshToken)
     const viewerToken = await createViewerToken(baseURL, adminToken)
 
-    return { baseURL, adminToken, viewerToken, stop }
+    return { baseURL, adminToken, viewerToken, viewerRefreshToken, webhookSecret, stop }
   } catch (err) {
     await stop()
     throw err

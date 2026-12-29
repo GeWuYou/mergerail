@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -28,6 +29,8 @@ type Config struct {
 	ForgeToken             string
 	PRStatusRepos          []string
 	WebhookSecret          string
+	AllowUnsignedWebhooks  bool
+	NotifyAllowedHosts     []string
 	AdminToken             string
 	PublicURL              string
 	ForgeOAuthClientID     string
@@ -67,8 +70,18 @@ type BootstrapPolicy struct {
 	Repos  []domain.RepoOverride `yaml:"repos"`
 }
 
+// LoadOptions holds CLI-level overrides applied before configuration validation.
+type LoadOptions struct {
+	AllowUnsignedWebhooks bool
+}
+
 // Load parses and validates static deployment configuration from environment variables.
 func Load() (Config, error) {
+	return LoadWithOptions(LoadOptions{})
+}
+
+// LoadWithOptions parses environment variables, applies CLI overrides, and validates configuration.
+func LoadWithOptions(opts LoadOptions) (Config, error) {
 	forgeType, err := forge.ParseType(os.Getenv("MERGERAIL_FORGE_TYPE"))
 	if err != nil {
 		return Config{}, fmt.Errorf("MERGERAIL_FORGE_TYPE: %w", err)
@@ -111,6 +124,11 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	allowUnsignedWebhooks, err := envBoolOrDefault("MERGERAIL_ALLOW_UNSIGNED_WEBHOOKS", false)
+	if err != nil {
+		return Config{}, err
+	}
+	allowUnsignedWebhooks = allowUnsignedWebhooks || opts.AllowUnsignedWebhooks
 	conflictResolver := strings.ToLower(strings.TrimSpace(os.Getenv("MERGERAIL_CONFLICT_RESOLVER")))
 	logLevel := strings.ToLower(envOrDefault("MERGERAIL_LOG_LEVEL", "info"))
 	if logLevel == "warning" {
@@ -124,6 +142,8 @@ func Load() (Config, error) {
 		ForgeToken:             strings.TrimSpace(os.Getenv("MERGERAIL_FORGE_TOKEN")),
 		PRStatusRepos:          envCSV("MERGERAIL_PR_STATUS_REPOS"),
 		WebhookSecret:          strings.TrimSpace(os.Getenv("MERGERAIL_WEBHOOK_SECRET")),
+		AllowUnsignedWebhooks:  allowUnsignedWebhooks,
+		NotifyAllowedHosts:     parseNotifyAllowedHosts(os.Getenv("MERGERAIL_NOTIFY_ALLOWED_HOSTS")),
 		AdminToken:             strings.TrimSpace(os.Getenv("MERGERAIL_ADMIN_TOKEN")),
 		PublicURL:              publicURL,
 		ForgeOAuthClientID:     strings.TrimSpace(os.Getenv("MERGERAIL_FORGE_OAUTH_CLIENT_ID")),
@@ -191,6 +211,9 @@ func (c Config) Validate() error {
 	if c.ForgeToken == "" {
 		return errors.New("MERGERAIL_FORGE_TOKEN is required")
 	}
+	if c.WebhookSecret == "" && !c.AllowUnsignedWebhooks {
+		return errors.New("MERGERAIL_WEBHOOK_SECRET is required (or opt in explicitly with --allow-unsigned-webhooks / MERGERAIL_ALLOW_UNSIGNED_WEBHOOKS=true for local development)")
+	}
 	if err := validatePRStatusRepos(c.PRStatusRepos); err != nil {
 		return err
 	}
@@ -221,6 +244,9 @@ func (c Config) Validate() error {
 		return fmt.Errorf("MERGERAIL_CONFLICT_RESOLVER must be noop or lockfile: %q", c.ConflictResolver)
 	}
 	if err := validateTrustedProxies(c.TrustedProxies); err != nil {
+		return err
+	}
+	if err := validateNotifyAllowedHosts(c.NotifyAllowedHosts); err != nil {
 		return err
 	}
 	return nil
@@ -354,6 +380,47 @@ func validateTrustedProxies(proxies []string) error {
 		}
 		if _, _, err := net.ParseCIDR(entry); err != nil {
 			return fmt.Errorf("MERGERAIL_TRUSTED_PROXIES: invalid IP or CIDR %q", entry)
+		}
+	}
+	return nil
+}
+
+var allowedHostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
+
+func parseNotifyAllowedHosts(raw string) []string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	parts := strings.Split(trimmed, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		s := strings.TrimSpace(p)
+		if s == "" {
+			continue
+		}
+		if strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") {
+			s = s[1 : len(s)-1]
+		}
+		out = append(out, s)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func validateNotifyAllowedHosts(entries []string) error {
+	for _, entry := range entries {
+		if _, err := netip.ParseAddr(entry); err == nil {
+			continue
+		}
+		if _, err := netip.ParsePrefix(entry); err == nil {
+			continue
+		}
+		host := strings.TrimSuffix(entry, ".")
+		if host == "" || strings.Contains(host, "..") || !allowedHostnamePattern.MatchString(host) {
+			return fmt.Errorf("MERGERAIL_NOTIFY_ALLOWED_HOSTS: invalid host, IP, or CIDR %q", entry)
 		}
 	}
 	return nil

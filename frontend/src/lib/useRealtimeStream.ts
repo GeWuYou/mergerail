@@ -8,7 +8,7 @@ const TOPIC_QUERY_KEYS: Record<RealtimeTopic, readonly (readonly string[])[]> = 
   queues: [['queues'], ['queue-history'], ['queue-item-diagnostics']],
   events: [['events'], ['dashboard-recent-events']],
   audit: [['security-audit-logs']],
-  analytics: [['analytics'], ['flaky-jobs'], ['runners'], ['webhook-deliveries']],
+  analytics: [['analytics'], ['flaky-jobs'], ['runners'], ['webhook-deliveries'], ['webhook-delivery-detail']],
   repos: [['repos'], ['repos-available'], ['repo-onboarding']],
   policies: [
     ['policy-global'],
@@ -19,30 +19,32 @@ const TOPIC_QUERY_KEYS: Record<RealtimeTopic, readonly (readonly string[])[]> = 
     ['policy-simulator-repos'],
   ],
   settings: [['system-settings'], ['notification-channels'], ['notification-deliveries'], ['system-backups']],
-  access: [['access-users'], ['roles'], ['access-sessions'], ['access-tokens'], ['access-passkeys'], ['auth']],
+  access: [
+    ['access-users'],
+    ['roles'],
+    ['permissions'],
+    ['access-sessions'],
+    ['access-tokens'],
+    ['access-passkeys'],
+    ['auth'],
+  ],
   update: [['system-update']],
 }
 
-const RECOVERY_QUERY_KEYS: readonly (readonly string[])[] = [
-  ['overview'],
-  ['queues'],
-  ['queue-history'],
-  ['events'],
-  ['security-audit-logs'],
-  ['dashboard-recent-events'],
-  ['analytics'],
-  ['repos'],
-  ['policy-global'],
-  ['policy-pools'],
-  ['policy-repos'],
-  ['system-settings'],
-  ['access-users'],
-  ['roles'],
-  ['access-sessions'],
-  ['access-tokens'],
-  ['access-passkeys'],
-  ['system-update'],
-]
+const RECOVERY_QUERY_KEYS: readonly (readonly string[])[] = (() => {
+  const seen = new Set<string>()
+  const result: (readonly string[])[] = []
+  for (const entries of Object.values(TOPIC_QUERY_KEYS)) {
+    for (const key of entries) {
+      const sig = key.join('\u0000')
+      if (!seen.has(sig)) {
+        seen.add(sig)
+        result.push(key)
+      }
+    }
+  }
+  return result
+})()
 
 const INVALIDATE_DEBOUNCE_MS = 150
 const CONNECTED_FALLBACK_POLL_MS = 60_000

@@ -25,7 +25,7 @@ const (
 // in foreign-key-safe order without touching active rows or referenced parent batches.
 func (s *Store) PruneTerminalQueueHistory(ctx context.Context, before time.Time) (prunedItems, prunedBatches int64, err error) {
 	cutoff := formatTime(before.UTC())
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -116,13 +116,13 @@ func (s *Store) EnforceDBSizeCap(ctx context.Context, maxBytes int64, minKeepBef
 		usedBytes = (pageCount - freelistCount) * pageSize
 	}
 
-	_, _ = s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	_, _ = s.writeDB.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
 	if s.isFileBacked() && totalBytes > maxBytes && freelistCount > 0 {
-		if _, vErr := s.db.ExecContext(ctx, `VACUUM`); vErr != nil {
+		if _, vErr := s.writeDB.ExecContext(ctx, `VACUUM`); vErr != nil {
 			return out, vErr
 		}
 		out.Vacuumed = true
-		_, _ = s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+		_, _ = s.writeDB.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
 	}
 	if pc, ps, _, statErr := s.readDBPageStats(ctx); statErr == nil {
 		out.TotalBytesAfter = pc * ps
@@ -145,7 +145,7 @@ func (r sizeCapChunkResult) total() int64 {
 
 func (s *Store) pruneSizeCapChunk(ctx context.Context, cutoff string) (sizeCapChunkResult, error) {
 	var out sizeCapChunkResult
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.writeDB.ExecContext(ctx, `
 		DELETE FROM webhook_deliveries
 		WHERE id IN (
 			SELECT id FROM webhook_deliveries
@@ -158,7 +158,7 @@ func (s *Store) pruneSizeCapChunk(ctx context.Context, cutoff string) (sizeCapCh
 	}
 	out.webhooks, _ = res.RowsAffected()
 
-	res, err = s.db.ExecContext(ctx, `
+	res, err = s.writeDB.ExecContext(ctx, `
 		DELETE FROM audit_events
 		WHERE id IN (
 			SELECT id FROM audit_events
@@ -171,7 +171,7 @@ func (s *Store) pruneSizeCapChunk(ctx context.Context, cutoff string) (sizeCapCh
 	}
 	out.audits, _ = res.RowsAffected()
 
-	res, err = s.db.ExecContext(ctx, `
+	res, err = s.writeDB.ExecContext(ctx, `
 		DELETE FROM security_audit_logs
 		WHERE id IN (
 			SELECT id FROM security_audit_logs
@@ -190,7 +190,7 @@ func (s *Store) pruneSizeCapChunk(ctx context.Context, cutoff string) (sizeCapCh
 	}
 	out.authSessions = authPruned
 
-	res, err = s.db.ExecContext(ctx, `
+	res, err = s.writeDB.ExecContext(ctx, `
 		DELETE FROM queue_items
 		WHERE id IN (
 			SELECT id FROM queue_items
@@ -207,7 +207,7 @@ func (s *Store) pruneSizeCapChunk(ctx context.Context, cutoff string) (sizeCapCh
 	}
 	out.items, _ = res.RowsAffected()
 
-	res, err = s.db.ExecContext(ctx, `
+	res, err = s.writeDB.ExecContext(ctx, `
 		DELETE FROM queue_batches
 		WHERE id IN (
 			SELECT id FROM queue_batches qb
@@ -226,7 +226,7 @@ func (s *Store) pruneSizeCapChunk(ctx context.Context, cutoff string) (sizeCapCh
 }
 
 func (s *Store) pruneSizeCapAuthSessions(ctx context.Context, cutoff string) (int64, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -266,13 +266,13 @@ func (s *Store) pruneSizeCapAuthSessions(ctx context.Context, cutoff string) (in
 }
 
 func (s *Store) readDBPageStats(ctx context.Context) (pageCount, pageSize, freelistCount int64, err error) {
-	if err = s.db.QueryRowContext(ctx, `PRAGMA page_count`).Scan(&pageCount); err != nil {
+	if err = s.readDB.QueryRowContext(ctx, `PRAGMA page_count`).Scan(&pageCount); err != nil {
 		return 0, 0, 0, err
 	}
-	if err = s.db.QueryRowContext(ctx, `PRAGMA page_size`).Scan(&pageSize); err != nil {
+	if err = s.readDB.QueryRowContext(ctx, `PRAGMA page_size`).Scan(&pageSize); err != nil {
 		return 0, 0, 0, err
 	}
-	if err = s.db.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&freelistCount); err != nil {
+	if err = s.readDB.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&freelistCount); err != nil {
 		return 0, 0, 0, err
 	}
 	return pageCount, pageSize, freelistCount, nil

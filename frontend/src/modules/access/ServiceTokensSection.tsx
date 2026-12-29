@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { AppSegmentedControl } from '@gewuyou/gkit-ui'
 import { ChevronDown, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { APITokenView, UserRole } from '@/api/client'
 import { AppDataTable, type DataTableColumn } from '@/components/data'
@@ -275,36 +276,23 @@ export function ServiceTokensSection({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {tokens.length > 0 && (
-              <div
-                data-testid="tokens-status-filter"
-                className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)] p-0.5"
-              >
-                <button
-                  type="button"
-                  aria-pressed={filter === 'active'}
-                  onClick={() => setFilter('active')}
-                  className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
-                    filter === 'active'
-                      ? 'bg-[var(--app-surface)] text-[var(--app-primary-text)] shadow-2xs'
-                      : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
-                  )}
-                >
-                  {t.access.tokensFilterActive.replace('{count}', String(activeTokens.length))}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={filter === 'all'}
-                  onClick={() => setFilter('all')}
-                  className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
-                    filter === 'all'
-                      ? 'bg-[var(--app-surface)] text-[var(--app-primary-text)] shadow-2xs'
-                      : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
-                  )}
-                >
-                  {t.access.tokensFilterAll.replace('{count}', String(tokens.length))}
-                </button>
+              <div data-testid="tokens-status-filter">
+                <AppSegmentedControl
+                  value={filter}
+                  onValueChange={setFilter}
+                  size="xs"
+                  ariaLabel={t.access.tabTokens}
+                  options={[
+                    {
+                      value: 'active',
+                      label: t.access.tokensFilterActive.replace('{count}', String(activeTokens.length)),
+                    },
+                    {
+                      value: 'all',
+                      label: t.access.tokensFilterAll.replace('{count}', String(tokens.length)),
+                    },
+                  ]}
+                />
               </div>
             )}
             <Button type="button" size="sm" onClick={onCreateClick} data-testid="open-create-token-btn">

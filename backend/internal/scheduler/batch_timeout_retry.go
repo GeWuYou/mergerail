@@ -37,9 +37,7 @@ func batchTimeoutRetryKey(batch domain.QueueBatch, itemByPR map[int]domain.Queue
 	})
 
 	var b strings.Builder
-	b.WriteString(strings.ToLower(batch.RepoFullName))
-	b.WriteByte('\x00')
-	b.WriteString(batch.BaseBranch)
+	b.WriteString(repoBranchLaneKey(batch.RepoFullName, batch.BaseBranch, batch.Lane))
 	for _, m := range members {
 		b.WriteByte('\x00')
 		b.WriteString(strconv.Itoa(m.pr))
@@ -72,9 +70,9 @@ func (e *Engine) clearBatchTimeoutRetry(batch domain.QueueBatch, itemByPR map[in
 	delete(ts.batchTimeoutRetries, key)
 }
 
-func (e *Engine) clearBatchTimeoutRetriesForBranch(fullName, baseBranch string) {
+func (e *Engine) clearBatchTimeoutRetriesForBranch(fullName, baseBranch, lane string) {
 	ts := e.ensureTrainState()
-	prefix := strings.ToLower(fullName) + "\x00" + baseBranch + "\x00"
+	prefix := repoBranchLaneKey(fullName, baseBranch, lane) + "\x00"
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	for k := range ts.batchTimeoutRetries {

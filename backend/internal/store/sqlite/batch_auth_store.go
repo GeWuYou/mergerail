@@ -16,7 +16,7 @@ import (
 // GetOrCreateSystemSecret returns an existing system secret for key or atomically generates and persists one.
 func (s *Store) GetOrCreateSystemSecret(ctx context.Context, key string, generator func() (string, error)) (string, error) {
 	var existing string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM system_secrets WHERE key = ?`, key).Scan(&existing)
+	err := s.readDB.QueryRowContext(ctx, `SELECT value FROM system_secrets WHERE key = ?`, key).Scan(&existing)
 	if err == nil && existing != "" {
 		return existing, nil
 	}
@@ -27,13 +27,13 @@ func (s *Store) GetOrCreateSystemSecret(ctx context.Context, key string, generat
 	if err != nil {
 		return "", err
 	}
-	_, err = s.db.ExecContext(ctx,
+	_, err = s.writeDB.ExecContext(ctx,
 		`INSERT OR IGNORE INTO system_secrets (key, value, created_at) VALUES (?, ?, ?)`,
 		key, val, formatTime(time.Now().UTC()))
 	if err != nil {
 		return "", err
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT value FROM system_secrets WHERE key = ?`, key).Scan(&existing); err != nil {
+	if err := s.writeDB.QueryRowContext(ctx, `SELECT value FROM system_secrets WHERE key = ?`, key).Scan(&existing); err != nil {
 		return "", err
 	}
 	return existing, nil
@@ -47,7 +47,7 @@ func (s *Store) UpsertUserByExternal(ctx context.Context, u domain.User, default
 	if defaultRole == "" {
 		defaultRole = "viewer"
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.User{}, err
 	}
@@ -123,7 +123,7 @@ func (s *Store) UpsertUserByExternal(ctx context.Context, u domain.User, default
 // EnsureBreakGlassUser returns the built-in break-glass admin user, creating or re-enabling it as needed.
 func (s *Store) EnsureBreakGlassUser(ctx context.Context) (domain.User, error) {
 	now := time.Now().UTC()
-	adminRoleID, adminSlug, err := resolveRoleBySlug(ctx, s.db, "admin")
+	adminRoleID, adminSlug, err := resolveRoleBySlug(ctx, s.writeDB, "admin")
 	if err != nil {
 		if !errors.Is(err, domain.ErrRoleNotFound) {
 			return domain.User{}, err
@@ -132,12 +132,12 @@ func (s *Store) EnsureBreakGlassUser(ctx context.Context) (domain.User, error) {
 		adminSlug = "admin"
 	}
 	var id string
-	err = s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE source = 'break_glass' AND lower(username) = 'admin-token' LIMIT 1`).Scan(&id)
+	err = s.writeDB.QueryRowContext(ctx, `SELECT id FROM users WHERE source = 'break_glass' AND lower(username) = 'admin-token' LIMIT 1`).Scan(&id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return domain.User{}, err
 	}
 	if id != "" {
-		_, _ = s.db.ExecContext(ctx, `UPDATE users SET role = ?, role_id = ?, disabled = 0, last_login_at = ?, updated_at = ? WHERE id = ?`,
+		_, _ = s.writeDB.ExecContext(ctx, `UPDATE users SET role = ?, role_id = ?, disabled = 0, last_login_at = ?, updated_at = ? WHERE id = ?`,
 			adminSlug, adminRoleID, formatTime(now), formatTime(now), id)
 		got, err := s.GetUserByID(ctx, id)
 		if err != nil {
@@ -152,7 +152,7 @@ func (s *Store) EnsureBreakGlassUser(ctx context.Context) (domain.User, error) {
 	if err != nil {
 		return domain.User{}, err
 	}
-	if _, err = s.db.ExecContext(ctx, `
+	if _, err = s.writeDB.ExecContext(ctx, `
 		INSERT INTO users (id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at)
 		VALUES (?, 'admin-token', 'Admin Token', '', '', 'break_glass', 'break-glass-admin', ?, ?, 0, ?, ?, ?)`,
 		newID, adminSlug, adminRoleID, formatTime(now), formatTime(now), formatTime(now)); err != nil {
@@ -170,7 +170,7 @@ func (s *Store) EnsureBreakGlassUser(ctx context.Context) (domain.User, error) {
 
 // GetUserByID fetches a user by ID, returning nil when not found.
 func (s *Store) GetUserByID(ctx context.Context, id string) (*domain.User, error) {
-	return getUserByIDQuery(ctx, s.db, id)
+	return getUserByIDQuery(ctx, s.readDB, id)
 }
 
 func getUserByIDQuery(ctx context.Context, q sqlRowQuerier, id string) (*domain.User, error) {
@@ -196,7 +196,7 @@ func getUserByIDQuery(ctx context.Context, q sqlRowQuerier, id string) (*domain.
 
 // ListUsers returns all users ordered by ID.
 func (s *Store) ListUsers(ctx context.Context) ([]domain.User, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at
 		FROM users ORDER BY id ASC`)
 	if err != nil {
@@ -222,7 +222,7 @@ func (s *Store) ListUsers(ctx context.Context) ([]domain.User, error) {
 
 // UpdateUserRoleAndStatus updates a user's role and disabled state while preventing removal of the last active admin.
 func (s *Store) UpdateUserRoleAndStatus(ctx context.Context, id string, role string, disabled bool) (domain.User, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.User{}, err
 	}
@@ -285,7 +285,7 @@ func (s *Store) SaveUserGiteaOAuthToken(ctx context.Context, userID string, acce
 	if expiresAt != nil && !expiresAt.IsZero() {
 		expStr = formatTime(*expiresAt)
 	}
-	_, err := s.db.ExecContext(ctx,
+	_, err := s.writeDB.ExecContext(ctx,
 		`UPDATE users SET gitea_access_token_enc = ?, gitea_refresh_token_enc = ?, gitea_token_expires_at = ?, updated_at = ? WHERE id = ?`,
 		accessEnc, refreshEnc, expStr, formatTime(time.Now().UTC()), userID)
 	return err
@@ -294,7 +294,7 @@ func (s *Store) SaveUserGiteaOAuthToken(ctx context.Context, userID string, acce
 // GetUserGiteaOAuthToken loads encrypted Gitea OAuth tokens and expiration for a user.
 func (s *Store) GetUserGiteaOAuthToken(ctx context.Context, userID string) (string, string, *time.Time, error) {
 	var accessEnc, refreshEnc, expStr string
-	err := s.db.QueryRowContext(ctx,
+	err := s.readDB.QueryRowContext(ctx,
 		`SELECT gitea_access_token_enc, gitea_refresh_token_enc, gitea_token_expires_at FROM users WHERE id = ?`,
 		userID).Scan(&accessEnc, &refreshEnc, &expStr)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -334,7 +334,7 @@ func (s *Store) CreateUser(ctx context.Context, u domain.User) (domain.User, err
 	}
 	now := formatTime(time.Now().UTC())
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.User{}, err
 	}
@@ -374,7 +374,7 @@ func (s *Store) CreateUser(ctx context.Context, u domain.User) (domain.User, err
 
 // DeleteUser atomically deletes a user while preventing deletion of the last active administrator.
 func (s *Store) DeleteUser(ctx context.Context, id string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

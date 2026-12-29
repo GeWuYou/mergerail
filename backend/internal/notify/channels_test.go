@@ -182,7 +182,9 @@ func TestAllSevenChannelKindsNativeFormattingAndSigning(t *testing.T) {
 	smtpAddr, getSMTP := startMockSMTPServer(t)
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	notifier := notify.NewWebhookNotifier(logger, srv.Client()).WithStore(st)
+	notifier := notify.NewWebhookNotifier(logger, srv.Client()).
+		WithAllowedHosts([]string{"127.0.0.1", "::1"}).
+		WithStore(st)
 
 	channels := []domain.NotificationChannel{
 		{
@@ -370,7 +372,9 @@ func TestMultiChannelGlobFilteringAndLegacyDualDispatch(t *testing.T) {
 	seedGlobDispatchChannels(ctx, t, st, srv.URL)
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	notifier := notify.NewWebhookNotifier(logger, srv.Client()).WithStore(st)
+	notifier := notify.NewWebhookNotifier(logger, srv.Client()).
+		WithAllowedHosts([]string{"127.0.0.1", "::1"}).
+		WithStore(st)
 	settings := domain.DefaultSystemSettings()
 	settings.NotifyWebhookURL = srv.URL + "/legacy"
 	settings.NotifyEvents = []string{domain.NotifyEventPREjected}
@@ -471,7 +475,9 @@ func TestChannelRetryOn503AndSSRFBlockingAndLedgerPersistence(t *testing.T) {
 	defer flakySrv.Close()
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	notifier := notify.NewWebhookNotifier(logger, flakySrv.Client()).WithStore(st)
+	notifier := notify.NewWebhookNotifier(logger, flakySrv.Client()).
+		WithAllowedHosts([]string{"127.0.0.1", "::1"}).
+		WithStore(st)
 
 	flakyCh, err := st.CreateNotificationChannel(ctx, domain.NotificationChannel{
 		Name:      "flaky-slack",

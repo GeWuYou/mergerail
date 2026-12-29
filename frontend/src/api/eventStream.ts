@@ -1,4 +1,4 @@
-import { ensureFreshAccessToken, getAccessToken, refreshSessionOnce, subscribeAuthChange } from './client'
+import { ensureFreshAccessToken, getAccessToken, refreshSessionWithOutcome, subscribeAuthChange } from './client'
 
 export type RealtimeTopic =
   'overview' | 'queues' | 'events' | 'audit' | 'analytics' | 'repos' | 'policies' | 'settings' | 'access' | 'update'
@@ -77,6 +77,7 @@ export function connectEventStream(options: ConnectEventStreamOptions): () => vo
   let watchdogTimer: ReturnType<typeof setTimeout> | null = null
   let retryDelayMs = initialRetryMs
   let hasConnectedOnce = false
+  let isConnected = false
 
   const clearTimers = () => {
     if (retryTimer !== null) {
@@ -91,6 +92,7 @@ export function connectEventStream(options: ConnectEventStreamOptions): () => vo
 
   const abortActive = () => {
     clearTimers()
+    isConnected = false
     if (controller) {
       controller.abort()
       controller = null
@@ -157,11 +159,13 @@ export function connectEventStream(options: ConnectEventStreamOptions): () => vo
           void openStream()
           return
         }
-        const refreshed = await refreshSessionOnce()
+        const outcome = await refreshSessionWithOutcome()
         if (disposed || controller !== activeController) return
-        if (refreshed) {
+        if (outcome.status === 'ok' && outcome.data) {
           retryDelayMs = initialRetryMs
           void openStream()
+        } else if (outcome.status === 'transient_error') {
+          scheduleReconnect()
         } else {
           options.onStatus('idle')
         }
@@ -191,6 +195,7 @@ export function connectEventStream(options: ConnectEventStreamOptions): () => vo
         resetWatchdog(activeController)
         if (eventName === 'connected') {
           hasConnectedOnce = true
+          isConnected = true
           retryDelayMs = initialRetryMs
           options.onStatus('connected')
           options.onConnected?.(parseTopics(payload.topics))
@@ -234,10 +239,12 @@ export function connectEventStream(options: ConnectEventStreamOptions): () => vo
       }
 
       if (!disposed && controller === activeController) {
+        isConnected = false
         scheduleReconnect()
       }
     } catch {
       if (disposed || controller !== activeController) return
+      isConnected = false
       scheduleReconnect()
     }
   }
@@ -253,6 +260,9 @@ export function connectEventStream(options: ConnectEventStreamOptions): () => vo
     }
     if (ev.type === 'refreshed') {
       stoppedUnavailable = false
+      if (isConnected && controller !== null && !controller.signal.aborted) {
+        return
+      }
       retryDelayMs = initialRetryMs
       void openStream()
     }

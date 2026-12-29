@@ -43,7 +43,7 @@ func buildTestSnapshot() ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("migrate sqlite snapshot: %w", err)
 	}
-	if _, err := st.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+	if _, err := st.writeDB.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("checkpoint sqlite snapshot: %w", err)
 	}

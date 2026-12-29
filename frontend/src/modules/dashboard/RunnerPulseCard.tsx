@@ -3,6 +3,7 @@ import type { RunnerProbeScope, RunnerTopologyResponse } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { DomainCard } from '@/components/ui/card'
 import { AppHoverPopover, Skeleton } from '@/components/ui/controls'
+import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
 import { cn, formatDuration, formatNumber, formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -10,6 +11,8 @@ import { useUIStore } from '@/stores/uiStore'
 interface RunnerPulseCardProps {
   topology?: RunnerTopologyResponse
   isLoading: boolean
+  isError?: boolean
+  onRetry?: () => void
 }
 
 function scopeBadgeMeta(
@@ -28,7 +31,7 @@ function scopeBadgeMeta(
   }
 }
 
-export function RunnerPulseCard({ topology, isLoading }: RunnerPulseCardProps) {
+export function RunnerPulseCard({ topology, isLoading, isError = false, onRetry }: RunnerPulseCardProps) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const scope = topology?.probe_scope ?? 'unavailable'
@@ -56,7 +59,9 @@ export function RunnerPulseCard({ topology, isLoading }: RunnerPulseCardProps) {
         </div>
       }
     >
-      {isLoading && !topology ? (
+      {isError && !topology ? (
+        <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
+      ) : isLoading && !topology ? (
         <div className="grid grid-cols-2 gap-2.5">
           <Skeleton className="h-16 w-full rounded-xl" />
           <Skeleton className="h-16 w-full rounded-xl" />

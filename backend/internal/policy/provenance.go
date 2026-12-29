@@ -130,6 +130,7 @@ func ComputePolicyProvenance(
 		provPtrField("speculative_depth", defaults.SpeculativeDepth, global.SpeculativeDepth, layers, func(o *domain.RepoOverride) *int { return o.SpeculativeDepth }),
 		provPtrField("runner_backpressure_enabled", defaults.RunnerBackpressureEnabled, global.RunnerBackpressureEnabled, layers, func(o *domain.RepoOverride) *bool { return o.RunnerBackpressureEnabled }),
 		provPtrField("runner_backpressure_waiting_threshold", defaults.RunnerBackpressureWaitingThreshold, global.RunnerBackpressureWaitingThreshold, layers, func(o *domain.RepoOverride) *int { return o.RunnerBackpressureWaitingThreshold }),
+		provLanesField("lanes", layers),
 	)
 	return out
 }
@@ -244,6 +245,24 @@ func provFreezeWindowsField(
 		}
 		if len(l.override.FreezeWindows) > 0 {
 			val = cloneFreezeSlice(l.override.FreezeWindows)
+			src = l.source
+		}
+	}
+	return domain.PolicyFieldProvenance{Field: field, Value: val, Source: src}
+}
+
+func provLanesField(
+	field string,
+	layers []overrideLayer,
+) domain.PolicyFieldProvenance {
+	val := []domain.QueueLane{}
+	src := ProvenanceDefault
+	for _, l := range layers {
+		if l.override == nil {
+			continue
+		}
+		if len(l.override.Lanes) > 0 {
+			val = domain.CloneQueueLanes(l.override.Lanes)
 			src = l.source
 		}
 	}

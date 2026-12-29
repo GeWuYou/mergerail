@@ -110,3 +110,33 @@ func TestPruneIdleRepoCachesSkipsBusyAndEnforcesLRUSizeBudget(t *testing.T) {
 		t.Fatalf("newer idle repo cache should remain once total <= budget")
 	}
 }
+
+func TestPruneIdleRepoCachesNeverEvictsReservedAutoResolveDirs(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	eng, _, _, _ := newTestHarness(t, gp, nil)
+
+	ctx := context.Background()
+	now := time.Now().UTC()
+	maint := &fakeCacheMaintainer{
+		entries: map[string]gitops.CacheDirEntry{
+			"auto-resolve":     {DirName: "auto-resolve", SizeBytes: 400, ModTime: now.Add(-2 * time.Hour)},
+			"mq-resolve-12345": {DirName: "mq-resolve-12345", SizeBytes: 400, ModTime: now.Add(-2 * time.Hour)},
+			"orphan__deleted":  {DirName: "orphan__deleted", SizeBytes: 300, ModTime: now.Add(-2 * time.Hour)},
+		},
+		shrinkOnGC: map[string]int64{},
+	}
+	eng.WithGitBuilder(maint)
+	eng.maxGitCacheBytes = 100
+
+	eng.pruneIdleRepoCaches(ctx, now)
+
+	if len(maint.evicted) != 1 || maint.evicted[0] != "orphan__deleted" {
+		t.Fatalf("expected only orphan__deleted evicted while preserving auto-resolve dirs, got %v", maint.evicted)
+	}
+	for _, keep := range []string{"auto-resolve", "mq-resolve-12345"} {
+		if _, ok := maint.entries[keep]; !ok {
+			t.Fatalf("expected reserved auto-resolve dir %q to remain untouched", keep)
+		}
+	}
+}

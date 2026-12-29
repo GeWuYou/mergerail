@@ -20,7 +20,8 @@ type availableRepoEntry struct {
 
 // ListRepos returns diagnostics for all repositories accessible to the merge queue bot.
 func (s *Server) ListRepos(ctx context.Context, _ generated.ListReposRequestObject) (generated.ListReposResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapReposRead); err != nil {
+	actor, err := s.authorize(ctx, auth.CapReposRead)
+	if err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
@@ -30,6 +31,9 @@ func (s *Server) ListRepos(ctx context.Context, _ generated.ListReposRequestObje
 	}
 	out := make([]generated.RepoDiagnostic, 0, len(diags))
 	for _, d := range diags {
+		if !actor.AllowsRepo(d.FullName) {
+			continue
+		}
 		out = append(out, s.toRepoDiagnosticDTO(d))
 	}
 	return generated.ListRepos200JSONResponse{Repos: out}, nil
@@ -60,6 +64,9 @@ func (s *Server) ListAvailableRepos(ctx context.Context, request generated.ListA
 	gp := s.policy.Global()
 	out := make([]generated.AvailableRepo, 0, len(merged))
 	for _, entry := range merged {
+		if !actor.AllowsRepo(entry.repo.FullName) {
+			continue
+		}
 		if !matchesAvailableRepoQuery(entry.repo, query) {
 			continue
 		}

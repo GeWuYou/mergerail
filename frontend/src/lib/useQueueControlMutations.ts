@@ -49,9 +49,9 @@ export function useQueueControlMutations({
   })
 
   const ejectMut = useMutation({
-    mutationFn: ({ full, pr }: { full: string; pr: number }) => {
+    mutationFn: ({ full, pr, reason }: { full: string; pr: number; reason?: string }) => {
       const [o, r] = splitRepoFullName(full)
-      return api.ejectItem(o, r, pr)
+      return api.ejectItem(o, r, pr, reason)
     },
     onSuccess: () => {
       onEjected()

@@ -50,8 +50,8 @@ func TestMCP2025CapabilitiesAnnotationsAndCapabilityFiltering(t *testing.T) {
 	if err := json.Unmarshal(listRaw, &listResp); err != nil {
 		t.Fatal(err)
 	}
-	if len(listResp.Result.Tools) != 70 {
-		t.Fatalf("expected 70 tools for nil actor, got %d", len(listResp.Result.Tools))
+	if len(listResp.Result.Tools) != 79 {
+		t.Fatalf("expected 79 tools for nil actor, got %d", len(listResp.Result.Tools))
 	}
 	for _, td := range listResp.Result.Tools {
 		if td.Annotations == nil || td.Annotations.ReadOnlyHint == nil || td.Annotations.DestructiveHint == nil || td.Annotations.IdempotentHint == nil || td.Annotations.OpenWorldHint == nil {
@@ -80,7 +80,7 @@ func TestMCP2025CapabilitiesAnnotationsAndCapabilityFiltering(t *testing.T) {
 	if !seen["mq_get_overview"] || !seen["mq_get_flaky_jobs"] || !seen["mq_simulate_policy"] {
 		t.Fatalf("viewer should see read-only tools")
 	}
-	for _, forbidden := range []string{"mq_patch_policy", "mq_update_settings", "mq_operate_queue", "mq_replay_webhook_delivery", "mq_list_system_backups"} {
+	for _, forbidden := range []string{"mq_patch_policy", "mq_update_settings", "mq_reconcile_repo", "mq_eject_pr", "mq_abort_batch", "mq_sync_repo_labels", "mq_replay_webhook_delivery", "mq_list_system_backups"} {
 		if seen[forbidden] {
 			t.Fatalf("viewer should NOT see privileged tool %q", forbidden)
 		}
@@ -94,22 +94,22 @@ func TestMCP2025ViewerDryRunForbidden(t *testing.T) {
 		Role:         auth.RoleViewer,
 		Capabilities: auth.CapabilitiesForRole(auth.RoleViewer),
 	})
-	deniedRaw, _, _, _, _ := srv.HandleMessage(viewerCtx, []byte(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"mq_patch_policy","arguments":{"dry_run":true}}}`))
+	deniedRaw, _, _, _, _ := srv.HandleMessage(viewerCtx, []byte(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"mq_patch_policy","arguments":{"preview_only":true}}}`))
 	var deniedResp struct {
-		Result toolCallResult `json:"result"`
+		Error *struct {
+			Code    int                 `json:"code"`
+			Message string              `json:"message"`
+			Data    structuredToolError `json:"data"`
+		} `json:"error"`
 	}
 	if err := json.Unmarshal(deniedRaw, &deniedResp); err != nil {
 		t.Fatal(err)
 	}
-	if !deniedResp.Result.IsError || len(deniedResp.Result.Content) == 0 {
-		t.Fatalf("expected viewer mq_patch_policy dry_run to fail with 403, got %+v", deniedResp.Result)
+	if deniedResp.Error == nil || deniedResp.Error.Code != rpcErrCodeForbidden {
+		t.Fatalf("expected JSON-RPC -32003 forbidden error for viewer mq_patch_policy preview_only, got %s", string(deniedRaw))
 	}
-	var errPayload structuredToolError
-	if err := json.Unmarshal([]byte(deniedResp.Result.Content[0].Text), &errPayload); err != nil {
-		t.Fatalf("expected structured error JSON, got %q: %v", deniedResp.Result.Content[0].Text, err)
-	}
-	if errPayload.Code != "forbidden" || errPayload.MissingCapability != "policies.write" {
-		t.Fatalf("unexpected viewer denial payload: %+v", errPayload)
+	if deniedResp.Error.Data.Code != "forbidden" || deniedResp.Error.Data.MissingCapability != "policies.write" {
+		t.Fatalf("unexpected viewer denial payload: %+v", deniedResp.Error.Data)
 	}
 }
 
@@ -209,27 +209,27 @@ func assertMCPResourcesAndPrompts(t *testing.T, srv *Server) {
 
 func assertMCPDryRunTools(t *testing.T, srv *Server, mutations *atomic.Int32) {
 	t.Helper()
-	dryRunCalls := []struct {
+	previewCalls := []struct {
 		name string
 		args string
 	}{
-		{"mq_patch_policy", `{"dry_run":true,"batch_enabled":true}`},
-		{"mq_set_repo_override", `{"repo":"acme/app","dry_run":true,"paused":true}`},
-		{"mq_link_repo", `{"repo":"acme/app","dry_run":true,"sync_labels":true}`},
-		{"mq_update_settings", `{"dry_run":true,"log_level":"debug"}`},
+		{"mq_patch_policy", `{"preview_only":true,"batch_enabled":true,"dry_run":true}`},
+		{"mq_set_repo_override", `{"repo":"acme/app","preview_only":true,"paused":true,"dry_run":true}`},
+		{"mq_link_repo", `{"repo":"acme/app","preview_only":true,"sync_labels":true,"dry_run":true}`},
+		{"mq_update_settings", `{"preview_only":true,"log_level":"debug"}`},
 	}
-	for _, tc := range dryRunCalls {
+	for _, tc := range previewCalls {
 		res := invokeMCPTool(t, srv, tc.name, tc.args)
 		if res.IsError || res.StructuredContent == nil {
-			t.Fatalf("dry_run %s failed: %+v", tc.name, res)
+			t.Fatalf("preview_only %s failed: %+v", tc.name, res)
 		}
 		sc, ok := res.StructuredContent.(map[string]any)
-		if !ok || sc["dry_run"] != true || sc["action"] != tc.name || sc["before"] == nil || sc["after"] == nil || sc["changes"] == nil {
-			t.Fatalf("unexpected dry_run structuredContent for %s: %+v", tc.name, res.StructuredContent)
+		if !ok || sc["preview_only"] != true || sc["action"] != tc.name || sc["before"] == nil || sc["after"] == nil || sc["changes"] == nil {
+			t.Fatalf("unexpected preview_only structuredContent for %s: %+v", tc.name, res.StructuredContent)
 		}
 	}
 	if mutations.Load() != 0 {
-		t.Fatalf("expected 0 mutations during dry_run calls, got %d", mutations.Load())
+		t.Fatalf("expected 0 mutations during preview_only calls, got %d", mutations.Load())
 	}
 }
 

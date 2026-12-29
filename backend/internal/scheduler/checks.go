@@ -385,23 +385,48 @@ func firstNonEmptyStatusURL(statusByCtx map[string]forge.CommitStatus) string {
 }
 
 func matchBranchRule(pattern, branch string) bool {
-	if pattern == "" || pattern == branch {
+	p := strings.TrimSpace(pattern)
+	b := strings.TrimSpace(branch)
+	if p == "" || b == "" {
+		return false
+	}
+	if p == b {
 		return true
 	}
-	ok, err := path.Match(pattern, branch)
-	return err == nil && ok
+	return matchSlashAwareGlob(p, b)
 }
 
 func findStatus(m map[string]forge.CommitStatus, pattern string) (forge.CommitStatus, bool) {
+	if pattern == "" {
+		return forge.CommitStatus{}, false
+	}
 	if st, ok := m[pattern]; ok {
 		return st, true
 	}
-	for k, st := range m {
-		if ok, err := path.Match(pattern, k); err == nil && ok {
-			return st, true
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if matchSlashAwareGlob(pattern, k) {
+			return m[k], true
 		}
 	}
 	return forge.CommitStatus{}, false
+}
+
+// matchSlashAwareGlob matches glob patterns (*, ?, [...]) across '/' separators so rules
+// like "*", "release/*", and "CI / *" match nested branch names and commit status contexts.
+func matchSlashAwareGlob(pattern, value string) bool {
+	if !strings.ContainsRune(pattern, '\x00') && !strings.ContainsRune(value, '\x00') {
+		p := strings.ReplaceAll(pattern, "/", "\x00")
+		v := strings.ReplaceAll(value, "/", "\x00")
+		ok, err := path.Match(p, v)
+		return err == nil && ok
+	}
+	ok, err := path.Match(pattern, value)
+	return err == nil && ok
 }
 
 func isFailureStatus(s string) bool {

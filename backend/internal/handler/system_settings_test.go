@@ -63,7 +63,7 @@ func newSystemSettingsTestFixture(t *testing.T) systemSettingsTestFixture {
 	}))
 	t.Cleanup(hookSrv.Close)
 
-	notifier := notify.NewWebhookNotifier(logger, hookSrv.Client())
+	notifier := notify.NewWebhookNotifier(logger, hookSrv.Client()).WithAllowedHosts([]string{"127.0.0.1", "::1"})
 	notifier.ApplySettings(settingsMgr.Current())
 	settingsMgr.OnChange(notifier.ApplySettings)
 

@@ -13,13 +13,14 @@ import (
 
 // ListRunners returns the latest cached Forge Actions runner topology and job backlog snapshot.
 func (s *Server) ListRunners(ctx context.Context, _ generated.ListRunnersRequestObject) (generated.ListRunnersResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
+	actor, err := s.authorize(ctx, auth.CapDashboardRead)
+	if err != nil {
 		return nil, err
 	}
-	return generated.ListRunners200JSONResponse(s.currentRunnerTopologyDTO()), nil
+	return generated.ListRunners200JSONResponse(s.currentRunnerTopologyDTOForScope(actor.AllowedRepos)), nil
 }
 
-func (s *Server) currentRunnerTopologyDTO() generated.RunnerTopologyResponse {
+func (s *Server) currentRunnerTopologyDTOForScope(allowedRepos []string) generated.RunnerTopologyResponse {
 	mon := s.runnerMon
 	if mon == nil && s.engine != nil {
 		mon = s.engine.RunnerMonitor()
@@ -28,12 +29,12 @@ func (s *Server) currentRunnerTopologyDTO() generated.RunnerTopologyResponse {
 		return toRunnerTopologyDTO(runnermon.Snapshot{
 			ProbeScope: runnermon.ScopeUnavailable,
 			ObservedAt: time.Now().UTC(),
-		})
+		}, allowedRepos)
 	}
-	return toRunnerTopologyDTO(mon.Snapshot())
+	return toRunnerTopologyDTO(mon.Snapshot(), allowedRepos)
 }
 
-func toRunnerTopologyDTO(snap runnermon.Snapshot) generated.RunnerTopologyResponse {
+func toRunnerTopologyDTO(snap runnermon.Snapshot, allowedRepos []string) generated.RunnerTopologyResponse {
 	scope := snap.ProbeScope
 	if scope == "" {
 		scope = runnermon.ScopeUnavailable
@@ -78,13 +79,33 @@ func toRunnerTopologyDTO(snap runnermon.Snapshot) generated.RunnerTopologyRespon
 	}
 
 	repoBacklogs := make([]generated.RunnerRepoBacklog, 0, len(snap.RepoBacklogs))
+	scopedWaiting := 0
+	scopedRunning := 0
+	scopedMaxWait := 0
 	for _, rb := range snap.RepoBacklogs {
+		if len(allowedRepos) > 0 && !domain.MatchAnyRepoPattern(allowedRepos, rb.RepoFullName) {
+			continue
+		}
 		repoBacklogs = append(repoBacklogs, generated.RunnerRepoBacklog{
 			RepoFullName: rb.RepoFullName,
 			WaitingJobs:  rb.WaitingJobs,
 			RunningJobs:  rb.RunningJobs,
 			MaxWaitSec:   rb.MaxWaitSec,
 		})
+		scopedWaiting += rb.WaitingJobs
+		scopedRunning += rb.RunningJobs
+		if rb.MaxWaitSec > scopedMaxWait {
+			scopedMaxWait = rb.MaxWaitSec
+		}
+	}
+
+	waitingTotal := snap.WaitingJobsTotal
+	runningTotal := snap.RunningJobsTotal
+	maxWaitSec := snap.MaxWaitSec
+	if len(allowedRepos) > 0 {
+		waitingTotal = scopedWaiting
+		runningTotal = scopedRunning
+		maxWaitSec = scopedMaxWait
 	}
 
 	return generated.RunnerTopologyResponse{
@@ -93,9 +114,9 @@ func toRunnerTopologyDTO(snap runnermon.Snapshot) generated.RunnerTopologyRespon
 		OnlineCount:      snap.OnlineCount,
 		OfflineCount:     snap.OfflineCount,
 		StaleCount:       snap.StaleCount,
-		WaitingJobsTotal: snap.WaitingJobsTotal,
-		RunningJobsTotal: snap.RunningJobsTotal,
-		MaxWaitSec:       snap.MaxWaitSec,
+		WaitingJobsTotal: waitingTotal,
+		RunningJobsTotal: runningTotal,
+		MaxWaitSec:       maxWaitSec,
 		Runners:          runners,
 		LabelBacklogs:    labelBacklogs,
 		RepoBacklogs:     repoBacklogs,

@@ -13,36 +13,37 @@ import (
 
 // GetOverview returns the dashboard overview summary, queue counts, and runner pool utilization.
 func (s *Server) GetOverview(ctx context.Context, _ generated.GetOverviewRequestObject) (generated.GetOverviewResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
+	actor, err := s.authorize(ctx, auth.CapDashboardRead)
+	if err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
-	ov, err := s.computeOverview(ctx)
+	ov, err := s.computeOverview(ctx, actor.AllowedRepos)
 	if err != nil {
 		return nil, err
 	}
 	return generated.GetOverview200JSONResponse(ov), nil
 }
 
-func (s *Server) computeOverview(ctx context.Context) (generated.OverviewResponse, error) {
+func (s *Server) computeOverview(ctx context.Context, allowedRepos []string) (generated.OverviewResponse, error) {
 	gp := s.policy.Global()
 	pools := s.policy.Pools()
-	openItems, err := s.store.ListOpenQueueItems(ctx)
+	openItems, err := s.store.ListOpenQueueItemsScoped(ctx, allowedRepos)
 	if err != nil {
 		return generated.OverviewResponse{}, err
 	}
-	activeBatches, err := s.store.ListActiveBatches(ctx)
+	activeBatches, err := s.store.ListActiveBatchesScoped(ctx, allowedRepos)
 	if err != nil {
 		return generated.OverviewResponse{}, err
 	}
 	resolvePool := func(repo string) *domain.RunnerPool { return policy.ResolveRunnerPool(pools, repo) }
 	since := time.Now().UTC().Add(-24 * time.Hour)
-	mergedDirect, _ := s.store.CountEventsSince(ctx, string(domain.QueueEventMerged), since)
-	mergedReconciled, _ := s.store.CountEventsSince(ctx, string(domain.QueueEventMergeReconciled), since)
+	mergedDirect, _ := s.store.CountEventsSinceScoped(ctx, string(domain.QueueEventMerged), since, allowedRepos)
+	mergedReconciled, _ := s.store.CountEventsSinceScoped(ctx, string(domain.QueueEventMergeReconciled), since, allowedRepos)
 	merged24h := mergedDirect + mergedReconciled
-	ejected24h, _ := s.store.CountEventsSince(ctx, string(domain.QueueEventEjected), since)
-	whStats, _ := s.store.GetWebhookStats(ctx, since)
-	knownRepos, _ := s.store.ListKnownRepos(ctx)
+	ejected24h, _ := s.store.CountEventsSinceScoped(ctx, string(domain.QueueEventEjected), since, allowedRepos)
+	whStats, _ := s.store.GetWebhookStatsScoped(ctx, since, allowedRepos)
+	knownRepos, _ := s.store.ListKnownReposScoped(ctx, allowedRepos)
 	managedRepos := 0
 	for _, kr := range knownRepos {
 		if gp.IsRepoAllowed(kr.FullName) {

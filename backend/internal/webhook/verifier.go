@@ -9,9 +9,10 @@ import (
 )
 
 // VerifySignature validates HMAC-SHA256 hex signatures from Gitea, Forgejo, and GitHub in constant time.
+// Empty secrets fail closed.
 func VerifySignature(secret string, payload []byte, headerSig string) bool {
 	if secret == "" {
-		return true
+		return false
 	}
 	sig := strings.TrimSpace(headerSig)
 	sig = strings.TrimPrefix(sig, "sha256=")
@@ -25,9 +26,10 @@ func VerifySignature(secret string, payload []byte, headerSig string) bool {
 }
 
 // VerifyGitLabToken validates GitLab's X-Gitlab-Token shared secret header in constant time.
+// Empty secrets fail closed.
 func VerifyGitLabToken(secret, headerToken string) bool {
 	if secret == "" {
-		return true
+		return false
 	}
 	token := strings.TrimSpace(headerToken)
 	if token == "" {

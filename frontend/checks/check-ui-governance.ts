@@ -1,6 +1,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import {
+  extractJsxOpeningTags,
+  findSingleArgFormatRelativeTimeCalls,
+  lineNumberAt,
+} from './jsx-tag-scanner'
 
 export type GovernanceRuleId =
   | 'i18n-key-parity'
@@ -97,60 +102,6 @@ export function checkI18nParity(
   return violations
 }
 
-function lineNumberAt(content: string, index: number): number {
-  let line = 1
-  for (let i = 0; i < index && i < content.length; i += 1) {
-    if (content.charCodeAt(i) === 10) line += 1
-  }
-  return line
-}
-
-function findSingleArgFormatRelativeTimeCalls(content: string): number[] {
-  const lines: number[] = []
-  const re = /\bformatRelativeTime\s*\(/g
-  let match: RegExpExecArray | null
-  while ((match = re.exec(content)) !== null) {
-    const startIdx = match.index
-    const before = content.slice(Math.max(0, startIdx - 20), startIdx)
-    if (/\bfunction\s+$/.test(before)) continue
-
-    let idx = re.lastIndex
-    let depth = 1
-    let topLevelCommas = 0
-    let hasContent = false
-    let quote: string | null = null
-
-    while (idx < content.length && depth > 0) {
-      const ch = content[idx]
-      if (quote) {
-        if (ch === '\\') {
-          idx += 2
-          continue
-        }
-        if (ch === quote) quote = null
-      } else if (ch === '\'' || ch === '"' || ch === '`') {
-        quote = ch
-        hasContent = true
-      } else if (ch === '(' || ch === '[' || ch === '{') {
-        depth += 1
-        hasContent = true
-      } else if (ch === ')' || ch === ']' || ch === '}') {
-        depth -= 1
-      } else if (ch === ',' && depth === 1) {
-        topLevelCommas += 1
-      } else if (!/\s/.test(ch)) {
-        hasContent = true
-      }
-      idx += 1
-    }
-
-    if (depth === 0 && hasContent && topLevelCommas === 0) {
-      lines.push(lineNumberAt(content, startIdx))
-    }
-  }
-  return lines
-}
-
 function collectSourceFiles(dir: string): string[] {
   const results: string[] = []
   if (!fs.existsSync(dir)) return results
@@ -239,15 +190,30 @@ export function checkSourceFile(relPath: string, content: string): GovernanceVio
       })
     }
 
-    const forbiddenInputRe =
-      /<input\b[^>]*\btype\s*=\s*["'](?:checkbox|file|date|datetime-local|time|month|week|color|range)["']/g
-    while ((m = forbiddenInputRe.exec(content)) !== null) {
-      violations.push({
-        rule: 'no-native-controls',
-        file: relPath,
-        line: lineNumberAt(content, m.index),
-        message: 'Forbidden native browser control <input type="...">; use shared design-system controls (e.g. <AppCheckbox />)',
-      })
+    const forbiddenInputTypes = new Set([
+      'checkbox',
+      'file',
+      'date',
+      'datetime-local',
+      'time',
+      'month',
+      'week',
+      'color',
+      'range',
+    ])
+    for (const tag of extractJsxOpeningTags(content, ['input', 'Input'])) {
+      const rawType = tag.attrs.get('type')
+      if (!rawType) continue
+      const matchType = rawType.match(/^\{\s*["']([^"']+)["']\s*\}$|^["']([^"']+)["']$/)
+      const typeVal = (matchType?.[1] ?? matchType?.[2] ?? '').trim().toLowerCase()
+      if (forbiddenInputTypes.has(typeVal)) {
+        violations.push({
+          rule: 'no-native-controls',
+          file: relPath,
+          line: lineNumberAt(content, tag.start),
+          message: `Forbidden native browser control <${tag.tag} type="${typeVal}">; use shared design-system controls (e.g. <AppCheckbox />)`,
+        })
+      }
     }
   }
 
@@ -334,6 +300,20 @@ export function checkSourceFile(relPath: string, content: string): GovernanceVio
         message: 'Module containing <table> must include a responsive fallback with data-testid="...-mobile-cards"',
       })
     }
+    for (const tag of extractJsxOpeningTags(content, ['AppDataTable'])) {
+      const hasRenderMobile = tag.attrs.has('renderMobileCard')
+      const mobileTestId = tag.attrs.get('mobileCardsTestId') ?? ''
+      const hasValidTestId = /^["'][a-z0-9-]+-mobile-cards["']$/.test(mobileTestId) || mobileTestId.startsWith('{')
+      if (!hasRenderMobile || !hasValidTestId) {
+        violations.push({
+          rule: 'table-mobile-fallback',
+          file: relPath,
+          line: lineNumberAt(content, tag.start),
+          message:
+            '<AppDataTable> in src/modules/ must specify renderMobileCard and mobileCardsTestId="...-mobile-cards"',
+        })
+      }
+    }
   }
 
   // Rule 10: shared-pagination-only
@@ -391,27 +371,26 @@ export function checkSourceFile(relPath: string, content: string): GovernanceVio
 
   // Rule 14: a11y-button-img-guard (<img> missing alt, <Button>/<button> with native title=)
   if (relPath.endsWith('.tsx')) {
-    const imgRe = /<img\b([^>]*?)\/?>/g
-    let m: RegExpExecArray | null
-    while ((m = imgRe.exec(content)) !== null) {
-      if (!/\balt\s*=/.test(m[1])) {
+    for (const tag of extractJsxOpeningTags(content, ['img'])) {
+      if (!tag.attrs.has('alt')) {
         violations.push({
           rule: 'a11y-button-img-guard',
           file: relPath,
-          line: lineNumberAt(content, m.index),
+          line: lineNumberAt(content, tag.start),
           message: '<img> element must include an explicit alt attribute',
         })
       }
     }
 
-    const buttonTitleRe = /<(?:button|Button)\b[^>]*\btitle\s*=/g
-    while ((m = buttonTitleRe.exec(content)) !== null) {
-      violations.push({
-        rule: 'a11y-button-img-guard',
-        file: relPath,
-        line: lineNumberAt(content, m.index),
-        message: 'Avoid native title= tooltips on interactive buttons; use <Tooltip /> and aria-label',
-      })
+    for (const tag of extractJsxOpeningTags(content, ['button', 'Button'])) {
+      if (tag.attrs.has('title')) {
+        violations.push({
+          rule: 'a11y-button-img-guard',
+          file: relPath,
+          line: lineNumberAt(content, tag.start),
+          message: 'Avoid native title= tooltips on interactive buttons; use <Tooltip /> and aria-label',
+        })
+      }
     }
   }
 

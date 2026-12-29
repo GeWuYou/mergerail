@@ -65,10 +65,13 @@ func (c *repoActionRunsCache) get(ctx context.Context, fc forge.Client, owner, r
 
 // isHeadCIDefinitivelyFailed checks whether pr.HeadSHA has a definitively failed CI verdict
 // (completed failed/timed_out/cancelled latest Actions run or failed/error latest commit status)
-// with no active/pending CI currently running. Transient forge errors fail open.
+// with no active/pending CI currently running. When required checks are configured via
+// branch_protection or explicit mode, only required checks/workflows are evaluated so failures
+// in non-required/advisory checks never suppress enrollment. Transient forge errors fail open.
 func (e *Engine) isHeadCIDefinitivelyFailed(
 	ctx context.Context,
 	owner, repo string,
+	eff domain.EffectivePolicy,
 	pr forge.PullRequest,
 	runsCache *repoActionRunsCache,
 ) (bool, string) {
@@ -76,6 +79,15 @@ func (e *Engine) isHeadCIDefinitivelyFailed(
 	if headSHA == "" {
 		return false, ""
 	}
+	requiredContexts, reqErr := resolveRequiredCheckContexts(ctx, e.forge, owner, repo, pr.BaseBranch, eff)
+	if reqErr != nil {
+		e.logger.Debug("pre-enqueue required checks lookup failed; failing open", "repo", owner+"/"+repo, "pr", pr.Number, "error", reqErr)
+		return false, ""
+	}
+	if len(requiredContexts) > 0 {
+		return e.isRequiredHeadCIDefinitivelyFailed(ctx, owner, repo, pr, headSHA, requiredContexts, runsCache)
+	}
+
 	runs, runsErr := runsCache.get(ctx, e.forge, owner, repo)
 	if runsErr == nil {
 		if active, failed, reason := evaluateHeadActionRuns(runs, headSHA); active {
@@ -93,6 +105,84 @@ func (e *Engine) isHeadCIDefinitivelyFailed(
 		return false, ""
 	}
 	return evaluateHeadCommitStatus(combined)
+}
+
+func (e *Engine) isRequiredHeadCIDefinitivelyFailed(
+	ctx context.Context,
+	owner, repo string,
+	pr forge.PullRequest,
+	headSHA string,
+	requiredContexts []string,
+	runsCache *repoActionRunsCache,
+) (bool, string) {
+	combined, statusErr := e.forge.GetCombinedStatus(ctx, owner, repo, headSHA)
+	runs, runsErr := runsCache.get(ctx, e.forge, owner, repo)
+	if statusErr != nil && runsErr != nil {
+		e.logger.Debug("pre-enqueue required CI lookup failed; failing open", "repo", owner+"/"+repo, "pr", pr.Number, "status_err", statusErr, "runs_err", runsErr)
+		return false, ""
+	}
+
+	var matchedStatuses []forge.CommitStatus
+	var failedStatusReason string
+	if statusErr == nil {
+		var pending bool
+		matchedStatuses, pending, failedStatusReason = evaluateRequiredHeadStatuses(combined.Statuses, requiredContexts)
+		if pending {
+			return false, ""
+		}
+	}
+	if runsErr == nil {
+		reqRuns := filterRequiredActionRuns(latestPRRunsByWorkflow(runs, headSHA), requiredContexts, matchedStatuses)
+		active, failed, reason := evaluateFilteredHeadRuns(reqRuns)
+		if active {
+			return false, ""
+		}
+		if failedStatusReason != "" {
+			return true, failedStatusReason
+		}
+		if failed {
+			return true, reason
+		}
+		return false, ""
+	}
+	if failedStatusReason != "" {
+		return true, failedStatusReason
+	}
+	return false, ""
+}
+
+func evaluateRequiredHeadStatuses(statuses []forge.CommitStatus, requiredContexts []string) ([]forge.CommitStatus, bool, string) {
+	statusByCtx, _ := indexLatestCommitStatuses(statuses)
+	matched := make([]forge.CommitStatus, 0, len(requiredContexts))
+	failedReason := ""
+	for _, reqCtx := range requiredContexts {
+		st, ok := findStatus(statusByCtx, reqCtx)
+		if !ok {
+			continue
+		}
+		matched = append(matched, st)
+		if isPendingCommitStatus(st.Status) {
+			return matched, true, ""
+		}
+		if failedReason == "" && isFailureStatus(st.Status) {
+			failedReason = fmt.Sprintf("PR head CI is currently failing (%s=%s)", reqCtx, st.Status)
+		}
+	}
+	return matched, false, failedReason
+}
+
+func evaluateFilteredHeadRuns(reqRuns []forge.ActionRun) (active bool, failed bool, reason string) {
+	for _, r := range reqRuns {
+		if isActiveRunStatus(r.Status) {
+			return true, false, ""
+		}
+	}
+	for _, r := range reqRuns {
+		if strings.EqualFold(r.Status, "completed") && isFailedConclusion(r.Conclusion) {
+			return false, true, fmt.Sprintf("PR head CI is currently failing (Actions run #%d concluded with %s)", r.RunNumber, r.Conclusion)
+		}
+	}
+	return false, false, ""
 }
 
 func evaluateHeadActionRuns(runs []forge.ActionRun, headSHA string) (active bool, failed bool, reason string) {

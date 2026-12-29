@@ -5,6 +5,7 @@ import {
   ExternalLink,
   GitBranch,
   Layers,
+  Loader2,
   Pause,
   Play,
   RefreshCw,
@@ -99,6 +100,7 @@ export interface RepoQueueCardProps {
   reconcilePending: boolean
   pausePending?: boolean
   promotePending?: boolean
+  pendingKey?: string | null
   onReconcile: (full: string) => void
   onTogglePause: (full: string, paused: boolean) => void
   onPromote: (full: string, pr: number) => void
@@ -115,6 +117,7 @@ export function RepoQueueCard({
   reconcilePending,
   pausePending = false,
   promotePending = false,
+  pendingKey = null,
   onReconcile,
   onTogglePause,
   onPromote,
@@ -123,6 +126,10 @@ export function RepoQueueCard({
 }: RepoQueueCardProps) {
   const t = getMessages(locale)
   const activeBatches = getActiveBatches(q)
+  const activeAheadCount = (q.active_head ? 1 : 0) + activeBatches.length
+  const isReconciling = reconcilePending || pendingKey === `reconcile:${q.repo_full_name}`
+  const isPausePending = pausePending || pendingKey === `pause:${q.repo_full_name}`
+  const isAbortPending = pendingKey === `abort:${q.repo_full_name}`
 
   return (
     <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 overflow-hidden">
@@ -150,22 +157,23 @@ export function RepoQueueCard({
         </div>
         {canOperate && (
           <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => onReconcile(q.repo_full_name)}
-              disabled={reconcilePending}
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5', reconcilePending && 'animate-spin')} />
+            <Button size="sm" variant="outline" onClick={() => onReconcile(q.repo_full_name)} disabled={isReconciling}>
+              <RefreshCw className={cn('h-3.5 w-3.5', isReconciling && 'animate-spin')} />
               <span>{t.dashboard.reconcile}</span>
             </Button>
             <Button
               size="sm"
               variant={q.paused ? 'default' : 'secondary'}
               onClick={() => onTogglePause(q.repo_full_name, q.paused)}
-              disabled={pausePending}
+              disabled={isPausePending}
             >
-              {q.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+              {isPausePending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : q.paused ? (
+                <Play className="h-3.5 w-3.5" />
+              ) : (
+                <Pause className="h-3.5 w-3.5" />
+              )}
               <span>{q.paused ? t.dashboard.resume : t.dashboard.pause}</span>
             </Button>
           </div>
@@ -273,9 +281,14 @@ export function RepoQueueCard({
                   size="sm"
                   variant="danger"
                   className="w-full sm:w-auto shrink-0"
+                  disabled={isAbortPending}
                   onClick={() => onAbortBatch(q.repo_full_name)}
                 >
-                  <XCircle className="h-3.5 w-3.5" />
+                  {isAbortPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <XCircle className="h-3.5 w-3.5" />
+                  )}
                   <span>{t.queues.batchAbort}</span>
                 </Button>
               )}
@@ -288,7 +301,7 @@ export function RepoQueueCard({
               ))}
             </div>
 
-            <StateStepper state={batch.state === 'MERGING' ? 'MERGING' : 'WAITING_CI'} />
+            <StateStepper state={batch.state} variant="batch" />
 
             <StageElapsedFooter
               summary={resolveLocalizedMessage(
@@ -329,8 +342,10 @@ export function RepoQueueCard({
             </div>
             <div className="divide-y divide-[var(--app-border)] rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] overflow-hidden">
               {q.items.map((item, idx) => {
-                const position = idx + (q.active_head ? 1 : 0)
-                const etaSec = avgLeadSec && position > 0 ? Math.round(avgLeadSec * position) : null
+                const queuePosition = idx + 1 + activeAheadCount
+                const etaUnits = Math.max(1, idx + activeAheadCount)
+                const etaSec = avgLeadSec ? Math.round(avgLeadSec * etaUnits) : null
+                const isPromotingItem = promotePending || pendingKey === `promote:${q.repo_full_name}#${item.pr_number}`
                 return (
                   <div
                     key={item.id}
@@ -338,6 +353,12 @@ export function RepoQueueCard({
                   >
                     <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
                       <Badge variant={item.state === 'WAITING_DEP' ? 'warning' : 'neutral'}>#{item.pr_number}</Badge>
+                      <span
+                        data-testid={`queue-pos-${item.pr_number}`}
+                        className="font-mono text-[11px] text-[var(--app-fg-faint)] tabular-nums"
+                      >
+                        {t.queues.queuePosition.replace('{pos}', String(queuePosition))}
+                      </span>
                       <LaneBadge lane={item.lane} template={t.queues.laneBadge} />
                       {item.html_url ? (
                         <a
@@ -359,8 +380,11 @@ export function RepoQueueCard({
                           {t.dashboard.dependsOn}: {item.depends_on!.map((d) => `#${d}`).join(', ')}
                         </Badge>
                       )}
-                      {etaSec && (
-                        <span className="text-[11px] text-[var(--app-fg-faint)] tabular-nums">
+                      {etaSec !== null && (
+                        <span
+                          data-testid={`queue-eta-${item.pr_number}`}
+                          className="text-[11px] text-[var(--app-fg-faint)] tabular-nums"
+                        >
                           · {t.queues.etaPrefix} ~{formatDuration(etaSec)}
                         </span>
                       )}
@@ -375,10 +399,14 @@ export function RepoQueueCard({
                           <Button
                             size="sm"
                             variant="ghost"
-                            disabled={promotePending}
+                            disabled={isPromotingItem}
                             onClick={() => onPromote(q.repo_full_name, item.pr_number)}
                           >
-                            <ArrowUp className="h-3.5 w-3.5" />
+                            {isPromotingItem ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            )}
                             <span>{t.dashboard.promote}</span>
                           </Button>
                           <Button

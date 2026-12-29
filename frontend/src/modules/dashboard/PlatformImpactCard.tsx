@@ -3,6 +3,7 @@ import type { AnalyticsResponse, OverviewResponse } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { DomainCard } from '@/components/ui/card'
 import { AppHoverPopover, Skeleton } from '@/components/ui/controls'
+import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
 import { cn, formatDateOnly, formatDuration, formatNumber, formatPercent, formatTimeOnly } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -11,6 +12,9 @@ interface PlatformImpactCardProps {
   analytics?: AnalyticsResponse
   overview?: OverviewResponse
   isLoading: boolean
+  isError?: boolean
+  onRetry?: () => void
+  selectedRepo?: string
   windowLabel: string
 }
 
@@ -19,7 +23,15 @@ interface KpiDetailRow {
   value: string
 }
 
-export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel }: PlatformImpactCardProps) {
+export function PlatformImpactCard({
+  analytics,
+  overview,
+  isLoading,
+  isError = false,
+  onRetry,
+  selectedRepo = '',
+  windowLabel,
+}: PlatformImpactCardProps) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const summary = analytics?.summary
@@ -108,9 +120,11 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
     {
       key: 'live_load',
       label: t.dashboard.kpiLiveLoad,
+      scopeBadge: selectedRepo ? t.dashboard.kpiScopeGlobal : undefined,
       value: `${activeHeads} / ${totalQueued}`,
       description: t.dashboard.kpiLiveLoadInfo,
       rows: [
+        ...(selectedRepo ? [{ label: t.dashboard.kpiDetailScope, value: t.dashboard.kpiScopeAllRepos }] : []),
         {
           label: t.dashboard.kpiDetailManagedRepos,
           value: formatNumber(rt?.managed_repos ?? overview?.managed_repos ?? 0, locale),
@@ -185,7 +199,9 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
       icon={LayoutGrid}
       actions={<Badge variant="primary">{windowLabel}</Badge>}
     >
-      {isLoading && !analytics ? (
+      {isError && !analytics ? (
+        <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
+      ) : isLoading && !analytics ? (
         <div className="grid grid-cols-2 @2xl/card:grid-cols-4 gap-2.5 sm:gap-3.5">
           {Array.from({ length: 8 }).map((_, i) => (
             <Skeleton key={i} className="h-[76px] w-full rounded-xl" />
@@ -238,8 +254,17 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
                       className="h-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3 sm:px-4 sm:py-3.5 flex items-start justify-between gap-2 sm:gap-3 min-w-0 transition-colors hover:bg-[var(--app-surface-hover)]"
                     >
                       <dl className="min-w-0 flex-1 m-0">
-                        <dt className="flex items-center gap-1 text-[11px] sm:text-xs font-medium text-[var(--app-fg-muted)] leading-snug">
+                        <dt className="flex items-center flex-wrap gap-1 text-[11px] sm:text-xs font-medium text-[var(--app-fg-muted)] leading-snug">
                           <span className="line-clamp-2">{m.label}</span>
+                          {m.scopeBadge && (
+                            <Badge
+                              variant="neutral"
+                              data-testid="kpi-live-load-scope"
+                              className="text-[10px] px-1.5 py-0"
+                            >
+                              {m.scopeBadge}
+                            </Badge>
+                          )}
                           {triggerNode}
                         </dt>
                         <dd

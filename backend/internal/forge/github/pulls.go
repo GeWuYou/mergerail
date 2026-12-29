@@ -12,6 +12,8 @@ import (
 	"github.com/GeWuYou/mergerail/internal/forge"
 )
 
+const maxMergeBaseCacheEntries = 512
+
 // ListOpenPulls returns all open pull requests for owner/repo.
 func (c *Client) ListOpenPulls(ctx context.Context, owner, repo string) ([]forge.PullRequest, error) {
 	out := make([]forge.PullRequest, 0)
@@ -24,7 +26,9 @@ func (c *Client) ListOpenPulls(ctx context.Context, owner, repo string) ([]forge
 			return nil, err
 		}
 		for _, pr := range batch {
-			out = append(out, toPR(pr))
+			converted := toPR(pr)
+			c.populateMergeBase(ctx, owner, repo, &converted)
+			out = append(out, converted)
 		}
 		if len(batch) < perPage {
 			break
@@ -40,7 +44,57 @@ func (c *Client) GetPull(ctx context.Context, owner, repo string, number int) (f
 	if err := c.doJSON(ctx, http.MethodGet, p, nil, &pr); err != nil {
 		return forge.PullRequest{}, err
 	}
-	return toPR(pr), nil
+	converted := toPR(pr)
+	c.populateMergeBase(ctx, owner, repo, &converted)
+	return converted, nil
+}
+
+func (c *Client) populateMergeBase(ctx context.Context, owner, repo string, pr *forge.PullRequest) {
+	if pr == nil || pr.Merged || pr.MergeBase != "" {
+		return
+	}
+	baseSHA := strings.TrimSpace(pr.BaseSHA)
+	headSHA := strings.TrimSpace(pr.HeadSHA)
+	if baseSHA == "" || headSHA == "" {
+		return
+	}
+	if strings.EqualFold(baseSHA, headSHA) {
+		pr.MergeBase = baseSHA
+		return
+	}
+	if mb := c.resolveMergeBase(ctx, owner, repo, baseSHA, headSHA); mb != "" {
+		pr.MergeBase = mb
+	}
+}
+
+func (c *Client) resolveMergeBase(ctx context.Context, owner, repo, baseSHA, headSHA string) string {
+	cacheKey := strings.ToLower(owner+"/"+repo) + "\x00" + strings.ToLower(baseSHA) + "\x00" + strings.ToLower(headSHA)
+	c.mergeBaseMu.RLock()
+	cached, ok := c.mergeBaseCache[cacheKey]
+	c.mergeBaseMu.RUnlock()
+	if ok {
+		return cached
+	}
+	var cmp apiCompareResponse
+	p := fmt.Sprintf("/repos/%s/%s/compare/%s...%s",
+		url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(baseSHA), url.PathEscape(headSHA))
+	if err := c.doJSON(ctx, http.MethodGet, p, nil, &cmp); err != nil {
+		return ""
+	}
+	mb := strings.TrimSpace(cmp.MergeBaseCommit.SHA)
+	if mb == "" {
+		return ""
+	}
+	c.mergeBaseMu.Lock()
+	if c.mergeBaseCache == nil {
+		c.mergeBaseCache = make(map[string]string)
+	}
+	if len(c.mergeBaseCache) >= maxMergeBaseCacheEntries {
+		clear(c.mergeBaseCache)
+	}
+	c.mergeBaseCache[cacheKey] = mb
+	c.mergeBaseMu.Unlock()
+	return mb
 }
 
 // UpdatePullBranch updates a pull request branch with the latest commits from its base branch.
@@ -51,8 +105,19 @@ func (c *Client) UpdatePullBranch(ctx context.Context, owner, repo string, numbe
 		return nil
 	}
 	switch status {
-	case http.StatusConflict, http.StatusUnprocessableEntity:
+	case http.StatusConflict:
+		if isAlreadyUpToDateMessage(msg) {
+			return nil
+		}
 		return fmt.Errorf("%w: %s", domain.ErrMergeConflict, msg)
+	case http.StatusUnprocessableEntity:
+		if isAlreadyUpToDateMessage(msg) {
+			return nil
+		}
+		if isMergeConflictMessage(msg) {
+			return fmt.Errorf("%w: %s", domain.ErrMergeConflict, msg)
+		}
+		return err
 	case http.StatusForbidden:
 		return fmt.Errorf("%w: %s", domain.ErrPermissionDenied, msg)
 	default:
@@ -110,11 +175,21 @@ func classifyMergeError(status int, msg string, err error) error {
 	}
 	switch status {
 	case http.StatusConflict:
-		lower := strings.ToLower(msg)
-		if strings.Contains(lower, "head") || strings.Contains(lower, "sha") || strings.Contains(lower, "modified") {
+		if isHeadDriftMessage(msg) && !isMergeConflictMessage(msg) {
 			return fmt.Errorf("%w: %s", domain.ErrHeadDrift, msg)
 		}
 		return fmt.Errorf("%w: %s", domain.ErrMergeConflict, msg)
+	case http.StatusUnprocessableEntity:
+		if isAlreadyUpToDateMessage(msg) {
+			return err
+		}
+		if isMergeConflictMessage(msg) {
+			return fmt.Errorf("%w: %s", domain.ErrMergeConflict, msg)
+		}
+		if isHeadDriftMessage(msg) {
+			return fmt.Errorf("%w: %s", domain.ErrHeadDrift, msg)
+		}
+		return err
 	case http.StatusMethodNotAllowed:
 		return fmt.Errorf("%w: %s", domain.ErrProtectionBlocked, msg)
 	case http.StatusForbidden:
@@ -122,6 +197,49 @@ func classifyMergeError(status int, msg string, err error) error {
 	default:
 		return err
 	}
+}
+
+func isAlreadyUpToDateMessage(msg string) bool {
+	lower := strings.ToLower(strings.TrimSpace(msg))
+	if lower == "" {
+		return false
+	}
+	for _, phrase := range []string{
+		"already up to date",
+		"already up-to-date",
+		"no new commits",
+		"nothing to update",
+		"is up to date",
+		"is up-to-date",
+	} {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+func isMergeConflictMessage(msg string) bool {
+	lower := strings.ToLower(strings.TrimSpace(msg))
+	if lower == "" {
+		return false
+	}
+	for _, phrase := range []string{
+		"conflict",
+		"cannot be cleanly",
+		"not mergeable",
+		"mergeability",
+	} {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+func isHeadDriftMessage(msg string) bool {
+	lower := strings.ToLower(strings.TrimSpace(msg))
+	return strings.Contains(lower, "head") || strings.Contains(lower, "sha") || strings.Contains(lower, "modified")
 }
 
 // CreatePull creates a pull request from head into base and attaches optional labels.

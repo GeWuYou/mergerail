@@ -303,7 +303,7 @@ export function UpdateDialog() {
             />
 
             {/* Busy queue warning before one-click update */}
-            {info?.can_apply && info.active_heads > 0 && !operationRunning && (
+            {canUpdateSystem && info?.can_apply && info.active_heads > 0 && !operationRunning && (
               <div className="rounded-xl border border-[var(--app-warning-border)] bg-[var(--app-warning-soft)] p-3.5 space-y-2.5">
                 <div className="flex items-start gap-2.5">
                   <AlertTriangle className="h-4 w-4 text-[var(--app-warning)] shrink-0 mt-0.5" />

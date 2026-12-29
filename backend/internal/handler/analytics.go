@@ -14,7 +14,8 @@ import (
 
 // GetAnalytics returns throughput, latency, trend, ejection, and webhook analytics for the requested window.
 func (s *Server) GetAnalytics(ctx context.Context, request generated.GetAnalyticsRequestObject) (generated.GetAnalyticsResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
+	actor, err := s.authorize(ctx, auth.CapDashboardRead)
+	if err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
@@ -26,46 +27,53 @@ func (s *Server) GetAnalytics(ctx context.Context, request generated.GetAnalytic
 	if request.Params.Repo != nil {
 		repoFilter = strings.TrimSpace(*request.Params.Repo)
 	}
+	if repoFilter != "" && !actor.AllowsRepo(repoFilter) {
+		return nil, domain.ErrForbidden
+	}
 	tzOffsetMin := 0
 	if request.Params.TzOffsetMin != nil {
 		tzOffsetMin = *request.Params.TzOffsetMin
 	}
-	resp, err := s.computeAnalytics(ctx, window, repoFilter, tzOffsetMin)
+	resp, err := s.computeAnalytics(ctx, window, repoFilter, tzOffsetMin, actor.AllowedRepos)
 	if err != nil {
 		return nil, err
 	}
 	return generated.GetAnalytics200JSONResponse(resp), nil
 }
 
-func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string, tzOffsetMin int) (generated.AnalyticsResponse, error) {
+func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string, tzOffsetMin int, allowedRepos []string) (generated.AnalyticsResponse, error) {
 	now := time.Now().UTC()
 	tzOffsetMin = clampTZOffset(tzOffsetMin)
 	window, since := resolveAnalyticsWindow(window, now)
 
-	events, err := s.store.ListAnalyticsEvents(ctx, since, repoFilter)
+	events, err := s.store.ListAnalyticsEventsScoped(ctx, since, repoFilter, allowedRepos)
 	if err != nil {
 		return generated.AnalyticsResponse{}, err
 	}
-	completed, err := s.store.ListCompletedItemsSince(ctx, since, repoFilter)
+	completed, err := s.store.ListCompletedItemsSinceScoped(ctx, since, repoFilter, allowedRepos)
 	if err != nil {
 		return generated.AnalyticsResponse{}, err
 	}
-	openItems, err := s.store.ListOpenQueueItems(ctx)
+	openItems, err := s.store.ListOpenQueueItemsScoped(ctx, allowedRepos)
 	if err != nil {
 		return generated.AnalyticsResponse{}, err
 	}
-	knownRepos, _ := s.store.ListKnownRepos(ctx)
-	firstAt, _ := s.store.FirstEventTime(ctx)
-	whStats, _ := s.store.GetWebhookStats(ctx, now.Add(-24*time.Hour))
+	knownRepos, _ := s.store.ListKnownReposScoped(ctx, allowedRepos)
+	firstAt, _ := s.store.FirstEventTimeScoped(ctx, allowedRepos)
+	whStats, _ := s.store.GetWebhookStatsScoped(ctx, now.Add(-24*time.Hour), allowedRepos)
 
 	summary := buildAnalyticsSummary(events, completed)
 	summary.OldestQueuedAgeSec = computeOldestQueuedAgePtr(openItems, repoFilter, now)
-	s.populateBatchAnalytics(ctx, since, repoFilter, &summary)
+	s.populateBatchAnalytics(ctx, since, repoFilter, allowedRepos, &summary)
 	bucketUnit, trends := buildAnalyticsTrends(window, now, firstAt, tzOffsetMin, events)
 	repoList, managedRepos, pausedRepos := s.buildRepoAnalytics(knownRepos, openItems, events, completed, repoFilter)
 	ejectReasons := buildEjectionReasonStats(completed, events, summary.EjectedTotal)
 
 	rt := s.engine.RuntimeSnapshot()
+	unprotectedRepos := rt.UnprotectedRepos
+	if len(allowedRepos) > 0 {
+		unprotectedRepos = 0
+	}
 	return generated.AnalyticsResponse{
 		Window:          window,
 		Repo:            strPtrOrNil(repoFilter),
@@ -93,7 +101,7 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 			LastReconcileAt:  rt.LastReconcileAt,
 			ManagedRepos:     managedRepos,
 			PausedRepos:      pausedRepos,
-			UnprotectedRepos: rt.UnprotectedRepos,
+			UnprotectedRepos: unprotectedRepos,
 		},
 	}, nil
 }

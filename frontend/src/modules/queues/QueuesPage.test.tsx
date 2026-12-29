@@ -295,4 +295,152 @@ describe('QueuesPage segmented status filter', () => {
     expect(backendBadge.className).not.toContain('--app-warning')
     expect(screen.getAllByText(/^lane: /)).toHaveLength(3)
   })
+
+  it('renders BUILDING batch stepper accurately, computes train-aware queue position & ETA, scopes pendingKey per item, and passes custom eject reason', async () => {
+    vi.spyOn(api, 'listQueues').mockResolvedValue({
+      queues: [
+        {
+          repo_full_name: 'acme/train-only',
+          pool_name: 'fast-ci',
+          paused: false,
+          dry_run: false,
+          enrollment_mode: 'label',
+          batch_enabled: true,
+          active_batches: [
+            {
+              id: '0195b4e2-3d9a-7000-8000-000000000040',
+              repo_full_name: 'acme/train-only',
+              base_branch: 'main',
+              train_position: 0,
+              batch_branch: 'mq-batch-0195b4e2-3d9a-7000-8000-000000000040',
+              batch_pr_number: 410,
+              batch_head_sha: '1111aaaa',
+              state: 'WAITING_CI',
+              member_prs: [401],
+              created_at: '2026-12-19T09:00:00Z',
+              state_entered_at: '2026-12-19T09:00:00Z',
+            },
+            {
+              id: '0195b4e2-3d9a-7000-8000-000000000041',
+              repo_full_name: 'acme/train-only',
+              base_branch: 'main',
+              train_position: 1,
+              batch_branch: 'mq-batch-0195b4e2-3d9a-7000-8000-000000000041',
+              batch_pr_number: 411,
+              batch_head_sha: '2222bbbb',
+              state: 'BUILDING',
+              member_prs: [402],
+              created_at: '2026-12-19T09:01:00Z',
+              state_entered_at: '2026-12-19T09:01:00Z',
+            },
+          ],
+          items: [
+            {
+              id: '0195b4e2-3d9a-7000-8000-000000000042',
+              repo_full_name: 'acme/train-only',
+              pr_number: 403,
+              base_branch: 'main',
+              head_branch: 'feat/first-waiting',
+              head_sha: '3333cccc',
+              title: 'feat: waiting behind train',
+              state: 'QUEUED',
+              priority_weight: 10,
+              enqueued_at: '2026-12-19T09:02:00Z',
+              updated_at: '2026-12-19T09:02:00Z',
+            },
+            {
+              id: '0195b4e2-3d9a-7000-8000-000000000043',
+              repo_full_name: 'acme/train-only',
+              pr_number: 404,
+              base_branch: 'main',
+              head_branch: 'feat/second-waiting',
+              head_sha: '4444dddd',
+              title: 'feat: second waiting item',
+              state: 'QUEUED',
+              priority_weight: 5,
+              enqueued_at: '2026-12-19T09:03:00Z',
+              updated_at: '2026-12-19T09:03:00Z',
+            },
+          ],
+        },
+      ],
+    })
+    vi.spyOn(api, 'getAnalytics').mockResolvedValue({
+      window: '30d',
+      bucket_unit: 'day',
+      generated_at: '2026-12-19T10:00:00Z',
+      summary: {} as never,
+      trends: [],
+      repos: [
+        {
+          repo_full_name: 'acme/train-only',
+          pool_name: 'fast-ci',
+          enrollment_mode: 'label',
+          paused: false,
+          dry_run: false,
+          active_count: 2,
+          queued_count: 2,
+          merged_by_queue: 10,
+          merged_externally: 0,
+          branch_updates: 5,
+          ejected: 0,
+          cancelled_main_ci: 4,
+          avg_lead_time_sec: 120,
+        },
+      ],
+      ejection_reasons: [],
+      webhook: {} as never,
+      runtime: {} as never,
+    })
+
+    const promoteHold: { resolve?: (v: { ok: boolean; message: string }) => void } = {}
+    vi.spyOn(api, 'promoteItem').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          promoteHold.resolve = resolve
+        }),
+    )
+    const ejectSpy = vi.spyOn(api, 'ejectItem').mockResolvedValue({ ok: true, message: 'ejected' })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <MemoryRouter initialEntries={['/queues']}>
+        <QueryClientProvider client={client}>
+          <QueuesPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('acme/train-only')).toBeInTheDocument()
+    // BUILDING batch displays Build stage in StateStepper
+    expect(screen.getByLabelText('Pipeline state: Build')).toBeInTheDocument()
+    // Train-aware position (2 active train batches ahead -> Pos 3 and Pos 4) & ETA (2 * 120s = 4m, 3 * 120s = 6m)
+    expect(screen.getByTestId('queue-pos-403')).toHaveTextContent('Pos 3')
+    expect(screen.getByTestId('queue-eta-403')).toHaveTextContent('Est. wait ~4m')
+    expect(screen.getByTestId('queue-pos-404')).toHaveTextContent('Pos 4')
+    expect(screen.getByTestId('queue-eta-404')).toHaveTextContent('Est. wait ~6m')
+
+    // Per-item pendingKey: promoting #403 disables only #403's Promote button, not #404's
+    const promoteButtons = screen.getAllByRole('button', { name: 'Promote' })
+    expect(promoteButtons).toHaveLength(2)
+    fireEvent.click(promoteButtons[0])
+    await waitFor(() => {
+      expect(promoteButtons[0]).toBeDisabled()
+      expect(promoteButtons[1]).not.toBeDisabled()
+    })
+    promoteHold.resolve?.({ ok: true, message: 'promoted' })
+    await waitFor(() => {
+      expect(promoteButtons[0]).not.toBeDisabled()
+    })
+
+    // Custom reason input in EjectConfirmDialog
+    fireEvent.click(screen.getByRole('button', { name: 'Eject #403' }))
+    const reasonInput = await screen.findByTestId('eject-reason-input')
+    fireEvent.change(reasonInput, { target: { value: 'Needs rebase on main' } })
+    const ejectSubmit = screen.getByRole('button', { name: 'Eject' })
+    fireEvent.click(ejectSubmit)
+    await waitFor(() => {
+      expect(ejectSpy).toHaveBeenCalledWith('acme', 'train-only', 403, 'Needs rebase on main')
+    })
+  })
 })

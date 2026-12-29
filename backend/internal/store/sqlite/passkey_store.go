@@ -16,7 +16,7 @@ import (
 // TouchUserLastLogin updates a user's last_login_at and updated_at timestamps.
 func (s *Store) TouchUserLastLogin(ctx context.Context, userID string, at time.Time) error {
 	ts := formatTime(at.UTC())
-	_, err := s.db.ExecContext(ctx, `UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?`, ts, ts, userID)
+	_, err := s.writeDB.ExecContext(ctx, `UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?`, ts, ts, userID)
 	return err
 }
 
@@ -38,7 +38,7 @@ func (s *Store) CreatePasskey(ctx context.Context, pk domain.PasskeyCredential) 
 	}
 	transportsJSON, _ := json.Marshal(transports)
 
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.writeDB.ExecContext(ctx, `
 		INSERT INTO user_passkeys (
 			id, user_id, name, credential_id, public_key, attestation_type, aaguid,
 			sign_count, transports_json, backup_eligible, backup_state, clone_warning,
@@ -67,7 +67,7 @@ func (s *Store) GetPasskeyByCredentialID(ctx context.Context, credentialID strin
 	var pk domain.PasskeyCredential
 	var transportsRaw, lastUsed, createdAt string
 	var beInt, bsInt, cwInt int
-	err := s.db.QueryRowContext(ctx, `
+	err := s.readDB.QueryRowContext(ctx, `
 		SELECT p.id, p.user_id, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
 		       p.sign_count, p.transports_json, p.backup_eligible, p.backup_state, p.clone_warning,
 		       p.credential_json, p.last_used_at, p.created_at
@@ -101,7 +101,7 @@ func (s *Store) ListPasskeys(ctx context.Context, userID string) ([]domain.Passk
 	}
 	query += ` ORDER BY p.created_at DESC, p.id DESC`
 
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.readDB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +127,7 @@ func (s *Store) ListPasskeys(ctx context.Context, userID string) ([]domain.Passk
 // CountPasskeys returns the number of passkey credentials belonging to active users.
 func (s *Store) CountPasskeys(ctx context.Context) (int, error) {
 	var cnt int
-	err := s.db.QueryRowContext(ctx, `
+	err := s.readDB.QueryRowContext(ctx, `
 		SELECT COUNT(1)
 		FROM user_passkeys p
 		JOIN users u ON u.id = p.user_id
@@ -144,7 +144,7 @@ func (s *Store) UpdatePasskeyUsage(
 	credentialJSON string,
 	usedAt time.Time,
 ) error {
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.writeDB.ExecContext(ctx, `
 		UPDATE user_passkeys
 		SET sign_count = ?, backup_eligible = ?, backup_state = ?, clone_warning = ?, credential_json = ?, last_used_at = ?
 		WHERE id = ?`,
@@ -159,9 +159,9 @@ func (s *Store) RenamePasskey(ctx context.Context, id string, ownerUserID string
 	var res sql.Result
 	var err error
 	if allowAny {
-		res, err = s.db.ExecContext(ctx, `UPDATE user_passkeys SET name = ? WHERE id = ?`, name, id)
+		res, err = s.writeDB.ExecContext(ctx, `UPDATE user_passkeys SET name = ? WHERE id = ?`, name, id)
 	} else {
-		res, err = s.db.ExecContext(ctx, `UPDATE user_passkeys SET name = ? WHERE id = ? AND user_id = ?`, name, id, ownerUserID)
+		res, err = s.writeDB.ExecContext(ctx, `UPDATE user_passkeys SET name = ? WHERE id = ? AND user_id = ?`, name, id, ownerUserID)
 	}
 	if err != nil {
 		return domain.PasskeyCredential{}, err
@@ -172,7 +172,7 @@ func (s *Store) RenamePasskey(ctx context.Context, id string, ownerUserID string
 	var pk domain.PasskeyCredential
 	var transportsRaw, lastUsed, createdAt string
 	var beInt, bsInt, cwInt int
-	err = s.db.QueryRowContext(ctx, `
+	err = s.readDB.QueryRowContext(ctx, `
 		SELECT p.id, p.user_id, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
 		       p.sign_count, p.transports_json, p.backup_eligible, p.backup_state, p.clone_warning,
 		       p.credential_json, p.last_used_at, p.created_at
@@ -196,9 +196,9 @@ func (s *Store) DeletePasskey(ctx context.Context, id string, ownerUserID string
 	var res sql.Result
 	var err error
 	if allowAny {
-		res, err = s.db.ExecContext(ctx, `DELETE FROM user_passkeys WHERE id = ?`, id)
+		res, err = s.writeDB.ExecContext(ctx, `DELETE FROM user_passkeys WHERE id = ?`, id)
 	} else {
-		res, err = s.db.ExecContext(ctx, `DELETE FROM user_passkeys WHERE id = ? AND user_id = ?`, id, ownerUserID)
+		res, err = s.writeDB.ExecContext(ctx, `DELETE FROM user_passkeys WHERE id = ? AND user_id = ?`, id, ownerUserID)
 	}
 	if err != nil {
 		return err

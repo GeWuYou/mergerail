@@ -66,7 +66,7 @@ func (s *Store) CreateCLIAuthRequest(ctx context.Context, req domain.CLIAuthRequ
 		}
 		req.ID = newID
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.writeDB.ExecContext(ctx, `
 		INSERT INTO cli_auth_requests (
 			id, user_code, device_code_hash, code_challenge, loopback_uri,
 			flow_kind, oauth_client_id, oauth_state, oauth_resource,
@@ -88,14 +88,14 @@ func (s *Store) CreateCLIAuthRequest(ctx context.Context, req domain.CLIAuthRequ
 
 // GetCLIAuthRequestByID looks up a CLI authorization request by ID.
 func (s *Store) GetCLIAuthRequestByID(ctx context.Context, id string) (*domain.CLIAuthRequest, error) {
-	row := s.db.QueryRowContext(ctx,
+	row := s.readDB.QueryRowContext(ctx,
 		`SELECT `+cliAuthRequestSelectCols+` FROM cli_auth_requests WHERE id = ? LIMIT 1`, id)
 	return scanCLIAuthRequestRow(row)
 }
 
 // GetCLIAuthRequestByDeviceHash looks up a CLI authorization request by device code hash.
 func (s *Store) GetCLIAuthRequestByDeviceHash(ctx context.Context, deviceCodeHash string) (*domain.CLIAuthRequest, error) {
-	row := s.db.QueryRowContext(ctx,
+	row := s.readDB.QueryRowContext(ctx,
 		`SELECT `+cliAuthRequestSelectCols+` FROM cli_auth_requests WHERE device_code_hash = ? LIMIT 1`, deviceCodeHash)
 	return scanCLIAuthRequestRow(row)
 }
@@ -105,7 +105,7 @@ func (s *Store) GetCLIAuthRequestByAuthCodeHash(ctx context.Context, authCodeHas
 	if authCodeHash == "" {
 		return nil, nil
 	}
-	row := s.db.QueryRowContext(ctx,
+	row := s.readDB.QueryRowContext(ctx,
 		`SELECT `+cliAuthRequestSelectCols+` FROM cli_auth_requests WHERE auth_code_hash = ? LIMIT 1`, authCodeHash)
 	return scanCLIAuthRequestRow(row)
 }
@@ -138,7 +138,7 @@ func (s *Store) ApproveCLIAuthRequestWithRepos(
 	authCodeExpiresAt time.Time,
 ) (domain.CLIAuthRequest, error) {
 	now := time.Now().UTC()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.CLIAuthRequest{}, err
 	}
@@ -193,7 +193,7 @@ func (s *Store) ApproveCLIAuthRequestWithRepos(
 // DenyCLIAuthRequest atomically marks a pending unexpired CLI authorization request as denied.
 func (s *Store) DenyCLIAuthRequest(ctx context.Context, id string) error {
 	now := time.Now().UTC()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -229,7 +229,7 @@ func (s *Store) DenyCLIAuthRequest(ctx context.Context, id string) error {
 
 // ConsumeCLIAuthRequest atomically transitions an approved CLI authorization request to consumed.
 func (s *Store) ConsumeCLIAuthRequest(ctx context.Context, id string) (domain.CLIAuthRequest, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.CLIAuthRequest{}, err
 	}
@@ -259,6 +259,6 @@ func (s *Store) ConsumeCLIAuthRequest(ctx context.Context, id string) (domain.CL
 
 // PruneExpiredCLIAuthRequests deletes CLI authorization requests expired before the cutoff.
 func (s *Store) PruneExpiredCLIAuthRequests(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM cli_auth_requests WHERE expires_at < ?`, formatTime(before.UTC()))
+	_, err := s.writeDB.ExecContext(ctx, `DELETE FROM cli_auth_requests WHERE expires_at < ?`, formatTime(before.UTC()))
 	return err
 }

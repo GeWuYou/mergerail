@@ -955,7 +955,7 @@ func TestBatchTimeout_MultiMemberRetriesWithoutBisectOrForceSerial(t *testing.T)
 	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
 		t.Fatalf("reconcile 2 (timeout): %v", err)
 	}
-	if capSize := eng.getBisectCap("acme/app", "main"); capSize != 0 {
+	if capSize := eng.getBisectCap("acme/app", "main", ""); capSize != 0 {
 		t.Fatalf("timeout must NOT set bisectCap, got %d", capSize)
 	}
 	for _, n := range []int{1, 2, 3, 4} {

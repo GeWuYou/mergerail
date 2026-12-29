@@ -25,7 +25,7 @@ func systemToolDefinitions() []toolDefinition {
 					"access_token_ttl_min":          map[string]any{"type": "integer", "minimum": 5},
 					"refresh_token_ttl_days":        map[string]any{"type": "integer", "minimum": 1},
 					"cli_refresh_token_ttl_days":    map[string]any{"type": "integer", "minimum": 1},
-					"default_oauth_role":            map[string]any{"type": "string", "enum": []string{"viewer", "operator", "admin"}},
+					"default_oauth_role":            map[string]any{"type": "string", "description": "Built-in or custom RBAC role slug assigned to new OAuth users"},
 					"webauthn_enabled":              map[string]any{"type": "boolean"},
 					"log_level":                     map[string]any{"type": "string", "enum": []string{"debug", "info", "warn", "error"}},
 					"webhook_retention_days":        map[string]any{"type": "integer", "minimum": 1},
@@ -44,7 +44,7 @@ func systemToolDefinitions() []toolDefinition {
 							"enum": []string{"pr_ejected", "batch_fallback", "webhook_signature_error", "update_available", "runner_offline"},
 						},
 					},
-					"dry_run": map[string]any{"type": "boolean", "description": "When true, preview before/after/changes without mutating system settings"},
+					"preview_only": map[string]any{"type": "boolean", "description": "When true, preview before/after/changes without mutating system settings"},
 				},
 			},
 		},
@@ -116,7 +116,7 @@ func (s *Server) callSystemTool(ctx context.Context, name string, rawArgs json.R
 			NotifyWebhookSecret        *string   `json:"notify_webhook_secret"`
 			ClearNotifyWebhookSecret   *bool     `json:"clear_notify_webhook_secret"`
 			NotifyEvents               *[]string `json:"notify_events"`
-			DryRun                     *bool     `json:"dry_run"`
+			PreviewOnly                *bool     `json:"preview_only"`
 		}
 		if err := json.Unmarshal(rawArgs, &a); err != nil {
 			return nil, true, err
@@ -139,7 +139,7 @@ func (s *Server) callSystemTool(ctx context.Context, name string, rawArgs json.R
 			ClearNotifyWebhookSecret:   a.ClearNotifyWebhookSecret,
 			NotifyEvents:               a.NotifyEvents,
 		}
-		if a.DryRun != nil && *a.DryRun {
+		if a.PreviewOnly != nil && *a.PreviewOnly {
 			res, err := s.dryRunUpdateSettings(ctx, patch)
 			return res, true, err
 		}

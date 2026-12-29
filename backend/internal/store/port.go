@@ -11,6 +11,7 @@ import (
 // EventFilter filters paginated queue state transition event queries.
 type EventFilter struct {
 	RepoFullName    string
+	AllowedRepos    []string
 	PRNumber        int
 	Kind            string
 	Since           *time.Time
@@ -25,6 +26,7 @@ type EventFilter struct {
 // HistoryFilter filters paginated completed queue item history queries.
 type HistoryFilter struct {
 	RepoFullName string
+	AllowedRepos []string
 	State        string
 	Limit        int
 	Offset       int
@@ -66,26 +68,32 @@ type Store interface {
 	DeleteRunnerPool(ctx context.Context, name string) error
 
 	ListRepoOverrides(ctx context.Context) ([]domain.RepoOverride, error)
+	ListRepoOverridesScoped(ctx context.Context, allowedRepos []string) ([]domain.RepoOverride, error)
 	GetRepoOverride(ctx context.Context, repoFullName string) (*domain.RepoOverride, error)
 	UpsertRepoOverride(ctx context.Context, override domain.RepoOverride) (domain.RepoOverride, error)
 	DeleteRepoOverride(ctx context.Context, repoFullName string) error
 
 	// Queue items
 	ListOpenQueueItems(ctx context.Context) ([]domain.QueueItem, error)
+	ListOpenQueueItemsScoped(ctx context.Context, allowedRepos []string) ([]domain.QueueItem, error)
 	ListOpenQueueItemsByRepo(ctx context.Context, repoFullName string) ([]domain.QueueItem, error)
 	GetOpenQueueItem(ctx context.Context, repoFullName string, prNumber int) (*domain.QueueItem, error)
 	UpsertQueueItem(ctx context.Context, item domain.QueueItem) (domain.QueueItem, error)
 	UpdateQueueItem(ctx context.Context, item domain.QueueItem) error
 	ListTerminalQueueItems(ctx context.Context, filter HistoryFilter) ([]domain.QueueItem, int, error)
 	ListCompletedItemsSince(ctx context.Context, since *time.Time, repoFullName string) ([]domain.QueueItem, error)
+	ListCompletedItemsSinceScoped(ctx context.Context, since *time.Time, repoFullName string, allowedRepos []string) ([]domain.QueueItem, error)
 	CountEjectedByCategory(ctx context.Context) (map[domain.EjectCategory]int, error)
 	CountEventsSince(ctx context.Context, kind string, since time.Time) (int, error)
+	CountEventsSinceScoped(ctx context.Context, kind string, since time.Time, allowedRepos []string) (int, error)
 
 	// Queue state transition events & analytics projections
 	AppendEvent(ctx context.Context, ev domain.AuditEvent) error
 	ListEvents(ctx context.Context, filter EventFilter) ([]domain.AuditEvent, int, error)
 	ListAnalyticsEvents(ctx context.Context, since *time.Time, repoFullName string) ([]domain.AuditEvent, error)
+	ListAnalyticsEventsScoped(ctx context.Context, since *time.Time, repoFullName string, allowedRepos []string) ([]domain.AuditEvent, error)
 	FirstEventTime(ctx context.Context) (*time.Time, error)
+	FirstEventTimeScoped(ctx context.Context, allowedRepos []string) (*time.Time, error)
 	CountAllEventsByKind(ctx context.Context) (map[string]int, error)
 	CountRepoEventsByKind(ctx context.Context) ([]domain.RepoKindCount, error)
 	PruneAuditEvents(ctx context.Context, before time.Time) error
@@ -98,6 +106,7 @@ type Store interface {
 	// Webhook telemetry
 	AppendWebhookDelivery(ctx context.Context, d domain.WebhookDelivery) error
 	GetWebhookStats(ctx context.Context, since time.Time) (domain.WebhookStats, error)
+	GetWebhookStatsScoped(ctx context.Context, since time.Time, allowedRepos []string) (domain.WebhookStats, error)
 	LatestAcceptedWebhookDelivery(ctx context.Context, repoFullName string) (*domain.WebhookDelivery, error)
 	CountWebhookDeliveriesByOutcome(ctx context.Context) (map[string]int, error)
 	PruneWebhookDeliveries(ctx context.Context, before time.Time) error
@@ -105,14 +114,17 @@ type Store interface {
 	// Known repositories cache
 	UpsertKnownRepo(ctx context.Context, repo domain.KnownRepo) error
 	ListKnownRepos(ctx context.Context) ([]domain.KnownRepo, error)
+	ListKnownReposScoped(ctx context.Context, allowedRepos []string) ([]domain.KnownRepo, error)
 
 	// Speculative batches
 	CreateBatch(ctx context.Context, batch domain.QueueBatch) (domain.QueueBatch, error)
 	UpdateBatch(ctx context.Context, batch domain.QueueBatch) error
 	GetActiveBatch(ctx context.Context, repoFullName, baseBranch string) (*domain.QueueBatch, error)
 	ListActiveBatches(ctx context.Context) ([]domain.QueueBatch, error)
+	ListActiveBatchesScoped(ctx context.Context, allowedRepos []string) ([]domain.QueueBatch, error)
 	ListActiveBatchesByRepo(ctx context.Context, repoFullName string) ([]domain.QueueBatch, error)
 	ListBatchesSince(ctx context.Context, since *time.Time, repoFullName string) ([]domain.QueueBatch, error)
+	ListBatchesSinceScoped(ctx context.Context, since *time.Time, repoFullName string, allowedRepos []string) ([]domain.QueueBatch, error)
 
 	// System secrets, users, roles, dual-token sessions, and service API tokens
 	GetOrCreateSystemSecret(ctx context.Context, key string, generator func() (string, error)) (string, error)

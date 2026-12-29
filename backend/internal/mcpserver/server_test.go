@@ -67,7 +67,7 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mq_diagnose","arguments":{"window":"7d"}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"mq_patch_policy","arguments":{"batch_enabled":true,"cancel_queued_pr_ci":true}}}`,
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"mq_link_repo","arguments":{"repo":"acme/app"}}}`,
-		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"mq_operate_queue","arguments":{"action":"retry","repo":"acme/app","pr":9}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"mq_retry_pr","arguments":{"repo":"acme/app","pr":9}}}`,
 		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"mq_set_repo_override","arguments":{"repo":"acme/app","ci_timeout_min":35,"delete_branch_after_merge":"true"}}}`,
 		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"mq_get_queue_item_diagnostics","arguments":{"repo":"acme/app","pr":9,"attempt_id":"0195b4e2-3d9a-7000-8000-000000000010"}}}`,
 		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"unknown_tool","arguments":{}}}`,
@@ -101,8 +101,8 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 		} `json:"result"`
 	}
 	_ = json.Unmarshal([]byte(lines[1]), &listResp)
-	if len(listResp.Result.Tools) != 70 {
-		t.Fatalf("expected 70 MCP tools, got %d", len(listResp.Result.Tools))
+	if len(listResp.Result.Tools) != 79 {
+		t.Fatalf("expected 79 MCP tools, got %d", len(listResp.Result.Tools))
 	}
 
 	// Verify each known tool returns the downstream response without isError.
@@ -182,7 +182,7 @@ func TestMCPSetRepoOverrideLanes(t *testing.T) {
 	srv := New(cli, "v0.9.0-test")
 
 	input := strings.Join([]string{
-		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mq_set_repo_override","arguments":{"repo":"acme/app","dry_run":true,"lanes":[{"name":"frontend","paths":["web/**"]}]}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mq_set_repo_override","arguments":{"repo":"acme/app","preview_only":true,"lanes":[{"name":"frontend","paths":["web/**"]}]}}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"mq_set_repo_override","arguments":{"repo":"acme/app","lanes":[{"name":"frontend","paths":["web/**"]},{"name":"backend","paths":["api/**"]}]}}}`,
 	}, "\n") + "\n"
 
@@ -194,7 +194,7 @@ func TestMCPSetRepoOverrideLanes(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("expected 2 responses, got %d:\n%s", len(lines), out.String())
 	}
-	for i, want := range []string{`"dry_run": true`, `"backend"`} {
+	for i, want := range []string{`"preview_only": true`, `"backend"`} {
 		var callResp struct {
 			Result toolCallResult `json:"result"`
 		}

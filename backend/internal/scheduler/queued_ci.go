@@ -172,27 +172,27 @@ func (e *Engine) cancelPreemptedRepoQueuedCI(ctx context.Context, owner, repo st
 }
 
 func preemptedItemsBySHA(items []domain.QueueItem, batches []domain.QueueBatch) map[string]domain.QueueItem {
-	occupied := make(map[string]bool)
+	occupied := make(activeBranchLanes)
 	activeBatches := make(map[string]bool)
 	// Runs can lack a PR ref. Never attribute a shared SHA to one PR by iteration
 	// order, especially if an active head on another branch needs the same CI.
 	uses := make(map[string]int)
 	for _, batch := range batches {
-		occupied[batch.BaseBranch] = true
+		occupied[batch.BaseBranch] = append(occupied[batch.BaseBranch], normalizeLane(batch.Lane))
 		activeBatches[batch.ID] = true
 		uses[strings.ToLower(batch.BatchHeadSHA)]++
 	}
 	for _, item := range items {
 		uses[strings.ToLower(item.HeadSHA)]++
 		if item.State.IsActive() && item.BatchID == "" {
-			occupied[item.BaseBranch] = true
+			occupied[item.BaseBranch] = append(occupied[item.BaseBranch], normalizeLane(item.Lane))
 		}
 	}
 
 	queued := make(map[string]domain.QueueItem)
 	for _, item := range items {
 		sha := strings.ToLower(item.HeadSHA)
-		if sha == "" || uses[sha] != 1 || !occupied[item.BaseBranch] {
+		if sha == "" || uses[sha] != 1 || !occupied.blocks(item.BaseBranch, item.Lane) {
 			continue
 		}
 		if item.State == domain.StateQueued || item.State == domain.StateWaitingDep ||

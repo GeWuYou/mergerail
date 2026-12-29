@@ -32,6 +32,7 @@ export function EnginePulseCard({ overview, webhook, runtime, updateInfo }: Engi
   const qc = useQueryClient()
   const { can } = useAuthCapabilities()
   const canWritePolicies = can('policies.write')
+  const canUpdateSystem = can('system.update')
   const [confirmToggleOpen, setConfirmToggleOpen] = useState(false)
 
   const globalEnabled = overview?.global_enabled ?? true
@@ -169,19 +170,21 @@ export function EnginePulseCard({ overview, webhook, runtime, updateInfo }: Engi
           </div>
         </div>
 
-        <Button
-          variant={updateInfo?.update_available ? 'default' : 'outline'}
-          size="sm"
-          className="w-full mt-1"
-          onClick={() => setUpdateModalOpen(true)}
-        >
-          <ArrowUpCircle className="h-4 w-4" />
-          <span>
-            {updateInfo?.update_available
-              ? `${t.update.applyButton} ${updateInfo.latest_tag}`
-              : t.dashboard.openUpdateCenter}
-          </span>
-        </Button>
+        {canUpdateSystem && (
+          <Button
+            variant={updateInfo?.update_available ? 'default' : 'outline'}
+            size="sm"
+            className="w-full mt-1"
+            onClick={() => setUpdateModalOpen(true)}
+          >
+            <ArrowUpCircle className="h-4 w-4" />
+            <span>
+              {updateInfo?.update_available
+                ? `${t.update.applyButton} ${updateInfo.latest_tag}`
+                : t.dashboard.openUpdateCenter}
+            </span>
+          </Button>
+        )}
       </div>
 
       <ConfirmDialog

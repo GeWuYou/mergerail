@@ -140,7 +140,7 @@ func assertMigration013BackupAndFKs(ctx context.Context, t *testing.T, dbPath st
 	_ = bakDB.Close()
 
 	// 2. PRAGMA foreign_key_check must return 0 violations.
-	fkRows, qErr := st.db.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	fkRows, qErr := st.writeDB.QueryContext(ctx, `PRAGMA foreign_key_check`)
 	if qErr != nil {
 		t.Fatalf("PRAGMA foreign_key_check: %v", qErr)
 	}
@@ -171,7 +171,7 @@ func assertMigration013TableUUIDs(ctx context.Context, t *testing.T, st *Store) 
 
 func assertMonotonicTableUUIDs(ctx context.Context, t *testing.T, st *Store, tbl, q string) {
 	t.Helper()
-	rows, qErr := st.db.QueryContext(ctx, q)
+	rows, qErr := st.writeDB.QueryContext(ctx, q)
 	if qErr != nil {
 		t.Fatalf("query %s ids: %v", tbl, qErr)
 	}
@@ -227,10 +227,10 @@ func assertBatchAndItemFKLinks(ctx context.Context, t *testing.T, st *Store) str
 	t.Helper()
 	var batch30ID, batch31ID string
 	var parent30, parent31 sql.NullString
-	if err := st.db.QueryRowContext(ctx, `SELECT id, parent_batch_id FROM queue_batches WHERE batch_pr_number = 100`).Scan(&batch30ID, &parent30); err != nil {
+	if err := st.writeDB.QueryRowContext(ctx, `SELECT id, parent_batch_id FROM queue_batches WHERE batch_pr_number = 100`).Scan(&batch30ID, &parent30); err != nil {
 		t.Fatalf("query batch 30: %v", err)
 	}
-	if err := st.db.QueryRowContext(ctx, `SELECT id, parent_batch_id FROM queue_batches WHERE batch_pr_number = 101`).Scan(&batch31ID, &parent31); err != nil {
+	if err := st.writeDB.QueryRowContext(ctx, `SELECT id, parent_batch_id FROM queue_batches WHERE batch_pr_number = 101`).Scan(&batch31ID, &parent31); err != nil {
 		t.Fatalf("query batch 31: %v", err)
 	}
 	if parent30.Valid || !parent31.Valid || parent31.String != batch30ID {
@@ -238,10 +238,10 @@ func assertBatchAndItemFKLinks(ctx context.Context, t *testing.T, st *Store) str
 	}
 
 	var item40Batch, item41Batch sql.NullString
-	if err := st.db.QueryRowContext(ctx, `SELECT batch_id FROM queue_items WHERE pr_number = 1`).Scan(&item40Batch); err != nil {
+	if err := st.writeDB.QueryRowContext(ctx, `SELECT batch_id FROM queue_items WHERE pr_number = 1`).Scan(&item40Batch); err != nil {
 		t.Fatalf("query item 1: %v", err)
 	}
-	if err := st.db.QueryRowContext(ctx, `SELECT batch_id FROM queue_items WHERE pr_number = 3`).Scan(&item41Batch); err != nil {
+	if err := st.writeDB.QueryRowContext(ctx, `SELECT batch_id FROM queue_items WHERE pr_number = 3`).Scan(&item41Batch); err != nil {
 		t.Fatalf("query item 3: %v", err)
 	}
 	if item40Batch.Valid || !item41Batch.Valid || item41Batch.String != batch31ID {
@@ -254,10 +254,10 @@ func assertSessionAndCLIFKLinks(ctx context.Context, t *testing.T, st *Store, bo
 	t.Helper()
 	var sess60ID, sess61ID string
 	var rot60, rot61 sql.NullString
-	if err := st.db.QueryRowContext(ctx, `SELECT id, rotated_from_id FROM auth_sessions WHERE token_hash = 'sess-hash-60'`).Scan(&sess60ID, &rot60); err != nil {
+	if err := st.writeDB.QueryRowContext(ctx, `SELECT id, rotated_from_id FROM auth_sessions WHERE token_hash = 'sess-hash-60'`).Scan(&sess60ID, &rot60); err != nil {
 		t.Fatalf("query sess 60: %v", err)
 	}
-	if err := st.db.QueryRowContext(ctx, `SELECT id, rotated_from_id FROM auth_sessions WHERE token_hash = 'sess-hash-61'`).Scan(&sess61ID, &rot61); err != nil {
+	if err := st.writeDB.QueryRowContext(ctx, `SELECT id, rotated_from_id FROM auth_sessions WHERE token_hash = 'sess-hash-61'`).Scan(&sess61ID, &rot61); err != nil {
 		t.Fatalf("query sess 61: %v", err)
 	}
 	if rot60.Valid || !rot61.Valid || rot61.String != sess60ID {
@@ -265,10 +265,10 @@ func assertSessionAndCLIFKLinks(ctx context.Context, t *testing.T, st *Store, bo
 	}
 
 	var cliPendingUser, cliApprovedUser sql.NullString
-	if err := st.db.QueryRowContext(ctx, `SELECT approved_user_id FROM cli_auth_requests WHERE user_code = 'AAAA-1111'`).Scan(&cliPendingUser); err != nil {
+	if err := st.writeDB.QueryRowContext(ctx, `SELECT approved_user_id FROM cli_auth_requests WHERE user_code = 'AAAA-1111'`).Scan(&cliPendingUser); err != nil {
 		t.Fatalf("query cli pending: %v", err)
 	}
-	if err := st.db.QueryRowContext(ctx, `SELECT approved_user_id FROM cli_auth_requests WHERE user_code = 'BBBB-2222'`).Scan(&cliApprovedUser); err != nil {
+	if err := st.writeDB.QueryRowContext(ctx, `SELECT approved_user_id FROM cli_auth_requests WHERE user_code = 'BBBB-2222'`).Scan(&cliApprovedUser); err != nil {
 		t.Fatalf("query cli approved: %v", err)
 	}
 	if cliPendingUser.Valid || !cliApprovedUser.Valid || cliApprovedUser.String != bobID {
@@ -311,7 +311,7 @@ func assertMigration013SecurityAudits(ctx context.Context, t *testing.T, st *Sto
 		}
 	}
 
-	if _, err := st.db.ExecContext(ctx, `UPDATE security_audit_logs SET result = 'tampered' WHERE id = ?`, audits[0].ID); err == nil {
+	if _, err := st.writeDB.ExecContext(ctx, `UPDATE security_audit_logs SET result = 'tampered' WHERE id = ?`, audits[0].ID); err == nil {
 		t.Fatal("expected trg_sec_audit_no_update trigger to reject UPDATE on security_audit_logs")
 	}
 }

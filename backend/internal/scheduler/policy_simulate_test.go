@@ -152,3 +152,57 @@ func assertSimulateReadOnly(ctx context.Context, t *testing.T, ff *fakeForge, st
 		t.Fatalf("SimulatePolicy mutated SQLite: openItems=%d events=%d", len(openItems), len(events))
 	}
 }
+
+func TestSimulatePolicy_IncludesLanesProvenanceAndGroupsBatchesByLane(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.EnrollmentMode = "label"
+	gp.BatchEnabled = true
+	gp.BatchMaxSize = 4
+
+	eng, lff, _ := newLaneTestHarness(t, gp, nil, nil, true)
+	lff.addRepo("acme/mono", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	for _, n := range []int{1, 2, 3, 4} {
+		lff.addPR("acme/mono", forge.PullRequest{
+			Number: n, Title: "PR", Author: "dev", BaseBranch: "main", HeadSHA: "h", Labels: q,
+		})
+	}
+	lff.prFiles[1] = []string{"backend/a.go"}
+	lff.prFiles[2] = []string{"backend/b.go"}
+	lff.prFiles[3] = []string{"frontend/a.tsx"}
+	lff.prFiles[4] = []string{"frontend/b.tsx"}
+
+	draft := &domain.RepoOverride{
+		Lanes: testMonorepoLanes(),
+	}
+	res, err := eng.SimulatePolicy(context.Background(), "acme", "mono", "main", draft)
+	if err != nil {
+		t.Fatalf("SimulatePolicy: %v", err)
+	}
+	if len(res.EffectivePolicy.Lanes) != 2 {
+		t.Fatalf("expected 2 effective lanes, got %+v", res.EffectivePolicy.Lanes)
+	}
+	var lanesProv *domain.PolicyFieldProvenance
+	for i := range res.Provenance {
+		if res.Provenance[i].Field == "lanes" {
+			lanesProv = &res.Provenance[i]
+			break
+		}
+	}
+	if lanesProv == nil || lanesProv.Source != policy.ProvenanceDraft {
+		t.Fatalf("expected draft provenance for lanes, got %+v", lanesProv)
+	}
+	if len(res.EligiblePRs) != 4 || res.EligiblePRs[0].Lane != "backend" || res.EligiblePRs[2].Lane != "frontend" {
+		t.Fatalf("expected PR lanes populated on simulation PRs, got %+v", res.EligiblePRs)
+	}
+	if len(res.BatchPreview) != 2 {
+		t.Fatalf("expected 2 separate lane batches in preview, got %+v", res.BatchPreview)
+	}
+	if res.BatchPreview[0].Lane != "backend" || !slices.Equal(res.BatchPreview[0].MemberPRs, []int{1, 2}) {
+		t.Fatalf("unexpected backend batch preview: %+v", res.BatchPreview[0])
+	}
+	if res.BatchPreview[1].Lane != "frontend" || !slices.Equal(res.BatchPreview[1].MemberPRs, []int{3, 4}) {
+		t.Fatalf("unexpected frontend batch preview: %+v", res.BatchPreview[1])
+	}
+}

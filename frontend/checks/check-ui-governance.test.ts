@@ -120,4 +120,46 @@ describe('check-ui-governance (15 rules)', () => {
     const violations = checkI18nParity({ a: '你好 {x}' }, { a: 'Hello {y}', b: 'Extra' })
     expect(violations).toHaveLength(2)
   })
+
+  it('catches JSX regex bypasses for button title= after arrow props, <Input type>, and <AppDataTable> missing mobile cards', () => {
+    const sample = `
+      export function BypassDemo() {
+        return (
+          <div>
+            <button type="button" onClick={() => doWork()} title={t.tip}>
+              Copy
+            </button>
+            <Input id="when" onChange={(e) => setVal(e.target.value)} type="datetime-local" />
+            <Input type={'checkbox'} />
+            <AppDataTable columns={cols} rows={rows} rowKey={(r) => r.id} />
+          </div>
+        )
+      }
+    `
+    const violations = checkSourceFile('src/modules/demo/BypassDemo.tsx', sample)
+    expect(violations.filter((v) => v.rule === 'a11y-button-img-guard')).toHaveLength(1)
+    expect(violations.filter((v) => v.rule === 'no-native-controls')).toHaveLength(2)
+    expect(violations.filter((v) => v.rule === 'table-mobile-fallback')).toHaveLength(1)
+
+    const clean = `
+      export function CleanDemo() {
+        return (
+          <div>
+            <Button onClick={() => open({ title: 'nested' })} aria-label={t.tip}>
+              Copy
+            </Button>
+            <Input id="when" type="text" onChange={(e) => setVal(e.target.value)} />
+            <AppDataTable
+              columns={cols}
+              rows={rows}
+              rowKey={(r) => r.id}
+              mobileCardsTestId="demo-mobile-cards"
+              renderMobileCard={(r) => <div>{r.id}</div>}
+            />
+          </div>
+        )
+      }
+    `
+    expect(checkSourceFile('src/modules/demo/CleanDemo.tsx', clean)).toEqual([])
+  })
 })
