@@ -6769,8 +6769,10 @@ components:
           type: string
         verify_only:
           type: boolean
+          description: When true (or omitted, defaulting to true), decrypt and run PRAGMA quick_check without staging a restored SQLite file.
         target_path:
           type: string
+          description: Optional bare filename (no path separators or traversal) staged under the managed restored/ directory when verify_only is false.
     OffsiteBackupRestoreResponse:
       type: object
       required: [key, verified_only, quick_check, plain_bytes, completed_at]

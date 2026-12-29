@@ -88,6 +88,30 @@ func (s *stubStore) DeletePasskey(_ context.Context, _ string, _ string, _ bool)
 func (s *stubStore) ApproveCLIAuthRequest(_ context.Context, id string, _ string, _ string, _ []string, _ int, _ string, _ time.Time) (domain.CLIAuthRequest, error) {
 	return domain.CLIAuthRequest{ID: id}, s.err
 }
+func (s *stubStore) ApproveCLIAuthRequestWithRepos(_ context.Context, id string, _ string, _ string, _ []string, allowedRepos []string, _ int, _ string, _ time.Time) (domain.CLIAuthRequest, error) {
+	return domain.CLIAuthRequest{ID: id, AllowedRepos: allowedRepos}, s.err
+}
+func (s *stubStore) FindAPITokenByID(_ context.Context, id string) (*domain.APIToken, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &domain.APIToken{ID: id}, nil
+}
+func (s *stubStore) ListWebhookDeliveries(_ context.Context, _ domain.WebhookDeliveryFilter) ([]domain.WebhookDelivery, int, error) {
+	if s.err != nil {
+		return nil, 0, s.err
+	}
+	return []domain.WebhookDelivery{{ID: 1}}, 1, nil
+}
+func (s *stubStore) GetWebhookDelivery(_ context.Context, id int64) (*domain.WebhookDelivery, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &domain.WebhookDelivery{ID: id}, nil
+}
+func (s *stubStore) MarkWebhookDeliveryReplayed(_ context.Context, _ int64, _ string, _ time.Time) error {
+	return s.err
+}
 func (s *stubStore) DenyCLIAuthRequest(_ context.Context, _ string) error { return s.err }
 func (s *stubStore) ConsumeCLIAuthRequest(_ context.Context, id string) (domain.CLIAuthRequest, error) {
 	return domain.CLIAuthRequest{ID: id}, s.err
@@ -207,6 +231,20 @@ func assertAuditAndPrunePublishes(t *testing.T, obs store.Store, sub *Subscriber
 		t.Fatalf("PruneWebhookDeliveries failed: %v", err)
 	}
 	assertPublishedTopics(t, sub, "PruneWebhookDeliveries", []Topic{TopicAnalytics})
+
+	if tok, err := obs.FindAPITokenByID(context.Background(), "tok-1"); err != nil || tok == nil || tok.ID != "tok-1" {
+		t.Fatalf("FindAPITokenByID forwarding failed: tok=%+v err=%v", tok, err)
+	}
+	if list, total, err := obs.ListWebhookDeliveries(context.Background(), domain.WebhookDeliveryFilter{}); err != nil || total != 1 || len(list) != 1 {
+		t.Fatalf("ListWebhookDeliveries forwarding failed: list=%+v total=%d err=%v", list, total, err)
+	}
+	if del, err := obs.GetWebhookDelivery(context.Background(), 42); err != nil || del == nil || del.ID != 42 {
+		t.Fatalf("GetWebhookDelivery forwarding failed: del=%+v err=%v", del, err)
+	}
+	if err := obs.MarkWebhookDeliveryReplayed(context.Background(), 42, "admin", time.Now().UTC()); err != nil {
+		t.Fatalf("MarkWebhookDeliveryReplayed failed: %v", err)
+	}
+	assertPublishedTopics(t, sub, "MarkWebhookDeliveryReplayed", []Topic{TopicAnalytics, TopicOverview, TopicRepos})
 }
 
 func assertAccessOpsPublishes(t *testing.T, obs store.Store, sub *Subscriber) {
@@ -252,6 +290,13 @@ func assertAccessOpsPublishes(t *testing.T, obs store.Store, sub *Subscriber) {
 		}},
 		{"ApproveCLIAuthRequest", func() error {
 			_, e := obs.ApproveCLIAuthRequest(context.Background(), "id", "0195b4e2-3d9a-7000-8000-000000000001", "viewer", nil, 7, "h", time.Now())
+			return e
+		}},
+		{"ApproveCLIAuthRequestWithRepos", func() error {
+			got, e := obs.ApproveCLIAuthRequestWithRepos(context.Background(), "id", "0195b4e2-3d9a-7000-8000-000000000001", "viewer", nil, []string{"acme/*"}, 7, "h", time.Now())
+			if e == nil && !slices.Equal(got.AllowedRepos, []string{"acme/*"}) {
+				t.Fatalf("ApproveCLIAuthRequestWithRepos did not forward allowedRepos: %+v", got)
+			}
 			return e
 		}},
 		{"DenyCLIAuthRequest", func() error { return obs.DenyCLIAuthRequest(context.Background(), "id") }},

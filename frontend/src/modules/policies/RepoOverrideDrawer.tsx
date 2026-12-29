@@ -1,6 +1,17 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { AppCombobox, AppDrawer, AppSelect, Button, Input, Label, Switch, type ComboboxOption } from '@gewuyou/gkit-ui'
+import {
+  AppCombobox,
+  AppDrawer,
+  AppSelect,
+  Button,
+  Input,
+  Label,
+  Switch,
+  useRegisterUnsavedChanges,
+  useUnsavedChanges,
+  type ComboboxOption,
+} from '@gewuyou/gkit-ui'
 import { Play, Save } from 'lucide-react'
 import { api, type RepoOverride } from '@/api/client'
 import { getMessages, type Locale } from '@/locales'
@@ -25,7 +36,6 @@ export function RepoOverrideDrawer({
   locale,
   existingOverrides,
   onSubmit,
-  onSave,
   onSimulateDraft,
 }: {
   open: boolean
@@ -37,10 +47,25 @@ export function RepoOverrideDrawer({
   locale: Locale
   existingOverrides: readonly RepoOverride[]
   onSubmit: (e: React.FormEvent) => void
-  onSave: () => void
   onSimulateDraft: () => void
 }) {
   const t = getMessages(locale)
+  const { confirmNavigation } = useUnsavedChanges()
+  useRegisterUnsavedChanges(
+    'repo-override-drawer',
+    open && draft.isDirty,
+    editingRepoName || t.p1.policies.newOverrideDrawerTitle,
+  )
+
+  function handleOpenChange(nextOpen: boolean) {
+    if (!nextOpen && open && draft.isDirty) {
+      void confirmNavigation().then((ok) => {
+        if (ok) onOpenChange(false)
+      })
+      return
+    }
+    onOpenChange(nextOpen)
+  }
   const { data: reposData } = useQuery({
     queryKey: ['repos'],
     queryFn: api.listRepos,
@@ -59,7 +84,7 @@ export function RepoOverrideDrawer({
   return (
     <AppDrawer
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleOpenChange}
       side="right"
       size="xl"
       title={editingRepoName ? t.p1.policies.editOverrideDrawerTitle : t.p1.policies.newOverrideDrawerTitle}
@@ -71,14 +96,14 @@ export function RepoOverrideDrawer({
             <span>{t.p1.policies.simulateDraftBtn}</span>
           </Button>
           <div className="flex items-center gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button type="button" size="sm" variant="outline" onClick={() => handleOpenChange(false)}>
               {t.status.cancel}
             </Button>
             <Button
-              type="button"
+              type="submit"
+              form="repo-override-drawer-form"
               size="sm"
               disabled={!canWritePolicies || saving || !draft.repo.trim()}
-              onClick={onSave}
             >
               <Save className="h-3.5 w-3.5" />
               <span>{t.policies.saveOverride}</span>

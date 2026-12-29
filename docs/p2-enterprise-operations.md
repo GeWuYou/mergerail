@@ -120,7 +120,7 @@ Configure via:
 
 - `MERGERAIL_CHATOPS_SLACK_SIGNING_SECRET`
 - `MERGERAIL_CHATOPS_FEISHU_SIGNING_SECRET` / `MERGERAIL_CHATOPS_FEISHU_VERIFICATION_TOKEN`
-- `MERGERAIL_CHATOPS_ALLOWED_USERS` (comma-separated allowlist; empty allows any verified user in the signed workspace)
+- `MERGERAIL_CHATOPS_ALLOWED_USERS` (comma-separated allowlist of immutable provider user IDs such as Slack `U...` or Feishu `ou_...`; fails closed when empty)
 - `MERGERAIL_CHATOPS_REPLAY_WINDOW_SEC` (default `300`)
 
 Every interactive action (`hold`, `unhold`, `retry`, `dequeue`) writes an immutable `repo.chatops_action` security audit log entry.

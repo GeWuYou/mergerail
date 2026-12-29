@@ -16,10 +16,6 @@ const (
 	maxAllowedRepoPatternLen = 200
 )
 
-type apiTokenIDFinder interface {
-	FindAPITokenByID(ctx context.Context, id string) (*domain.APIToken, error)
-}
-
 // CreateScopedAPIToken mints a revocable mrk_... token optionally restricted to allowedRepos globs.
 func (s *Service) CreateScopedAPIToken(
 	ctx context.Context,
@@ -163,20 +159,7 @@ func (s *Service) RotateAPIToken(ctx context.Context, actor Actor, id string) (d
 }
 
 func (s *Service) lookupAPITokenByID(ctx context.Context, id string) (*domain.APIToken, error) {
-	if finder, ok := s.store.(apiTokenIDFinder); ok {
-		return finder.FindAPITokenByID(ctx, id)
-	}
-	tokens, err := s.store.ListAPITokens(ctx, "")
-	if err != nil {
-		return nil, err
-	}
-	for i := range tokens {
-		if tokens[i].ID == id {
-			tok := tokens[i]
-			return &tok, nil
-		}
-	}
-	return nil, nil
+	return s.store.FindAPITokenByID(ctx, id)
 }
 
 func generateServiceAPITokenSecret() (plain, prefix string, err error) {

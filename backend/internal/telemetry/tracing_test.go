@@ -132,3 +132,59 @@ func TestTracerStdoutExporter(t *testing.T) {
 		t.Fatalf("expected stdout OTLP JSON span, got %q", buf.String())
 	}
 }
+
+func TestTracerConcurrentEndAndShutdownNoPanic(t *testing.T) {
+	tracer := NewTracer(Config{
+		Enabled:     true,
+		ServiceName: "mergerail-race",
+		SampleRate:  1.0,
+		Protocol:    "stdout",
+		Stdout:      io.Discard,
+	})
+
+	var wg sync.WaitGroup
+	for range 64 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 50 {
+				_, sp := tracer.Start(context.Background(), "work", SpanKindInternal)
+				sp.End()
+			}
+		}()
+	}
+	time.Sleep(2 * time.Millisecond)
+	if err := tracer.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	// Ending spans strictly after Shutdown must also never panic.
+	_, postSpan := tracer.Start(context.Background(), "after-shutdown", SpanKindInternal)
+	postSpan.End()
+	wg.Wait()
+}
+
+func TestTracerSampleRateUniformityAndWrapHTTPClientTimeout(t *testing.T) {
+	sampled := 0
+	const trials = 1000
+	for range trials {
+		id := newHexID(16)
+		if shouldSample(id, 0.1) {
+			sampled++
+		}
+	}
+	if sampled == 0 || sampled > 300 {
+		t.Fatalf("expected ~10%% sampling over %d trials with sample_rate=0.1, got %d", trials, sampled)
+	}
+
+	tracer := NewTracer(Config{
+		Enabled:    true,
+		SampleRate: 1.0,
+		Protocol:   "stdout",
+		Stdout:     io.Discard,
+	})
+	defer func() { _ = tracer.Shutdown(context.Background()) }()
+	wrapped := WrapHTTPClient(nil, tracer, "forge-github")
+	if wrapped == nil || wrapped.Timeout <= 0 {
+		t.Fatalf("expected WrapHTTPClient(nil, ...) to configure positive Timeout, got %+v", wrapped)
+	}
+}

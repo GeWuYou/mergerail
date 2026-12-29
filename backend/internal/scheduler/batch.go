@@ -291,10 +291,12 @@ func (e *Engine) verifyBatchMembersActive(
 	prByNum map[int]forge.PullRequest,
 	itemByPR map[int]domain.QueueItem,
 ) bool {
-	for _, prNum := range batch.MemberPRs {
+	for idx, prNum := range batch.MemberPRs {
 		it, tracked := itemByPR[prNum]
 		pr, open := prByNum[prNum]
-		if !tracked || !open || pr.BaseBranch != batch.BaseBranch || it.BatchID != batch.ID {
+		predHead := batchMemberPredecessorHeadBranch(batch, idx, prByNum, itemByPR, nil)
+		baseOK := isBatchMemberBaseValid(batch, idx, pr.BaseBranch, it.BaseBranch, predHead)
+		if !tracked || !open || !baseOK || it.BatchID != batch.ID {
 			if batch.State == domain.BatchMerging && batch.LastError != "" {
 				e.recordBatchMergeProblem(ctx, batch, fmt.Sprintf("Member PR #%d left the queue while the candidate merge write is unconfirmed", prNum))
 				return false

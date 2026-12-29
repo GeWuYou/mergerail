@@ -190,6 +190,67 @@ func collectQueuedStackMembers(memberPRs []int, queuedByPR map[int]domain.QueueI
 	return members, true
 }
 
+func batchMemberIndex(memberPRs []int, prNum int) int {
+	for idx, n := range memberPRs {
+		if n == prNum {
+			return idx
+		}
+	}
+	return -1
+}
+
+// batchMemberPredecessorHeadBranch resolves the HeadBranch of batch.MemberPRs[memberIdx-1]
+// for stacked atomic batches using live PRs, tracked queue items, or a pre-captured head map.
+func batchMemberPredecessorHeadBranch(
+	batch domain.QueueBatch,
+	memberIdx int,
+	prByNum map[int]forge.PullRequest,
+	itemByPR map[int]domain.QueueItem,
+	headByPR map[int]string,
+) string {
+	if memberIdx <= 0 || memberIdx >= len(batch.MemberPRs) {
+		return ""
+	}
+	predNum := batch.MemberPRs[memberIdx-1]
+	if prByNum != nil {
+		if predPR, ok := prByNum[predNum]; ok && strings.TrimSpace(predPR.HeadBranch) != "" {
+			return strings.TrimSpace(predPR.HeadBranch)
+		}
+	}
+	if headByPR != nil {
+		if head := strings.TrimSpace(headByPR[predNum]); head != "" {
+			return head
+		}
+	}
+	if itemByPR != nil {
+		if predIt, ok := itemByPR[predNum]; ok && strings.TrimSpace(predIt.HeadBranch) != "" {
+			return strings.TrimSpace(predIt.HeadBranch)
+		}
+	}
+	return ""
+}
+
+// isBatchMemberBaseValid reports whether memberBaseBranch is a valid target branch for
+// batch.MemberPRs[memberIdx]. Every member may target batch.BaseBranch; stacked child
+// members (memberIdx > 0) may also target their immediate predecessor's HeadBranch so
+// long as their tracked queue item also targeted that predecessor branch.
+func isBatchMemberBaseValid(
+	batch domain.QueueBatch,
+	memberIdx int,
+	memberBaseBranch, trackedBaseBranch, predHeadBranch string,
+) bool {
+	if memberBaseBranch == batch.BaseBranch {
+		return true
+	}
+	if memberIdx <= 0 || predHeadBranch == "" {
+		return false
+	}
+	if memberBaseBranch != predHeadBranch {
+		return false
+	}
+	return trackedBaseBranch == "" || trackedBaseBranch == predHeadBranch
+}
+
 // tryStartStackedBatch launches an atomic batch testing all members of a queued PR stack
 // (root -> child1 -> ... -> tip) together onto the stack's root base branch.
 func (e *Engine) tryStartStackedBatch(

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { FreezeWindow, PolicyRule, QueueLane, RepoOverride } from '@/api/client'
 import type { NamingTemplates } from '@/api/naming'
 import {
@@ -10,6 +10,76 @@ import {
 } from './policyHelpers'
 
 export type TriSelectValue = 'inherit' | 'true' | 'false'
+
+interface OverrideDraftSnapshot {
+  repo: string
+  enrollmentMode: string
+  mergeMethod: string
+  updateStyle: string
+  deleteBranch: string
+  ciTimeoutMin: string
+  ciQueueWaitMin: string
+  ciEarlyFailFast: TriSelectValue
+  ciFlakyRetryMax: string
+  ciFlakyMaxJobs: string
+  ciFlakyPatterns: string
+  runnerBPEnabled: TriSelectValue
+  runnerBPThreshold: string
+  batchMaxSize: string
+  speculativeDepth: string
+  dryRun: TriSelectValue
+  cancelMain: TriSelectValue
+  cancelQueued: TriSelectValue
+  batchEnabled: TriSelectValue
+  preemptOnUrgent: TriSelectValue
+  prStatusComment: TriSelectValue
+  prCommandsEnabled: TriSelectValue
+  autoReadySkipFailedCI: TriSelectValue
+  botAuthors: string
+  authorPriorityWeights: string
+  paused: boolean
+  naming: NamingTemplates | undefined
+  laneCarryGreen: TriSelectValue
+  lanes: QueueLane[]
+  freezeWindows: FreezeWindow[]
+  rules: PolicyRule[]
+}
+
+const EMPTY_SNAPSHOT: OverrideDraftSnapshot = {
+  repo: '',
+  enrollmentMode: '',
+  mergeMethod: '',
+  updateStyle: '',
+  deleteBranch: '',
+  ciTimeoutMin: '',
+  ciQueueWaitMin: '',
+  ciEarlyFailFast: 'inherit',
+  ciFlakyRetryMax: '',
+  ciFlakyMaxJobs: '',
+  ciFlakyPatterns: '',
+  runnerBPEnabled: 'inherit',
+  runnerBPThreshold: '',
+  batchMaxSize: '',
+  speculativeDepth: '',
+  dryRun: 'inherit',
+  cancelMain: 'inherit',
+  cancelQueued: 'inherit',
+  batchEnabled: 'inherit',
+  preemptOnUrgent: 'inherit',
+  prStatusComment: 'inherit',
+  prCommandsEnabled: 'inherit',
+  autoReadySkipFailedCI: 'inherit',
+  botAuthors: '',
+  authorPriorityWeights: '',
+  paused: false,
+  naming: undefined,
+  laneCarryGreen: 'inherit',
+  lanes: [],
+  freezeWindows: [],
+  rules: [],
+}
+
+const EMPTY_SNAPSHOT_JSON = JSON.stringify(EMPTY_SNAPSHOT)
 
 export function useRepoOverrideForm() {
   const [repo, setRepo] = useState('')
@@ -43,6 +113,78 @@ export function useRepoOverrideForm() {
   const [lanes, setLanes] = useState<QueueLane[]>([])
   const [freezeWindows, setFreezeWindows] = useState<FreezeWindow[]>([])
   const [rules, setRules] = useState<PolicyRule[]>([])
+  const [baselineJson, setBaselineJson] = useState(EMPTY_SNAPSHOT_JSON)
+
+  const currentJson = useMemo(
+    () =>
+      JSON.stringify({
+        repo,
+        enrollmentMode,
+        mergeMethod,
+        updateStyle,
+        deleteBranch,
+        ciTimeoutMin,
+        ciQueueWaitMin,
+        ciEarlyFailFast,
+        ciFlakyRetryMax,
+        ciFlakyMaxJobs,
+        ciFlakyPatterns,
+        runnerBPEnabled,
+        runnerBPThreshold,
+        batchMaxSize,
+        speculativeDepth,
+        dryRun,
+        cancelMain,
+        cancelQueued,
+        batchEnabled,
+        preemptOnUrgent,
+        prStatusComment,
+        prCommandsEnabled,
+        autoReadySkipFailedCI,
+        botAuthors,
+        authorPriorityWeights,
+        paused,
+        naming,
+        laneCarryGreen,
+        lanes,
+        freezeWindows,
+        rules,
+      } satisfies OverrideDraftSnapshot),
+    [
+      repo,
+      enrollmentMode,
+      mergeMethod,
+      updateStyle,
+      deleteBranch,
+      ciTimeoutMin,
+      ciQueueWaitMin,
+      ciEarlyFailFast,
+      ciFlakyRetryMax,
+      ciFlakyMaxJobs,
+      ciFlakyPatterns,
+      runnerBPEnabled,
+      runnerBPThreshold,
+      batchMaxSize,
+      speculativeDepth,
+      dryRun,
+      cancelMain,
+      cancelQueued,
+      batchEnabled,
+      preemptOnUrgent,
+      prStatusComment,
+      prCommandsEnabled,
+      autoReadySkipFailedCI,
+      botAuthors,
+      authorPriorityWeights,
+      paused,
+      naming,
+      laneCarryGreen,
+      lanes,
+      freezeWindows,
+      rules,
+    ],
+  )
+  const isDirty = currentJson !== baselineJson
 
   function reset() {
     setRepo('')
@@ -76,41 +218,76 @@ export function useRepoOverrideForm() {
     setLanes([])
     setFreezeWindows([])
     setRules([])
+    setBaselineJson(EMPTY_SNAPSHOT_JSON)
   }
 
   function populate(ov: RepoOverride) {
     const optNum = (v: number | null | undefined) => (v !== null && v !== undefined ? String(v) : '')
-    setRepo(ov.repo_full_name)
-    setEnrollmentMode(ov.enrollment_mode ?? '')
-    setMergeMethod(ov.merge_method ?? '')
-    setUpdateStyle(ov.update_style ?? '')
-    setDeleteBranch(ov.delete_branch_after_merge ?? '')
-    setCiTimeoutMin(optNum(ov.ci_timeout_min))
-    setCiQueueWaitMin(optNum(ov.ci_queue_wait_timeout_min))
-    setCiEarlyFailFast(triBoolToSelect(ov.ci_early_fail_fast))
-    setCiFlakyRetryMax(optNum(ov.ci_flaky_retry_max))
-    setCiFlakyMaxJobs(optNum(ov.ci_flaky_retry_max_failed_jobs))
-    setCiFlakyPatterns((ov.ci_flaky_retry_job_patterns ?? []).join(', '))
-    setRunnerBPEnabled(triBoolToSelect(ov.runner_backpressure_enabled))
-    setRunnerBPThreshold(optNum(ov.runner_backpressure_waiting_threshold))
-    setBatchMaxSize(optNum(ov.batch_max_size))
-    setSpeculativeDepth(optNum(ov.speculative_depth))
-    setDryRun(triBoolToSelect(ov.dry_run))
-    setCancelMain(triBoolToSelect(ov.cancel_superseded_main_ci))
-    setCancelQueued(triBoolToSelect(ov.cancel_queued_pr_ci))
-    setBatchEnabled(triBoolToSelect(ov.batch_enabled))
-    setPreemptOnUrgent(triBoolToSelect(ov.preempt_on_urgent))
-    setPRStatusComment(triBoolToSelect(ov.pr_status_comment_enabled))
-    setPRCommandsEnabled(triBoolToSelect(ov.pr_commands_enabled))
-    setAutoReadySkipFailedCI(triBoolToSelect(ov.auto_ready_skip_failed_ci))
-    setBotAuthors((ov.bot_authors ?? []).join(', '))
-    setAuthorPriorityWeights(formatPriorityWeights(ov.author_priority_weights ?? undefined))
-    setPaused(Boolean(ov.paused))
-    setNaming(normalizeNamingTemplates(ov.naming))
-    setLaneCarryGreen(triBoolToSelect(ov.lane_carry_green_on_disjoint_base))
-    setLanes(ov.lanes ? ov.lanes.map((l) => ({ name: l.name, paths: [...l.paths] })) : [])
-    setFreezeWindows(ov.freeze_windows ? ov.freeze_windows.map((w) => ({ ...w })) : [])
-    setRules(ov.rules ? ov.rules.map((r) => ({ ...r, match: { ...r.match }, actions: { ...r.actions } })) : [])
+    const snap: OverrideDraftSnapshot = {
+      repo: ov.repo_full_name,
+      enrollmentMode: ov.enrollment_mode ?? '',
+      mergeMethod: ov.merge_method ?? '',
+      updateStyle: ov.update_style ?? '',
+      deleteBranch: ov.delete_branch_after_merge ?? '',
+      ciTimeoutMin: optNum(ov.ci_timeout_min),
+      ciQueueWaitMin: optNum(ov.ci_queue_wait_timeout_min),
+      ciEarlyFailFast: triBoolToSelect(ov.ci_early_fail_fast),
+      ciFlakyRetryMax: optNum(ov.ci_flaky_retry_max),
+      ciFlakyMaxJobs: optNum(ov.ci_flaky_retry_max_failed_jobs),
+      ciFlakyPatterns: (ov.ci_flaky_retry_job_patterns ?? []).join(', '),
+      runnerBPEnabled: triBoolToSelect(ov.runner_backpressure_enabled),
+      runnerBPThreshold: optNum(ov.runner_backpressure_waiting_threshold),
+      batchMaxSize: optNum(ov.batch_max_size),
+      speculativeDepth: optNum(ov.speculative_depth),
+      dryRun: triBoolToSelect(ov.dry_run),
+      cancelMain: triBoolToSelect(ov.cancel_superseded_main_ci),
+      cancelQueued: triBoolToSelect(ov.cancel_queued_pr_ci),
+      batchEnabled: triBoolToSelect(ov.batch_enabled),
+      preemptOnUrgent: triBoolToSelect(ov.preempt_on_urgent),
+      prStatusComment: triBoolToSelect(ov.pr_status_comment_enabled),
+      prCommandsEnabled: triBoolToSelect(ov.pr_commands_enabled),
+      autoReadySkipFailedCI: triBoolToSelect(ov.auto_ready_skip_failed_ci),
+      botAuthors: (ov.bot_authors ?? []).join(', '),
+      authorPriorityWeights: formatPriorityWeights(ov.author_priority_weights ?? undefined),
+      paused: Boolean(ov.paused),
+      naming: normalizeNamingTemplates(ov.naming),
+      laneCarryGreen: triBoolToSelect(ov.lane_carry_green_on_disjoint_base),
+      lanes: ov.lanes ? ov.lanes.map((l) => ({ name: l.name, paths: [...l.paths] })) : [],
+      freezeWindows: ov.freeze_windows ? ov.freeze_windows.map((w) => ({ ...w })) : [],
+      rules: ov.rules ? ov.rules.map((r) => ({ ...r, match: { ...r.match }, actions: { ...r.actions } })) : [],
+    }
+    setRepo(snap.repo)
+    setEnrollmentMode(snap.enrollmentMode)
+    setMergeMethod(snap.mergeMethod)
+    setUpdateStyle(snap.updateStyle)
+    setDeleteBranch(snap.deleteBranch)
+    setCiTimeoutMin(snap.ciTimeoutMin)
+    setCiQueueWaitMin(snap.ciQueueWaitMin)
+    setCiEarlyFailFast(snap.ciEarlyFailFast)
+    setCiFlakyRetryMax(snap.ciFlakyRetryMax)
+    setCiFlakyMaxJobs(snap.ciFlakyMaxJobs)
+    setCiFlakyPatterns(snap.ciFlakyPatterns)
+    setRunnerBPEnabled(snap.runnerBPEnabled)
+    setRunnerBPThreshold(snap.runnerBPThreshold)
+    setBatchMaxSize(snap.batchMaxSize)
+    setSpeculativeDepth(snap.speculativeDepth)
+    setDryRun(snap.dryRun)
+    setCancelMain(snap.cancelMain)
+    setCancelQueued(snap.cancelQueued)
+    setBatchEnabled(snap.batchEnabled)
+    setPreemptOnUrgent(snap.preemptOnUrgent)
+    setPRStatusComment(snap.prStatusComment)
+    setPRCommandsEnabled(snap.prCommandsEnabled)
+    setAutoReadySkipFailedCI(snap.autoReadySkipFailedCI)
+    setBotAuthors(snap.botAuthors)
+    setAuthorPriorityWeights(snap.authorPriorityWeights)
+    setPaused(snap.paused)
+    setNaming(snap.naming)
+    setLaneCarryGreen(snap.laneCarryGreen)
+    setLanes(snap.lanes)
+    setFreezeWindows(snap.freezeWindows)
+    setRules(snap.rules)
+    setBaselineJson(JSON.stringify(snap))
   }
 
   function buildPayload(
@@ -223,6 +400,7 @@ export function useRepoOverrideForm() {
     setFreezeWindows,
     rules,
     setRules,
+    isDirty,
     reset,
     populate,
     buildPayload,

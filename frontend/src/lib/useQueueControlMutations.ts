@@ -1,14 +1,9 @@
 import { useMutation } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
+import { splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-
-function splitRepoFullName(full: string): [string, string] {
-  const idx = full.indexOf('/')
-  if (idx < 0) return [full, '']
-  return [full.slice(0, idx), full.slice(idx + 1)]
-}
 
 interface UseQueueControlMutationsOptions {
   reconcileAllDoneLabel: string
@@ -38,8 +33,9 @@ export function useQueueControlMutations({
 
   const reconcileMut = useMutation({
     mutationFn: (full: string) => {
-      const [o, r] = splitRepoFullName(full)
-      return api.reconcileRepo(o, r)
+      const parsed = splitRepoPath(full)
+      if (!parsed) throw new Error(t.policies.invalidRepoFormat)
+      return api.reconcileRepo(parsed.owner, parsed.repo)
     },
     onSuccess: () => {
       showToast('success', reconcileRepoDoneLabel)
@@ -50,8 +46,9 @@ export function useQueueControlMutations({
 
   const ejectMut = useMutation({
     mutationFn: ({ full, pr, reason }: { full: string; pr: number; reason?: string }) => {
-      const [o, r] = splitRepoFullName(full)
-      return api.ejectItem(o, r, pr, reason)
+      const parsed = splitRepoPath(full)
+      if (!parsed) throw new Error(t.policies.invalidRepoFormat)
+      return api.ejectItem(parsed.owner, parsed.repo, pr, reason)
     },
     onSuccess: () => {
       onEjected()

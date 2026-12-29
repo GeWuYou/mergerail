@@ -65,8 +65,8 @@ func p2ToolDefinitions() []toolDefinition {
 				"required": []string{"key"},
 				"properties": map[string]any{
 					"key":         map[string]any{"type": "string", "description": "Offsite backup object key"},
-					"verify_only": map[string]any{"type": "boolean", "description": "When true, decrypt and run PRAGMA quick_check without replacing the database"},
-					"target_path": map[string]any{"type": "string", "description": "Optional target database file path"},
+					"verify_only": map[string]any{"type": "boolean", "description": "When true (default), decrypt and run PRAGMA quick_check without staging a restored database file"},
+					"target_path": map[string]any{"type": "string", "description": "Optional bare filename (no path separators or traversal) staged under the managed restored/ directory"},
 				},
 			},
 		},

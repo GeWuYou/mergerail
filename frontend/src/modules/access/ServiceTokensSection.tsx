@@ -5,7 +5,6 @@ import {
   AppSegmentedControl,
   Badge,
   Button,
-  ConfirmDialog,
   type AppDataTableSort,
   type DataTableColumn,
   DomainCard,
@@ -17,6 +16,7 @@ import {
 import { ChevronDown, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { APITokenView, UserRole } from '@/api/client'
 import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
+import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
 import { sortRowsByAccessor, useTableSelection } from '@/lib/tableExport'
 import { cn, formatDateOnly, formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -26,6 +26,7 @@ import {
   exportApiTokensRows,
   getTokenRoleBadgeVariant,
   getTokenStatusDotClass,
+  ServiceTokenConfirmDialogs,
   ServiceTokenMobileCard,
 } from './ServiceTokenMobileCard'
 
@@ -63,6 +64,7 @@ export function ServiceTokensSection({
   const [bulkRevoking, setBulkRevoking] = useState(false)
   const [pendingRevoke, setPendingRevoke] = useState<APITokenView | null>(null)
   const [pendingRotate, setPendingRotate] = useState<APITokenView | null>(null)
+  const [pendingBulkRevoke, setPendingBulkRevoke] = useState<readonly APITokenView[] | null>(null)
 
   const activeTokens = useMemo(() => tokens.filter((tok) => !tok.revoked_at), [tokens])
   const visibleTokens = useMemo(
@@ -77,17 +79,23 @@ export function ServiceTokensSection({
   )
   const selectedActiveTokens = useMemo(() => selectedRows.filter((tok) => !tok.revoked_at), [selectedRows])
 
-  async function handleBulkRevoke() {
-    if (selectedActiveTokens.length === 0) return
+  async function handleBulkRevoke(targets: readonly APITokenView[]) {
+    if (targets.length === 0) return
     setBulkRevoking(true)
     try {
-      for (const tok of selectedActiveTokens) {
-        await Promise.resolve(onRevokeToken(tok.id))
+      const result = await runSettledBulk(targets, (tok) => Promise.resolve(onRevokeToken(tok.id)))
+      reportSettledBulkResult(result, {
+        showToast,
+        successMessage: (count) => t.p1.bulkRevokeTokensDone.replace('{count}', String(count)),
+        partialMessageTemplate: t.p1.bulkPartialResult,
+        apiErrors: t.apiErrors,
+      })
+      if (result.succeeded > 0) {
+        clearSelection()
       }
-      clearSelection()
-      showToast('success', t.p1.bulkRevokeTokensDone.replace('{count}', String(selectedActiveTokens.length)))
     } finally {
       setBulkRevoking(false)
+      setPendingBulkRevoke(null)
     }
   }
 
@@ -397,51 +405,33 @@ export function ServiceTokensSection({
                 label: t.p1.bulkRevokeTokens,
                 variant: 'danger',
                 loading: bulkRevoking || isRevoking,
-                onClick: () => void handleBulkRevoke(),
+                onClick: () => setPendingBulkRevoke(selectedActiveTokens),
               }
             : undefined
         }
       />
 
-      <ConfirmDialog
-        open={Boolean(pendingRevoke)}
-        onOpenChange={(open) => !open && setPendingRevoke(null)}
-        danger
-        loading={isRevoking}
-        title={t.access.tokenRevokeConfirmTitle}
-        description={
-          pendingRevoke
-            ? t.access.tokenRevokeConfirmDesc
-                .replace('{name}', pendingRevoke.name)
-                .replace('{prefix}', pendingRevoke.token_prefix)
-            : ''
-        }
-        confirmLabel={t.access.tokenRevoke}
-        cancelLabel={t.status.cancel}
-        onConfirm={() =>
-          runAndClose(pendingRevoke ? () => onRevokeToken(pendingRevoke.id) : undefined, () => setPendingRevoke(null))
-        }
-      />
-
-      <ConfirmDialog
-        open={Boolean(pendingRotate)}
-        onOpenChange={(open) => !open && setPendingRotate(null)}
-        loading={isRotating}
-        title={t.access.tokenRotateConfirmTitle}
-        description={
-          pendingRotate
-            ? t.access.tokenRotateConfirmDesc
-                .replace('{name}', pendingRotate.name)
-                .replace('{prefix}', pendingRotate.token_prefix)
-            : ''
-        }
-        confirmLabel={t.access.tokenRotate}
-        cancelLabel={t.status.cancel}
-        onConfirm={() =>
-          runAndClose(pendingRotate && onRotateToken ? () => onRotateToken(pendingRotate.id) : undefined, () =>
-            setPendingRotate(null),
+      <ServiceTokenConfirmDialogs
+        locale={locale}
+        pendingRevoke={pendingRevoke}
+        pendingRotate={pendingRotate}
+        pendingBulkRevoke={pendingBulkRevoke}
+        isRevoking={isRevoking}
+        isRotating={isRotating}
+        bulkRevoking={bulkRevoking}
+        onCloseRevoke={() => setPendingRevoke(null)}
+        onConfirmRevoke={(tok) =>
+          runAndClose(
+            () => onRevokeToken(tok.id),
+            () => setPendingRevoke(null),
           )
         }
+        onCloseRotate={() => setPendingRotate(null)}
+        onConfirmRotate={(tok) =>
+          runAndClose(onRotateToken ? () => onRotateToken(tok.id) : undefined, () => setPendingRotate(null))
+        }
+        onCloseBulkRevoke={() => setPendingBulkRevoke(null)}
+        onConfirmBulkRevoke={(targets) => void handleBulkRevoke(targets)}
       />
     </>
   )

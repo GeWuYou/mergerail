@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { RefreshCw, Trash2 } from 'lucide-react'
 import type { APITokenView, UserRole } from '@/api/client'
-import { Badge, Button } from '@gewuyou/gkit-ui'
+import { Badge, Button, ConfirmDialog } from '@gewuyou/gkit-ui'
 import { exportRowsAsCsv, exportRowsAsJson } from '@/lib/tableExport'
 import { cn, formatDateOnly, formatRelativeTime } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
@@ -140,5 +140,89 @@ export function ServiceTokenMobileCard({
         </div>
       )}
     </article>
+  )
+}
+
+export function ServiceTokenConfirmDialogs({
+  locale,
+  pendingRevoke,
+  pendingRotate,
+  pendingBulkRevoke,
+  isRevoking,
+  isRotating,
+  bulkRevoking,
+  onCloseRevoke,
+  onConfirmRevoke,
+  onCloseRotate,
+  onConfirmRotate,
+  onCloseBulkRevoke,
+  onConfirmBulkRevoke,
+}: {
+  locale: Locale
+  pendingRevoke: APITokenView | null
+  pendingRotate: APITokenView | null
+  pendingBulkRevoke: readonly APITokenView[] | null
+  isRevoking: boolean
+  isRotating: boolean
+  bulkRevoking: boolean
+  onCloseRevoke: () => void
+  onConfirmRevoke: (tok: APITokenView) => void
+  onCloseRotate: () => void
+  onConfirmRotate: (tok: APITokenView) => void
+  onCloseBulkRevoke: () => void
+  onConfirmBulkRevoke: (tokens: readonly APITokenView[]) => void
+}) {
+  const t = getMessages(locale)
+  return (
+    <>
+      <ConfirmDialog
+        open={Boolean(pendingRevoke)}
+        onOpenChange={(open) => !open && onCloseRevoke()}
+        danger
+        loading={isRevoking}
+        title={t.access.tokenRevokeConfirmTitle}
+        description={
+          pendingRevoke
+            ? t.access.tokenRevokeConfirmDesc
+                .replace('{name}', pendingRevoke.name)
+                .replace('{prefix}', pendingRevoke.token_prefix)
+            : ''
+        }
+        confirmLabel={t.access.tokenRevoke}
+        cancelLabel={t.status.cancel}
+        onConfirm={() => pendingRevoke && onConfirmRevoke(pendingRevoke)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingRotate)}
+        onOpenChange={(open) => !open && onCloseRotate()}
+        loading={isRotating}
+        title={t.access.tokenRotateConfirmTitle}
+        description={
+          pendingRotate
+            ? t.access.tokenRotateConfirmDesc
+                .replace('{name}', pendingRotate.name)
+                .replace('{prefix}', pendingRotate.token_prefix)
+            : ''
+        }
+        confirmLabel={t.access.tokenRotate}
+        cancelLabel={t.status.cancel}
+        onConfirm={() => pendingRotate && onConfirmRotate(pendingRotate)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingBulkRevoke && pendingBulkRevoke.length > 0)}
+        onOpenChange={(open) => !open && onCloseBulkRevoke()}
+        danger
+        loading={bulkRevoking || isRevoking}
+        title={t.p1.bulkRevokeTokensConfirmTitle}
+        description={
+          pendingBulkRevoke ? t.p1.bulkRevokeTokensConfirmDesc.replace('{count}', String(pendingBulkRevoke.length)) : ''
+        }
+        confirmLabel={t.p1.bulkRevokeTokens}
+        cancelLabel={t.status.cancel}
+        onConfirm={() => pendingBulkRevoke && onConfirmBulkRevoke(pendingBulkRevoke)}
+      />
+    </>
   )
 }

@@ -167,7 +167,7 @@ MERGERAIL_UPDATE_EXECUTOR_TOKEN=$(openssl rand -hex 24) \
 
 进入 Gitea **管理后台 → 系统 Webhook → 添加 Webhook**：
 
-- **目标 URL**：`http://mergerail:8090/webhook/gitea`（或反代后的 HTTPS 地址）
+- **目标 URL**：`http://mergerail:8090/webhook`（或反代后的 HTTPS 地址）
 - **密钥文本**：填写 `MERGERAIL_WEBHOOK_SECRET`
 - **触发事件**：`合并请求`、`合并请求标签`、`合并请求同步`、`推送`、`提交状态` / `工作流运行`
 

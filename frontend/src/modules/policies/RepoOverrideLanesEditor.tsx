@@ -2,6 +2,7 @@ import { AppSelect, Button, Input, Label } from '@gewuyou/gkit-ui'
 import { Plus, Trash2 } from 'lucide-react'
 import type { QueueLane } from '@/api/client'
 import type { getMessages } from '@/locales'
+import { CsvListInput } from './CsvListInput'
 import type { TriSelectValue } from './useRepoOverrideForm'
 
 type Messages = ReturnType<typeof getMessages>
@@ -86,20 +87,13 @@ export function RepoOverrideLanesEditor({
               </div>
               <div className="space-y-1">
                 <Label htmlFor={`ov-lane-paths-${idx}`}>{t.p1.policies.lanePathsLabel}</Label>
-                <Input
+                <CsvListInput
                   id={`ov-lane-paths-${idx}`}
                   disabled={!canWritePolicies}
-                  value={lane.paths.join(', ')}
+                  values={lane.paths}
                   placeholder={t.p1.policies.lanePathsPlaceholder}
                   className="font-mono text-xs"
-                  onChange={(e) =>
-                    updateLane(idx, {
-                      paths: e.target.value
-                        .split(',')
-                        .map((s) => s.trim())
-                        .filter(Boolean),
-                    })
-                  }
+                  onChangeValues={(paths) => updateLane(idx, { paths })}
                 />
               </div>
               <Button

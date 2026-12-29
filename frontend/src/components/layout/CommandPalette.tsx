@@ -1,7 +1,7 @@
-import { useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useMemo } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AppCommandPalette, type CommandPaletteItem } from '@gewuyou/gkit-ui'
+import { AppCommandPalette, useUnsavedChanges, type CommandPaletteItem } from '@gewuyou/gkit-ui'
 import {
   ArrowUpCircle,
   FolderGit2,
@@ -36,11 +36,27 @@ export function CommandPalette() {
     showToast,
   } = useUIStore()
   const t = getMessages(locale)
+  const location = useLocation()
   const navigate = useNavigate()
   const qc = useQueryClient()
+  const { hasUnsavedChanges, confirmNavigation } = useUnsavedChanges()
   const { authRequired, isAdmin, can } = useAuthCapabilities()
   const canReadQueues = can('queues.read')
   const canReadRepos = can('repos.read')
+
+  const navigateGuarded = useCallback(
+    (to: string) => {
+      if (to === `${location.pathname}${location.search}`) return
+      if (!hasUnsavedChanges) {
+        navigate(to)
+        return
+      }
+      void confirmNavigation().then((ok) => {
+        if (ok) navigate(to)
+      })
+    },
+    [confirmNavigation, hasUnsavedChanges, location.pathname, location.search, navigate],
+  )
 
   const { data: queuesData } = useQuery({
     queryKey: ['queues'],
@@ -64,7 +80,7 @@ export function CommandPalette() {
       group: t.command.groupNav,
       label: t.nav[route.navKey],
       icon: CONSOLE_ROUTE_ICONS[route.id],
-      onSelect: () => navigate(route.path),
+      onSelect: () => navigateGuarded(route.path),
     }))
 
     const repoCommands: CommandPaletteItem[] = (reposData?.repos ?? []).slice(0, 20).map((repo) => ({
@@ -73,7 +89,7 @@ export function CommandPalette() {
       label: repo.full_name,
       keywords: [repo.pool_name || '', repo.default_branch],
       icon: FolderGit2,
-      onSelect: () => navigate(`/queues?repo=${encodeURIComponent(repo.full_name)}`),
+      onSelect: () => navigateGuarded(`/queues?repo=${encodeURIComponent(repo.full_name)}`),
     }))
 
     const queueAndPrCommands: CommandPaletteItem[] = []
@@ -86,7 +102,7 @@ export function CommandPalette() {
           label: `${q.repo_full_name} (${items.length})`,
           keywords: [q.pool_name || ''],
           icon: GitMerge,
-          onSelect: () => navigate(`/queues?repo=${encodeURIComponent(q.repo_full_name)}`),
+          onSelect: () => navigateGuarded(`/queues?repo=${encodeURIComponent(q.repo_full_name)}`),
         })
       }
       for (const item of items.slice(0, 8)) {
@@ -96,7 +112,7 @@ export function CommandPalette() {
           label: `${q.repo_full_name}#${item.pr_number} · ${item.title}`,
           keywords: [String(item.pr_number), item.author || '', item.head_branch],
           icon: GitPullRequest,
-          onSelect: () => navigate(`/queues?repo=${encodeURIComponent(q.repo_full_name)}&pr=${item.pr_number}`),
+          onSelect: () => navigateGuarded(`/queues?repo=${encodeURIComponent(q.repo_full_name)}&pr=${item.pr_number}`),
         })
       }
     }
@@ -168,7 +184,7 @@ export function CommandPalette() {
     authRequired,
     isAdmin,
     can,
-    navigate,
+    navigateGuarded,
     qc,
     queuesData?.queues,
     reposData?.repos,

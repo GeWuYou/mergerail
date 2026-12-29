@@ -4,7 +4,7 @@ import { AppHorizontalScroll, Badge, Button, Skeleton } from '@gewuyou/gkit-ui'
 import { ArrowRight, ExternalLink, GitBranch, GitFork, Layers } from 'lucide-react'
 import { api, type ActiveBatchView, type QueueItem } from '@/api/client'
 import { formatCandidateRef } from '@/lib/refs'
-import { cn, shortSha } from '@/lib/utils'
+import { cn, shortSha, splitRepoPath } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 
 function batchStateTone(state: ActiveBatchView['state']): 'primary' | 'success' | 'warning' | 'danger' | 'info' {
@@ -214,7 +214,9 @@ export function QueueDependencyGraph({
   onInspectPR: (repo: string, pr: number) => void
 }) {
   const t = getMessages(locale)
-  const [owner, name] = repo.split('/')
+  const parsed = splitRepoPath(repo)
+  const owner = parsed?.owner ?? ''
+  const name = parsed?.repo ?? ''
   const { data: stacksData, isLoading } = useQuery({
     queryKey: ['repo-stacks', repo],
     queryFn: () => api.listRepoStacks(owner, name),

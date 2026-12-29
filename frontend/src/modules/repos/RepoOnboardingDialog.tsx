@@ -17,7 +17,7 @@ import {
   Label,
 } from '@gewuyou/gkit-ui'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
-import { formatDateTime } from '@/lib/utils'
+import { formatDateTime, splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -166,11 +166,12 @@ export function RepoOnboardingDialog({
 
   function checkRepo(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const name = repoInput.trim()
-    if (!/^[^/\s]+\/[^/\s]+$/.test(name)) {
+    const parsed = splitRepoPath(repoInput)
+    if (!parsed) {
       setInvalidRepo(true)
       return
     }
+    const name = `${parsed.owner}/${parsed.repo}`
     setInvalidRepo(false)
     if (name.toLowerCase() === repoKey) refresh()
     else setFullName(name)

@@ -15,6 +15,7 @@ type RebaseResolverConfig struct {
 	BaseURL         string
 	RemoteURLFunc   func(repoFullName string) string
 	Token           string
+	TokenProvider   func(context.Context) (string, error)
 	PRRefFormat     string
 	GitAuthUsername string
 	AuthorName      string
@@ -133,6 +134,7 @@ func (r *RebaseFirstResolver) Resolve(ctx context.Context, req Request) (Result,
 	g := gitExecConfig{
 		GitBin:          r.GitBin,
 		Token:           r.Token,
+		TokenProvider:   r.TokenProvider,
 		GitAuthUsername: r.GitAuthUsername,
 		BaseURL:         r.BaseURL,
 		RemoteURLFunc:   r.RemoteURLFunc,

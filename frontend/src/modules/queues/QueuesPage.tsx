@@ -23,7 +23,7 @@ import { EjectConfirmDialog } from '@/components/ui/EjectConfirmDialog'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useQueueControlMutations } from '@/lib/useQueueControlMutations'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
-import { cn } from '@/lib/utils'
+import { cn, splitRepoPath } from '@/lib/utils'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -36,11 +36,6 @@ type QueueStatusFilter = 'all' | 'active' | 'paused'
 function parseQueueStatusFilter(raw: string | null): QueueStatusFilter {
   if (raw === 'active' || raw === 'paused') return raw
   return 'all'
-}
-
-function splitRepo(full: string): [string, string] {
-  const idx = full.indexOf('/')
-  return idx > 0 ? [full.slice(0, idx), full.slice(idx + 1)] : [full, '']
 }
 
 export function QueuesPage() {
@@ -169,8 +164,9 @@ export function QueuesPage() {
 
   const pauseToggleMut = useMutation({
     mutationFn: ({ full, paused }: { full: string; paused: boolean }) => {
-      const [o, r] = splitRepo(full)
-      return paused ? api.resumeRepo(o, r) : api.pauseRepo(o, r)
+      const parsed = splitRepoPath(full)
+      if (!parsed) throw new Error(t.policies.invalidRepoFormat)
+      return paused ? api.resumeRepo(parsed.owner, parsed.repo) : api.pauseRepo(parsed.owner, parsed.repo)
     },
     onSuccess: refreshAll,
     onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
@@ -178,8 +174,9 @@ export function QueuesPage() {
 
   const promoteMut = useMutation({
     mutationFn: ({ full, pr }: { full: string; pr: number }) => {
-      const [o, r] = splitRepo(full)
-      return api.promoteItem(o, r, pr)
+      const parsed = splitRepoPath(full)
+      if (!parsed) throw new Error(t.policies.invalidRepoFormat)
+      return api.promoteItem(parsed.owner, parsed.repo, pr)
     },
     onSuccess: refreshAll,
     onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
@@ -187,8 +184,9 @@ export function QueuesPage() {
 
   const abortBatchMut = useMutation({
     mutationFn: (full: string) => {
-      const [o, r] = splitRepo(full)
-      return api.abortRepoBatch(o, r)
+      const parsed = splitRepoPath(full)
+      if (!parsed) throw new Error(t.policies.invalidRepoFormat)
+      return api.abortRepoBatch(parsed.owner, parsed.repo)
     },
     onSuccess: () => {
       setAbortBatchTarget(null)

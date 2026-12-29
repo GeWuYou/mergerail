@@ -23,7 +23,7 @@ import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
 import { sortRowsByAccessor, useDebouncedValue } from '@/lib/tableExport'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
-import { cn, formatDateTime } from '@/lib/utils'
+import { cn, formatDateTime, splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { LinkRepoDialog } from './LinkRepoDialog'
@@ -89,11 +89,14 @@ export function ReposPage() {
     void qc.invalidateQueries({ queryKey: ['repo-onboarding', fullName.toLowerCase()] })
   }
 
+  function withRepoPath<T>(fullName: string, fn: (owner: string, repo: string) => Promise<T>): Promise<T> {
+    const p = splitRepoPath(fullName)
+    if (!p) return Promise.reject(new Error(t.repos.onboarding.invalidRepo))
+    return fn(p.owner, p.repo)
+  }
+
   const syncMut = useMutation({
-    mutationFn: (fullName: string) => {
-      const [owner, repo] = fullName.split('/')
-      return api.syncRepoLabels(owner, repo)
-    },
+    mutationFn: (fullName: string) => withRepoPath(fullName, api.syncRepoLabels),
     onSuccess: (res, fullName) => {
       showToast('success', `${t.repos.synced}: +${res.created.length} / =${res.existing.length}`)
       refreshRepoData(fullName)
@@ -102,10 +105,7 @@ export function ReposPage() {
   })
 
   const enableBatchMut = useMutation({
-    mutationFn: (fullName: string) => {
-      const [owner, repo] = fullName.split('/')
-      return api.enableRepoBatchPrerequisites(owner, repo)
-    },
+    mutationFn: (fullName: string) => withRepoPath(fullName, api.enableRepoBatchPrerequisites),
     onSuccess: (_, fullName) => {
       showToast('success', t.repos.batchPrereqEnabled)
       refreshRepoData(fullName)
@@ -116,9 +116,10 @@ export function ReposPage() {
   const runBulkRepoAction = useMutation({
     mutationFn: async ({ mode, targets }: { mode: 'sync' | 'batch'; targets: readonly RepoDiagnostic[] }) => {
       for (const r of targets) {
-        const [owner, repo] = r.full_name.split('/')
-        if (mode === 'sync') await api.syncRepoLabels(owner, repo)
-        else await api.enableRepoBatchPrerequisites(owner, repo)
+        const p = splitRepoPath(r.full_name)
+        if (!p) continue
+        if (mode === 'sync') await api.syncRepoLabels(p.owner, p.repo)
+        else await api.enableRepoBatchPrerequisites(p.owner, p.repo)
       }
       return { mode, count: targets.length }
     },
@@ -132,10 +133,7 @@ export function ReposPage() {
   })
 
   const unlinkMut = useMutation({
-    mutationFn: (fullName: string) => {
-      const [owner, repo] = fullName.split('/')
-      return api.unlinkRepo(owner, repo)
-    },
+    mutationFn: (fullName: string) => withRepoPath(fullName, api.unlinkRepo),
     onSuccess: (_, fullName) => {
       showToast('success', t.repos.unlinkSuccess)
       setUnlinkTarget(null)

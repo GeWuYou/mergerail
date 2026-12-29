@@ -186,8 +186,11 @@ func (e *Engine) confirmBatchMemberPR(
 	eligible, _ := e.isPREligible(ctx, owner, repo, repoInfo.DefaultBranch, eff, member)
 	deps := ParseDependsOn(member.Body, member.Number)
 	depsOK := e.allDepsMerged(ctx, owner, repo, deps, nil)
+	memberIdx := batchMemberIndex(batch.MemberPRs, number)
+	predHead := batchMemberPredecessorHeadBranch(batch, memberIdx, nil, itemByPR, nil)
+	baseOK := isBatchMemberBaseValid(batch, memberIdx, member.BaseBranch, it.BaseBranch, predHead)
 	stillValid := tracked && it.BatchID == batch.ID && member.State == "open" && eligible &&
-		member.BaseBranch == batch.BaseBranch && strings.EqualFold(member.HeadSHA, it.HeadSHA) &&
+		baseOK && strings.EqualFold(member.HeadSHA, it.HeadSHA) &&
 		depsOK
 	if stillValid {
 		return true

@@ -4,6 +4,7 @@ package identifier
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"regexp"
@@ -83,4 +84,31 @@ func newV7At(ts time.Time, seq uint16, source io.Reader) (string, error) {
 		binary.BigEndian.Uint16(b[8:10]),
 		b[10:16],
 	), nil
+}
+
+// NewTraceHex generates a uniformly random, non-zero lowercase hex identifier of byteLen bytes
+// for W3C Trace Context trace-id (16 bytes) and span-id (8 bytes) values.
+func NewTraceHex(byteLen int) (string, error) {
+	return newTraceHex(byteLen, rand.Reader)
+}
+
+func newTraceHex(byteLen int, source io.Reader) (string, error) {
+	if byteLen <= 0 {
+		return "", fmt.Errorf("invalid trace hex byte length: %d", byteLen)
+	}
+	buf := make([]byte, byteLen)
+	if _, err := io.ReadFull(source, buf); err != nil {
+		return "", fmt.Errorf("generate trace hex: %w", err)
+	}
+	allZero := true
+	for _, b := range buf {
+		if b != 0 {
+			allZero = false
+			break
+		}
+	}
+	if allZero {
+		buf[len(buf)-1] = 1
+	}
+	return hex.EncodeToString(buf), nil
 }

@@ -29,33 +29,58 @@ func generateTestRSAPEM(t *testing.T) string {
 	return string(pem.EncodeToMemory(block))
 }
 
+func newGitHubAppTestServer(t *testing.T, exchanges, appCalls *atomic.Int32) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /app/installations/4242/access_tokens", func(w http.ResponseWriter, r *http.Request) {
+		authHdr := r.Header.Get("Authorization")
+		if !strings.HasPrefix(authHdr, "Bearer ") || strings.Count(authHdr, ".") != 2 {
+			t.Errorf("expected RS256 JWT bearer header, got %q", authHdr)
+		}
+		exchanges.Add(1)
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"token":      "ghs_install_tok_1",
+			"expires_at": time.Now().UTC().Add(55 * time.Minute).Format(time.RFC3339),
+		})
+	})
+	mux.HandleFunc("GET /app", func(w http.ResponseWriter, r *http.Request) {
+		authHdr := r.Header.Get("Authorization")
+		if !strings.HasPrefix(authHdr, "Bearer ") || strings.Count(authHdr, ".") != 2 {
+			t.Errorf("GET /app must authenticate with App JWT, got %q", authHdr)
+		}
+		appCalls.Add(1)
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": 99, "slug": "mergerail", "name": "MergeRail"})
+	})
+	mux.HandleFunc("GET /installation/repositories", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer ghs_install_tok_1" {
+			t.Errorf("expected cached installation token, got %q", r.Header.Get("Authorization"))
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"total_count": 2,
+			"repositories": []map[string]any{
+				{"full_name": "acme/active", "default_branch": "main", "archived": false},
+				{"full_name": "acme/old", "default_branch": "main", "archived": true},
+			},
+		})
+	})
+	mux.HandleFunc("GET /user", func(w http.ResponseWriter, _ *http.Request) {
+		t.Errorf("GitHub App client must not call /user")
+		w.WriteHeader(http.StatusForbidden)
+	})
+	mux.HandleFunc("GET /user/repos", func(w http.ResponseWriter, _ *http.Request) {
+		t.Errorf("GitHub App client must not call /user/repos")
+		w.WriteHeader(http.StatusForbidden)
+	})
+	return httptest.NewServer(mux)
+}
+
 func TestGitHubAppAuthJWTAndTokenCaching(t *testing.T) {
 	pemStr := generateTestRSAPEM(t)
-	var exchanges atomic.Int32
+	var exchanges, appCalls atomic.Int32
 	var refreshedInstall atomic.Int64
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/app/installations/4242/access_tokens":
-			authHdr := r.Header.Get("Authorization")
-			if !strings.HasPrefix(authHdr, "Bearer ") || strings.Count(authHdr, ".") != 2 {
-				t.Errorf("expected RS256 JWT bearer header, got %q", authHdr)
-			}
-			exchanges.Add(1)
-			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"token":      "ghs_install_tok_1",
-				"expires_at": time.Now().UTC().Add(55 * time.Minute).Format(time.RFC3339),
-			})
-		case "/user":
-			if r.Header.Get("Authorization") != "Bearer ghs_install_tok_1" {
-				t.Errorf("expected cached installation token, got %q", r.Header.Get("Authorization"))
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"id": 100, "login": "mergerail[bot]"})
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
+	srv := newGitHubAppTestServer(t, &exchanges, &appCalls)
 	defer srv.Close()
 
 	cli, err := NewClient(srv.URL, "", srv.Client()).WithAppAuth(AppAuthConfig{
@@ -71,17 +96,18 @@ func TestGitHubAppAuthJWTAndTokenCaching(t *testing.T) {
 	}
 	ctx := context.Background()
 	u1, err := cli.GetCurrentUser(ctx)
-	if err != nil || u1.Login != "mergerail[bot]" {
-		t.Fatalf("first GetCurrentUser failed: %+v err=%v", u1, err)
+	if err != nil || u1.Login != "mergerail[bot]" || u1.ID != 99 {
+		t.Fatalf("GetCurrentUser via /app failed: %+v err=%v", u1, err)
 	}
-	if _, err := cli.GetCurrentUser(ctx); err != nil {
-		t.Fatalf("second GetCurrentUser failed: %v", err)
+	repos, err := cli.ListAccessibleRepos(ctx)
+	if err != nil || len(repos) != 1 || repos[0].FullName != "acme/active" {
+		t.Fatalf("ListAccessibleRepos via /installation/repositories failed: %+v err=%v", repos, err)
 	}
-	if exchanges.Load() != 1 {
-		t.Fatalf("expected exactly 1 installation token exchange (cached), got %d", exchanges.Load())
+	if _, err := cli.ListAccessibleRepos(ctx); err != nil {
+		t.Fatalf("second ListAccessibleRepos failed: %v", err)
 	}
-	if refreshedInstall.Load() != 4242 {
-		t.Fatalf("expected OnTokenRefreshed callback for installation 4242, got %d", refreshedInstall.Load())
+	if appCalls.Load() != 1 || exchanges.Load() != 1 || refreshedInstall.Load() != 4242 {
+		t.Fatalf("unexpected counters: appCalls=%d exchanges=%d install=%d", appCalls.Load(), exchanges.Load(), refreshedInstall.Load())
 	}
 }
 

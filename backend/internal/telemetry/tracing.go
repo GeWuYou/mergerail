@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/GeWuYou/mergerail/internal/diagnosticid"
+	"github.com/GeWuYou/mergerail/internal/identifier"
 )
 
 // SpanKind represents an OpenTelemetry span kind enum value.
@@ -254,6 +254,8 @@ type Tracer struct {
 	exporter    spanExporter
 	logger      *slog.Logger
 
+	mu        sync.RWMutex
+	closed    bool
 	ch        chan SpanRecord
 	closeOnce sync.Once
 	done      chan struct{}
@@ -355,6 +357,11 @@ func (t *Tracer) enqueue(rec SpanRecord) {
 	if !t.Enabled() {
 		return
 	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	if t.closed {
+		return
+	}
 	select {
 	case t.ch <- rec:
 	default:
@@ -368,7 +375,10 @@ func (t *Tracer) Shutdown(ctx context.Context) error {
 		return nil
 	}
 	t.closeOnce.Do(func() {
+		t.mu.Lock()
+		t.closed = true
 		close(t.ch)
+		t.mu.Unlock()
 	})
 	select {
 	case <-t.done:
@@ -415,16 +425,11 @@ func (t *Tracer) exportLoop() {
 }
 
 func newHexID(byteLen int) string {
-	raw, err := diagnosticid.New()
+	id, err := identifier.NewTraceHex(byteLen)
 	if err != nil {
 		return strings.Repeat("1", byteLen*2)
 	}
-	compact := strings.ReplaceAll(raw, "-", "")
-	want := byteLen * 2
-	if len(compact) >= want {
-		return compact[len(compact)-want:]
-	}
-	return compact
+	return id
 }
 
 func shouldSample(traceID string, rate float64) bool {

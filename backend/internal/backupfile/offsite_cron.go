@@ -2,7 +2,6 @@ package backupfile
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -228,6 +227,12 @@ func (m *OffsiteManager) Push(ctx context.Context) (OffsitePushResult, error) {
 	prefix := normalizeOffsitePrefix(m.cfg.Prefix)
 	objectKey := prefix + plainName + ".mrbackup.enc"
 
+	encDigest, err := sha256FileHex(encPath)
+	if err != nil {
+		m.recordFailure(err)
+		return OffsitePushResult{}, err
+	}
+
 	f, err := os.Open(encPath) //nolint:gosec // G304: freshly created temp encrypted backup
 	if err != nil {
 		m.recordFailure(err)
@@ -248,13 +253,14 @@ func (m *OffsiteManager) Push(ctx context.Context) (OffsitePushResult, error) {
 	m.mu.Unlock()
 
 	return OffsitePushResult{
-		Key:         objectKey,
-		SizeBytes:   encSize,
-		PlainBytes:  plainInfo.Size(),
-		PrunedCount: pruned,
-		UploadedAt:  now,
-		Provider:    m.backend.Name(),
-		Encrypted:   true,
+		Key:          objectKey,
+		SizeBytes:    encSize,
+		PlainBytes:   plainInfo.Size(),
+		PrunedCount:  pruned,
+		UploadedAt:   now,
+		Provider:     m.backend.Name(),
+		Encrypted:    true,
+		SHA256Digest: encDigest,
 	}, nil
 }
 
@@ -267,7 +273,8 @@ func (m *OffsiteManager) List(ctx context.Context) ([]domain.OffsiteBackupObject
 }
 
 // Restore downloads key from offsite storage, decrypts the AES-256-GCM envelope, verifies SQLite
-// integrity via PRAGMA quick_check, and when verifyOnly is false atomically restores targetDB (or staged file).
+// integrity via PRAGMA quick_check, and when verifyOnly is false stages the verified copy inside
+// the managed <db-dir>/restored/ directory without mutating the active live SQLite file.
 func (m *OffsiteManager) Restore(ctx context.Context, key string, verifyOnly bool, targetPath string) (OffsiteRestoreResult, error) {
 	if !m.Enabled() {
 		return OffsiteRestoreResult{}, fmt.Errorf("%w: offsite backups are not configured", domain.ErrInvalidPolicy)
@@ -276,6 +283,19 @@ func (m *OffsiteManager) Restore(ctx context.Context, key string, verifyOnly boo
 	if err != nil {
 		return OffsiteRestoreResult{}, fmt.Errorf("%w: %w", domain.ErrInvalidPolicy, err)
 	}
+	if prefix := normalizeOffsitePrefix(m.cfg.Prefix); prefix != "" && !strings.HasPrefix(cleanKey, prefix) {
+		return OffsiteRestoreResult{}, fmt.Errorf("%w: backup key must reside under configured offsite prefix %q", domain.ErrInvalidPolicy, prefix)
+	}
+
+	now := m.now().UTC()
+	var restoreDir, stagedDst string
+	if !verifyOnly {
+		restoreDir, stagedDst, err = resolveOffsiteRestoreTarget(m.targetDB, targetPath, now)
+		if err != nil {
+			return OffsiteRestoreResult{}, err
+		}
+	}
+
 	tmpDir, err := os.MkdirTemp(m.workDir, "mergerail-restore-*")
 	if err != nil {
 		return OffsiteRestoreResult{}, err
@@ -316,25 +336,16 @@ func (m *OffsiteManager) Restore(ctx context.Context, key string, verifyOnly boo
 		VerifiedOnly: verifyOnly,
 		QuickCheck:   "ok",
 		PlainBytes:   meta.PlaintextSize,
-		CompletedAt:  m.now().UTC(),
+		CompletedAt:  now,
 	}
 	if verifyOnly {
 		return res, nil
 	}
 
-	dst := strings.TrimSpace(targetPath)
-	if dst == "" {
-		dst = strings.TrimSpace(m.targetDB)
-	}
-	if dst == "" || dst == ":memory:" || strings.HasPrefix(dst, "file:") {
-		return OffsiteRestoreResult{}, errors.New("cannot restore offsite backup into in-memory database; pass verify_only=true or configure file-backed MERGERAIL_SQLITE_PATH")
-	}
-	safetyPath, err := RestoreBackup(plainPath, dst)
-	if err != nil {
+	if err := stageRestoredDatabase(plainPath, restoreDir, stagedDst); err != nil {
 		return OffsiteRestoreResult{}, err
 	}
-	res.RestoredTo = dst
-	res.SafetyBackupPath = safetyPath
+	res.RestoredTo = stagedDst
 	return res, nil
 }
 

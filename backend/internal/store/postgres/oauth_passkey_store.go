@@ -104,22 +104,64 @@ func (s *Store) GetCLIAuthRequestByAuthCodeHash(ctx context.Context, authCodeHas
 
 // ApproveCLIAuthRequest approves a pending CLI/MCP authorization request.
 func (s *Store) ApproveCLIAuthRequest(ctx context.Context, id, userID, role string, scopes []string, expiresInDays int, authCodeHash string, authCodeExpiresAt time.Time) (domain.CLIAuthRequest, error) {
-	res, err := s.db.ExecContext(ctx, `
+	return s.ApproveCLIAuthRequestWithRepos(ctx, id, userID, role, scopes, nil, expiresInDays, authCodeHash, authCodeExpiresAt)
+}
+
+// ApproveCLIAuthRequestWithRepos approves a pending CLI/MCP authorization request and persists optional allowed_repos.
+func (s *Store) ApproveCLIAuthRequestWithRepos(
+	ctx context.Context,
+	id, userID, role string,
+	scopes, allowedRepos []string,
+	expiresInDays int,
+	authCodeHash string,
+	authCodeExpiresAt time.Time,
+) (domain.CLIAuthRequest, error) {
+	now := time.Now().UTC()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.CLIAuthRequest{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, `
 		UPDATE cli_auth_requests
-		SET status='approved', approved_user_id=$1, approved_role=$2, approved_scopes_json=$3, approved_expires_in_days=$4, auth_code_hash=$5, auth_code_expires_at=$6
-		WHERE id=$7 AND status='pending'`,
-		userID, role, marshalJSONString(scopes, "[]"), expiresInDays, authCodeHash, formatTime(authCodeExpiresAt), id)
+		SET status='approved',
+		    approved_user_id=$1,
+		    approved_role=$2,
+		    approved_scopes_json=$3,
+		    allowed_repos_json=$4,
+		    approved_expires_in_days=$5,
+		    auth_code_hash=$6,
+		    auth_code_expires_at=$7
+		WHERE id=$8 AND status='pending' AND expires_at > $9`,
+		userID, role, marshalJSONString(scopes, "[]"), marshalJSONString(allowedRepos, "[]"),
+		expiresInDays, authCodeHash, formatOptionalTime(authCodeExpiresAt), id, formatTime(now))
 	if err != nil {
 		return domain.CLIAuthRequest{}, err
 	}
 	if aff, _ := res.RowsAffected(); aff == 0 {
-		return domain.CLIAuthRequest{}, domain.ErrNotFound
+		existing, qErr := scanCLIAuthRequest(tx.QueryRowContext(ctx, `SELECT `+cliAuthCols+` FROM cli_auth_requests WHERE id = $1`, id))
+		if errors.Is(qErr, sql.ErrNoRows) {
+			return domain.CLIAuthRequest{}, domain.ErrNotFound
+		}
+		if qErr != nil {
+			return domain.CLIAuthRequest{}, qErr
+		}
+		if existing.Status == domain.CLIAuthStatusPending && now.After(existing.ExpiresAt) {
+			_, _ = tx.ExecContext(ctx, `UPDATE cli_auth_requests SET status='expired' WHERE id=$1 AND status='pending'`, id)
+			_ = tx.Commit()
+			return domain.CLIAuthRequest{}, domain.ErrVersionConflict
+		}
+		return domain.CLIAuthRequest{}, domain.ErrVersionConflict
 	}
-	req, err := s.GetCLIAuthRequestByID(ctx, id)
-	if err != nil || req == nil {
-		return domain.CLIAuthRequest{}, domain.ErrNotFound
+	updated, err := scanCLIAuthRequest(tx.QueryRowContext(ctx, `SELECT `+cliAuthCols+` FROM cli_auth_requests WHERE id = $1`, id))
+	if err != nil {
+		return domain.CLIAuthRequest{}, err
 	}
-	return *req, nil
+	if err := tx.Commit(); err != nil {
+		return domain.CLIAuthRequest{}, err
+	}
+	return updated, nil
 }
 
 // DenyCLIAuthRequest denies a pending CLI/MCP authorization request.

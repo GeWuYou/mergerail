@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
@@ -16,20 +15,6 @@ func requireInteractiveConsentActor(actor Actor) error {
 		return fmt.Errorf("%w: CLI authorization requests may only be approved or denied from an interactive browser session", domain.ErrForbidden)
 	}
 	return nil
-}
-
-type cliAuthRepoApprover interface {
-	ApproveCLIAuthRequestWithRepos(
-		ctx context.Context,
-		id string,
-		userID string,
-		role string,
-		scopes []string,
-		allowedRepos []string,
-		expiresInDays int,
-		authCodeHash string,
-		authCodeExpiresAt time.Time,
-	) (domain.CLIAuthRequest, error)
 }
 
 // ApproveCLIAuthRequest approves a pending CLI authorization request with strict anti-privilege-escalation checks.
@@ -84,18 +69,10 @@ func (s *Service) ApproveCLIAuthRequestWithRepos(
 		authCodeHash = hashSecret(authCode)
 	}
 
-	var updated domain.CLIAuthRequest
-	if approver, ok := s.store.(cliAuthRepoApprover); ok {
-		updated, err = approver.ApproveCLIAuthRequestWithRepos(
-			ctx, existing.ID, userID, string(role), cleanScopes, cleanRepos, expiresInDays,
-			authCodeHash, authCodeExpiresAt,
-		)
-	} else {
-		updated, err = s.store.ApproveCLIAuthRequest(
-			ctx, existing.ID, userID, string(role), cleanScopes, expiresInDays,
-			authCodeHash, authCodeExpiresAt,
-		)
-	}
+	updated, err := s.store.ApproveCLIAuthRequestWithRepos(
+		ctx, existing.ID, userID, string(role), cleanScopes, cleanRepos, expiresInDays,
+		authCodeHash, authCodeExpiresAt,
+	)
 	if err != nil {
 		return CLIAuthApproveResult{}, err
 	}

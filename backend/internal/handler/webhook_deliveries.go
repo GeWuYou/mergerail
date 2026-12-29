@@ -14,25 +14,12 @@ import (
 	"github.com/GeWuYou/mergerail/internal/webhook"
 )
 
-type webhookDeliveryStore interface {
-	ListWebhookDeliveries(ctx context.Context, filter domain.WebhookDeliveryFilter) ([]domain.WebhookDelivery, int, error)
-	GetWebhookDelivery(ctx context.Context, id int64) (*domain.WebhookDelivery, error)
-	MarkWebhookDeliveryReplayed(ctx context.Context, id int64, actor string, at time.Time) error
-}
-
 // ListWebhookDeliveries returns recent inbound Forge webhook deliveries filtered by caller repo scope.
 func (s *Server) ListWebhookDeliveries(ctx context.Context, request generated.ListWebhookDeliveriesRequestObject) (generated.ListWebhookDeliveriesResponseObject, error) {
 	ctx = requestContext(ctx)
 	actor, err := s.authorize(ctx, auth.CapDashboardRead)
 	if err != nil {
 		return nil, err
-	}
-	ws, ok := s.store.(webhookDeliveryStore)
-	if !ok {
-		return generated.ListWebhookDeliveries200JSONResponse{
-			Deliveries: []generated.WebhookDeliverySummary{},
-			Total:      0,
-		}, nil
 	}
 
 	filter := domain.WebhookDeliveryFilter{Limit: 50, Offset: 0}
@@ -59,7 +46,7 @@ func (s *Server) ListWebhookDeliveries(ctx context.Context, request generated.Li
 	}
 	filter.AllowedRepos = actor.AllowedRepos
 
-	items, total, err := ws.ListWebhookDeliveries(ctx, filter)
+	items, total, err := s.store.ListWebhookDeliveries(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -76,11 +63,7 @@ func (s *Server) GetWebhookDelivery(ctx context.Context, request generated.GetWe
 	if err != nil {
 		return nil, err
 	}
-	ws, ok := s.store.(webhookDeliveryStore)
-	if !ok {
-		return generated.GetWebhookDelivery404JSONResponse(buildErrorResponse(ctx, "not_found", "webhook delivery not found")), nil
-	}
-	d, err := ws.GetWebhookDelivery(ctx, request.ID)
+	d, err := s.store.GetWebhookDelivery(ctx, request.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -103,11 +86,7 @@ func (s *Server) ReplayWebhookDelivery(ctx context.Context, request generated.Re
 		}
 		return nil, err
 	}
-	ws, ok := s.store.(webhookDeliveryStore)
-	if !ok {
-		return generated.ReplayWebhookDelivery404JSONResponse(buildErrorResponse(ctx, "not_found", "webhook delivery not found")), nil
-	}
-	d, err := ws.GetWebhookDelivery(ctx, request.ID)
+	d, err := s.store.GetWebhookDelivery(ctx, request.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +109,7 @@ func (s *Server) ReplayWebhookDelivery(ctx context.Context, request generated.Re
 		return generated.ReplayWebhookDelivery400JSONResponse(buildErrorResponse(ctx, "webhook_replay_failed", err.Error())), nil
 	}
 	replayedAt := time.Now().UTC()
-	if err := ws.MarkWebhookDeliveryReplayed(ctx, d.ID, actor.Username, replayedAt); err != nil {
+	if err := s.store.MarkWebhookDeliveryReplayed(ctx, d.ID, actor.Username, replayedAt); err != nil {
 		return nil, err
 	}
 	idStr := strconv.FormatInt(d.ID, 10)

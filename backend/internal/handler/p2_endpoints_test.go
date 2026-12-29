@@ -104,6 +104,36 @@ func assertOffsiteBackupFlow(t *testing.T, engine http.Handler) {
 		t.Fatalf("listOffsiteBackups failed: status=%d body=%s", listRec.Code, listRec.Body.String())
 	}
 
+	// Default verify_only (omitted) must default safely to true without staging a file.
+	defaultRestoreBody, _ := json.Marshal(map[string]any{"key": pushOut.Key})
+	defaultReq := httptest.NewRequest(http.MethodPost, "/api/v1/system/backups/offsite/restore", bytes.NewReader(defaultRestoreBody))
+	defaultReq.Header.Set("Content-Type", "application/json")
+	defaultRec := httptest.NewRecorder()
+	engine.ServeHTTP(defaultRec, defaultReq)
+	if defaultRec.Code != http.StatusOK || !strings.Contains(defaultRec.Body.String(), `"verified_only":true`) || strings.Contains(defaultRec.Body.String(), `"restored_to"`) {
+		t.Fatalf("default restoreOffsiteBackup must default to verify_only=true: status=%d body=%s", defaultRec.Code, defaultRec.Body.String())
+	}
+
+	// Out-of-prefix key must be rejected with 400.
+	outOfPrefixBody, _ := json.Marshal(map[string]any{"key": "other-prefix/evil.mrbackup.enc", "verify_only": true})
+	oopReq := httptest.NewRequest(http.MethodPost, "/api/v1/system/backups/offsite/restore", bytes.NewReader(outOfPrefixBody))
+	oopReq.Header.Set("Content-Type", "application/json")
+	oopRec := httptest.NewRecorder()
+	engine.ServeHTTP(oopRec, oopReq)
+	if oopRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for out-of-prefix backup key, got %d body=%s", oopRec.Code, oopRec.Body.String())
+	}
+
+	// Path traversal target_path must be rejected with 400.
+	traversalBody, _ := json.Marshal(map[string]any{"key": pushOut.Key, "verify_only": false, "target_path": "../escape.db"})
+	travReq := httptest.NewRequest(http.MethodPost, "/api/v1/system/backups/offsite/restore", bytes.NewReader(traversalBody))
+	travReq.Header.Set("Content-Type", "application/json")
+	travRec := httptest.NewRecorder()
+	engine.ServeHTTP(travRec, travReq)
+	if travRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for traversal target_path, got %d body=%s", travRec.Code, travRec.Body.String())
+	}
+
 	restoreBody, _ := json.Marshal(map[string]any{"key": pushOut.Key, "verify_only": true})
 	restoreReq := httptest.NewRequest(http.MethodPost, "/api/v1/system/backups/offsite/restore", bytes.NewReader(restoreBody))
 	restoreReq.Header.Set("Content-Type", "application/json")

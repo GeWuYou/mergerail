@@ -102,6 +102,7 @@ type ExecBuilder struct {
 	baseDir         string
 	remoteURL       func(owner, repo string) string
 	token           string
+	tokenProvider   func(context.Context) (string, error)
 	gitBin          string
 	prRefFormat     string
 	gitAuthUsername string
@@ -459,13 +460,19 @@ func (b *ExecBuilder) runGit(ctx context.Context, dir string, withAuth bool, arg
 	cmd := exec.CommandContext(runCtx, b.gitBin, fullArgs...) //nolint:gosec // G204: invokes configured git binary with explicit argv (no shell)
 	cmd.Dir = dir
 	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	if withAuth && b.token != "" {
-		// Pass HTTP auth header via Git env config so the token never appears in argv or .git/config.
-		env = append(env,
-			"GIT_CONFIG_COUNT=1",
-			"GIT_CONFIG_KEY_0=http.extraHeader",
-			"GIT_CONFIG_VALUE_0="+b.gitBasicAuthHeader(),
-		)
+	if withAuth {
+		authHdr, hasAuth, err := b.gitBasicAuthHeader(runCtx)
+		if err != nil {
+			return "", fmt.Errorf("resolve git auth token: %w", err)
+		}
+		if hasAuth {
+			// Pass HTTP auth header via Git env config so the token never appears in argv or .git/config.
+			env = append(env,
+				"GIT_CONFIG_COUNT=1",
+				"GIT_CONFIG_KEY_0=http.extraHeader",
+				"GIT_CONFIG_VALUE_0="+authHdr,
+			)
+		}
 	}
 	cmd.Env = env
 

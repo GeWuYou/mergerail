@@ -16,7 +16,7 @@ import {
   Skeleton,
 } from '@gewuyou/gkit-ui'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
-import { cn, formatDateTime } from '@/lib/utils'
+import { cn, formatDateTime, splitRepoPath } from '@/lib/utils'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { getMessages, type Locale } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
@@ -122,11 +122,14 @@ function DiagnosticDetails({ repo, pr, attemptId, locale }: DiagnosticProps & { 
   const qc = useQueryClient()
   const { can } = useAuthCapabilities()
   const canOperate = can('queues.operate')
-  const [owner, name] = repo.split('/')
+  const parsed = splitRepoPath(repo)
+  const owner = parsed?.owner ?? ''
+  const name = parsed?.repo ?? ''
   const diagPollMs = useAdaptiveRefetchInterval(5000)
   const { data, error, refetch } = useQuery({
     queryKey: ['queue-item-diagnostics', repo, pr, attemptId],
     queryFn: ({ signal }) => api.getQueueItemDiagnostics(owner, name, pr, attemptId, signal),
+    enabled: Boolean(owner && name),
     gcTime: 0,
     refetchInterval: attemptId === undefined ? diagPollMs : false,
   })

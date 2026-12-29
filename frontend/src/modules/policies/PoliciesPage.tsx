@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Cpu, FlaskConical, FolderCog, Play, Sliders } from 'lucide-react'
-import { Button, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '@gewuyou/gkit-ui'
+import { Button, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger, useUnsavedChanges } from '@gewuyou/gkit-ui'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -16,13 +16,14 @@ export function PoliciesPage() {
   const { locale } = useUIStore()
   const t = getMessages(locale)
   const { can } = useAuthCapabilities()
+  const { hasUnsavedChanges, confirmNavigation } = useUnsavedChanges()
   const canWritePolicies = can('policies.write')
   const [searchParams, setSearchParams] = useSearchParams()
   const [simulatorOpen, setSimulatorOpen] = useState(false)
   const [rulesDryRunOpen, setRulesDryRunOpen] = useState(false)
   const activeTab = parsePoliciesTab(searchParams.get('tab'))
 
-  function handleTabChange(nextTab: string) {
+  function applyTabChange(nextTab: string) {
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev)
@@ -32,6 +33,17 @@ export function PoliciesPage() {
       },
       { replace: true },
     )
+  }
+
+  function handleTabChange(nextTab: string) {
+    if (nextTab === activeTab) return
+    if (!hasUnsavedChanges) {
+      applyTabChange(nextTab)
+      return
+    }
+    void confirmNavigation().then((ok) => {
+      if (ok) applyTabChange(nextTab)
+    })
   }
 
   return (

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { ExternalLink, RotateCcw } from 'lucide-react'
 import type { QueueHistoryItem } from '@/api/client'
-import { Badge, Button } from '@gewuyou/gkit-ui'
+import { Badge, Button, ConfirmDialog } from '@gewuyou/gkit-ui'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
 import { formatCandidateRef } from '@/lib/refs'
 import { exportRowsAsCsv, exportRowsAsJson } from '@/lib/tableExport'
@@ -174,5 +174,60 @@ export function QueueHistoryMobileCard({
         )}
       </div>
     </article>
+  )
+}
+
+export function QueueHistoryConfirmDialogs({
+  locale,
+  retryTarget,
+  retryingSingle,
+  onCloseRetry,
+  onConfirmRetry,
+  pendingBulkRetry,
+  retryingBulk,
+  onCloseBulkRetry,
+  onConfirmBulkRetry,
+}: {
+  locale: Locale
+  retryTarget: QueueHistoryItem | null
+  retryingSingle: boolean
+  onCloseRetry: () => void
+  onConfirmRetry: (item: QueueHistoryItem) => void
+  pendingBulkRetry: readonly QueueHistoryItem[] | null
+  retryingBulk: boolean
+  onCloseBulkRetry: () => void
+  onConfirmBulkRetry: (items: readonly QueueHistoryItem[]) => void
+}) {
+  const t = getMessages(locale)
+  return (
+    <>
+      <ConfirmDialog
+        open={Boolean(retryTarget)}
+        onOpenChange={(open) => !open && onCloseRetry()}
+        title={t.queues.retryConfirmTitle}
+        description={
+          retryTarget
+            ? `${retryTarget.repo_full_name}#${retryTarget.pr_number} — ${t.queues.retryConfirmDesc}`
+            : t.queues.retryConfirmDesc
+        }
+        confirmLabel={t.queues.retry}
+        cancelLabel={t.status.cancel}
+        loading={retryingSingle}
+        onConfirm={() => retryTarget && onConfirmRetry(retryTarget)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingBulkRetry && pendingBulkRetry.length > 0)}
+        onOpenChange={(open) => !open && onCloseBulkRetry()}
+        title={t.p1.bulkRetryConfirmTitle}
+        description={
+          pendingBulkRetry ? t.p1.bulkRetryConfirmDesc.replace('{count}', String(pendingBulkRetry.length)) : ''
+        }
+        confirmLabel={t.queues.retry}
+        cancelLabel={t.status.cancel}
+        loading={retryingBulk}
+        onConfirm={() => pendingBulkRetry && onConfirmBulkRetry(pendingBulkRetry)}
+      />
+    </>
   )
 }

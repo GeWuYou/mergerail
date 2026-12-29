@@ -8,7 +8,6 @@ import {
   AppTableColumnSettings,
   Badge,
   Button,
-  ConfirmDialog,
   EmptyState,
   type AppDataTableSort,
   type DataTableColumn,
@@ -18,19 +17,15 @@ import { api, type RepoOverride } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
+import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
 import { exportRowsAsCsv, exportRowsAsJson, sortRowsByAccessor } from '@/lib/tableExport'
-import { formatRelativeTime } from '@/lib/utils'
+import { formatRelativeTime, splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { PolicySimulatorDialog } from './PolicySimulatorDialog'
 import { RepoOverrideDrawer } from './RepoOverrideDrawer'
-import { RepoOverrideRow } from './RepoOverrideRow'
+import { RepoOverrideRow, RepoOverridesConfirmDialogs, type PendingBulkPauseOverrides } from './RepoOverrideRow'
 import { useRepoOverrideForm } from './useRepoOverrideForm'
-
-function splitRepo(full: string): [string, string] {
-  const idx = full.indexOf('/')
-  return idx > 0 ? [full.slice(0, idx), full.slice(idx + 1)] : [full, '']
-}
 
 export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boolean }) {
   const { locale, showToast } = useUIStore()
@@ -55,6 +50,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [editingRepoName, setEditingRepoName] = useState<string | null>(null)
   const [deleteOvTarget, setDeleteOvTarget] = useState<{ owner: string; repo: string } | null>(null)
+  const [pendingBulkPause, setPendingBulkPause] = useState<PendingBulkPauseOverrides | null>(null)
   const [simState, setSimState] = useState<{ open: boolean; repo: string; draftOverride?: RepoOverride }>({
     open: false,
     repo: '',
@@ -89,19 +85,25 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
   })
 
   const bulkPauseMut = useMutation({
-    mutationFn: async ({ rows, paused }: { rows: readonly RepoOverride[]; paused: boolean }) => {
-      for (const ov of rows) {
-        const [owner, repo] = splitRepo(ov.repo_full_name)
-        await api.upsertRepoOverride(owner, repo, { ...ov, paused })
+    mutationFn: ({ rows, paused }: PendingBulkPauseOverrides) =>
+      runSettledBulk(rows, (ov) => {
+        const parsed = splitRepoPath(ov.repo_full_name)
+        if (!parsed) return Promise.reject(new Error(t.policies.invalidRepoFormat))
+        return api.upsertRepoOverride(parsed.owner, parsed.repo, { ...ov, paused })
+      }),
+    onSuccess: (result) => {
+      setPendingBulkPause(null)
+      reportSettledBulkResult(result, {
+        showToast,
+        successMessage: (count) => t.p1.bulkOverridesUpdated.replace('{count}', String(count)),
+        partialMessageTemplate: t.p1.bulkPartialResult,
+        apiErrors: t.apiErrors,
+      })
+      if (result.succeeded > 0) {
+        setSelectedKeys([])
+        invalidateAll()
       }
-      return rows.length
     },
-    onSuccess: (count) => {
-      setSelectedKeys([])
-      showToast('success', t.p1.bulkOverridesUpdated.replace('{count}', String(count)))
-      invalidateAll()
-    },
-    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const overrides = useMemo(() => overridesData?.overrides ?? [], [overridesData?.overrides])
@@ -132,13 +134,12 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
   )
 
   function buildValidatedPayload(): { owner: string; repo: string; payload: RepoOverride } | null {
-    const parts = draft.repo.trim().split('/')
-    const owner = parts[0]?.trim()
-    const repo = parts[1]?.trim()
-    if (parts.length !== 2 || !owner || !repo) {
+    const parsed = splitRepoPath(draft.repo)
+    if (!parsed) {
       showToast('error', t.policies.invalidRepoFormat)
       return null
     }
+    const { owner, repo } = parsed
     const fullName = `${owner}/${repo}`
     const existing = overrides.find((item) => item.repo_full_name.toLowerCase() === fullName.toLowerCase())
     const built = draft.buildPayload(fullName, existing)
@@ -272,8 +273,8 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
                 variant="ghost"
                 aria-label={`${t.policies.delete} ${ov.repo_full_name}`}
                 onClick={() => {
-                  const [owner, repo] = splitRepo(ov.repo_full_name)
-                  setDeleteOvTarget({ owner, repo })
+                  const parsed = splitRepoPath(ov.repo_full_name)
+                  if (parsed) setDeleteOvTarget(parsed)
                 }}
               >
                 <Trash2 className="h-4 w-4 text-[var(--app-danger)]" />
@@ -387,14 +388,14 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
         primaryAction={{
           label: t.p1.bulkPauseOverrides,
           loading: bulkPauseMut.isPending,
-          onClick: () => bulkPauseMut.mutate({ rows: selectedRows, paused: true }),
+          onClick: () => setPendingBulkPause({ rows: selectedRows, paused: true }),
         }}
         secondaryActions={[
           {
             key: 'bulk-resume',
             label: t.p1.bulkResumeOverrides,
             loading: bulkPauseMut.isPending,
-            onClick: () => bulkPauseMut.mutate({ rows: selectedRows, paused: false }),
+            onClick: () => setPendingBulkPause({ rows: selectedRows, paused: false }),
           },
           {
             key: 'bulk-export',
@@ -417,7 +418,6 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
         locale={locale}
         existingOverrides={overrides}
         onSubmit={handleSaveOverride}
-        onSave={saveCurrentOverride}
         onSimulateDraft={handleSimulateDraft}
       />
       <PolicySimulatorDialog
@@ -426,20 +426,16 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
         initialRepo={simState.repo}
         initialDraftOverride={simState.draftOverride}
       />
-      <ConfirmDialog
-        open={Boolean(deleteOvTarget)}
-        onOpenChange={(open) => !open && setDeleteOvTarget(null)}
-        title={t.policies.deleteOverrideConfirmTitle}
-        description={
-          deleteOvTarget
-            ? `${deleteOvTarget.owner}/${deleteOvTarget.repo} — ${t.policies.deleteOverrideConfirmDesc}`
-            : t.policies.deleteOverrideConfirmDesc
-        }
-        confirmLabel={t.policies.delete}
-        cancelLabel={t.status.cancel}
-        danger
-        loading={deleteOverrideMut.isPending}
-        onConfirm={() => deleteOvTarget && deleteOverrideMut.mutate(deleteOvTarget)}
+      <RepoOverridesConfirmDialogs
+        t={t}
+        deleteTarget={deleteOvTarget}
+        deleting={deleteOverrideMut.isPending}
+        onCloseDelete={() => setDeleteOvTarget(null)}
+        onConfirmDelete={(target) => deleteOverrideMut.mutate(target)}
+        pendingBulkPause={pendingBulkPause}
+        bulkPending={bulkPauseMut.isPending}
+        onCloseBulkPause={() => setPendingBulkPause(null)}
+        onConfirmBulkPause={(bulk) => bulkPauseMut.mutate(bulk)}
       />
     </div>
   )

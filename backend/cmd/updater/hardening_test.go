@@ -349,3 +349,28 @@ func TestExecutorRollbackPreservesStageProgressFailedStageAndFileMode(t *testing
 		}
 	}
 }
+
+func TestResolveTargetDBPathPrefersSQLitePathAndFallsBackToDBPath(t *testing.T) {
+	exec := &Executor{stateDir: "/data/updater"}
+
+	got := exec.resolveTargetDBPath(ContainerInspect{
+		Config: map[string]any{
+			"Env": []any{
+				"MERGERAIL_DB_PATH=/legacy/old.db",
+				"MERGERAIL_SQLITE_PATH=/custom/mergerail.db",
+			},
+		},
+	})
+	if got != "/custom/mergerail.db" {
+		t.Fatalf("expected MERGERAIL_SQLITE_PATH to take precedence, got %q", got)
+	}
+
+	fallback := exec.resolveTargetDBPath(ContainerInspect{
+		Config: map[string]any{
+			"Env": []string{"MERGERAIL_DB_PATH=/legacy/old.db"},
+		},
+	})
+	if fallback != "/legacy/old.db" {
+		t.Fatalf("expected fallback to MERGERAIL_DB_PATH, got %q", fallback)
+	}
+}

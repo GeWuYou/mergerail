@@ -165,10 +165,12 @@ func isSlot0MergeLanding(
 }
 
 func (e *Engine) abortIfTrailingMembersChanged(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, batch domain.QueueBatch, prByNum map[int]forge.PullRequest, itemByPR map[int]domain.QueueItem) bool {
-	for _, prNum := range batch.MemberPRs {
+	for idx, prNum := range batch.MemberPRs {
 		it, tracked := itemByPR[prNum]
 		pr, open := prByNum[prNum]
-		if !tracked || !open || pr.BaseBranch != batch.BaseBranch || it.BatchID != batch.ID {
+		predHead := batchMemberPredecessorHeadBranch(batch, idx, prByNum, itemByPR, nil)
+		baseOK := isBatchMemberBaseValid(batch, idx, pr.BaseBranch, it.BaseBranch, predHead)
+		if !tracked || !open || !baseOK || it.BatchID != batch.ID {
 			e.cascadeAbortBatchAndDescendants(ctx, owner, repo, batch, itemByPR,
 				fmt.Sprintf("Member PR #%d left queue while speculative %s was active; rebuilding", prNum, domain.FormatCandidateRef(batch.ID)))
 			return true

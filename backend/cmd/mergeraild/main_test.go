@@ -33,7 +33,7 @@ func TestBuildConflictResolver(t *testing.T) {
 		ForgeURL:    "https://gitlab.example.com/api/v4",
 		ForgeToken:  "tok",
 		GitCacheDir: t.TempDir(),
-	}, caps)
+	}, caps, nil)
 	if defaultRes.Name() != "noop" {
 		t.Fatalf("expected noop resolver by default, got %q", defaultRes.Name())
 	}
@@ -43,7 +43,7 @@ func TestBuildConflictResolver(t *testing.T) {
 		ForgeToken:           "tok",
 		GitCacheDir:          t.TempDir(),
 		AutoResolveLockfiles: true,
-	}, forge.DefaultCapabilities(forge.TypeGitHub))
+	}, forge.DefaultCapabilities(forge.TypeGitHub), nil)
 	lr, ok := optInFlag.(*resolver.DeterministicLockfileResolver)
 	if !ok || !lr.Enabled || lr.BaseURL != "https://github.com" {
 		t.Fatalf("expected enabled lockfile resolver with normalized GitHub URL, got %T %+v", optInFlag, optInFlag)
@@ -54,7 +54,7 @@ func TestBuildConflictResolver(t *testing.T) {
 		ForgeToken:       "tok",
 		GitCacheDir:      t.TempDir(),
 		ConflictResolver: "lockfile",
-	}, caps)
+	}, caps, nil)
 	lr, ok = explicitMode.(*resolver.DeterministicLockfileResolver)
 	if !ok || !lr.Enabled || lr.BaseURL != "https://gitlab.example.com" || lr.GitAuthUsername != "oauth2" || lr.PRRefFormat != "refs/merge-requests/%d/head" {
 		t.Fatalf("unexpected GitLab lockfile resolver wiring: %T %+v", explicitMode, explicitMode)
@@ -66,7 +66,7 @@ func TestBuildConflictResolver(t *testing.T) {
 		GitCacheDir:          t.TempDir(),
 		ConflictResolver:     "noop",
 		AutoResolveLockfiles: true,
-	}, forge.DefaultCapabilities(forge.TypeGitea))
+	}, forge.DefaultCapabilities(forge.TypeGitea), nil)
 	if explicitNoop.Name() != "noop" {
 		t.Fatalf("expected explicit noop to override auto-resolve bool, got %q", explicitNoop.Name())
 	}

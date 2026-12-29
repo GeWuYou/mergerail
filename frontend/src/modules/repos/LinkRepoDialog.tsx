@@ -19,7 +19,7 @@ import {
   Skeleton,
   Switch,
 } from '@gewuyou/gkit-ui'
-import { cn } from '@/lib/utils'
+import { cn, splitRepoPath } from '@/lib/utils'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -97,9 +97,8 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
   }
 
   function handleLinkSubmit() {
-    const trimmed = selectedRepo.trim()
-    const parts = trimmed.split('/')
-    if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) {
+    const parsed = splitRepoPath(selectedRepo)
+    if (!parsed) {
       showToast('error', t.repos.onboarding.invalidRepo)
       return
     }
@@ -112,7 +111,7 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
       ...(poolName !== '__default__' ? { pool_name: poolName } : {}),
       ...(dryRun ? { dry_run: true } : {}),
     }
-    linkMut.mutate({ owner: parts[0].trim(), repo: parts[1].trim(), body })
+    linkMut.mutate({ owner: parsed.owner, repo: parsed.repo, body })
   }
 
   return (

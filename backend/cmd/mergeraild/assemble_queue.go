@@ -35,7 +35,7 @@ func (b engineWebhookBridge) BotLogin() string {
 	return ""
 }
 
-func buildConflictResolver(cfg config.Config, caps forge.Capabilities) resolver.ConflictResolver {
+func buildConflictResolver(cfg config.Config, caps forge.Capabilities, tokenProvider func(context.Context) (string, error)) resolver.ConflictResolver {
 	mode := strings.ToLower(strings.TrimSpace(cfg.ConflictResolver))
 	baseURL := normalizeResolverBaseURL(cfg.ForgeURL)
 	workDir := resolver.DefaultWorkDir(cfg.GitCacheDir)
@@ -49,6 +49,7 @@ func buildConflictResolver(cfg config.Config, caps forge.Capabilities) resolver.
 			WorkDir:         workDir,
 			BaseURL:         baseURL,
 			Token:           cfg.ForgeToken,
+			TokenProvider:   tokenProvider,
 			PRRefFormat:     caps.PRRefFormat,
 			GitAuthUsername: caps.GitAuthUsername,
 			CommandRunner:   cmdRunner,
@@ -60,6 +61,7 @@ func buildConflictResolver(cfg config.Config, caps forge.Capabilities) resolver.
 			WorkDir:         workDir,
 			BaseURL:         baseURL,
 			Token:           cfg.ForgeToken,
+			TokenProvider:   tokenProvider,
 			PRRefFormat:     caps.PRRefFormat,
 			GitAuthUsername: caps.GitAuthUsername,
 		})
@@ -123,11 +125,17 @@ func assembleQueue(
 		return nil, nil, nil, err
 	}
 	caps := forge.CapabilitiesOf(fc, cfg.ForgeType)
+	var tokenProvider func(context.Context) (string, error)
+	if tp, ok := fc.(interface {
+		CurrentToken(context.Context) (string, error)
+	}); ok {
+		tokenProvider = tp.CurrentToken
+	}
 	leaseTTL := time.Duration(cfg.Storage.LeaseTTLSec) * time.Second
 	if leaseTTL <= 0 {
 		leaseTTL = 30 * time.Second
 	}
-	eng := scheduler.NewEngine(st, fc, pm, buildConflictResolver(cfg, caps), logger).
+	eng := scheduler.NewEngine(st, fc, pm, buildConflictResolver(cfg, caps, tokenProvider), logger).
 		WithForgeType(cfg.ForgeType).
 		WithForgeURLs(cfg.ForgeURL, cfg.ForgePublicURL).
 		WithPRStatusRepos(cfg.PRStatusRepos).
@@ -136,7 +144,8 @@ func assembleQueue(
 		WithLeaderLease(cfg.Storage.InstanceID, leaseTTL).
 		WithTracer(tracer).
 		WithGitBuilder(gitops.NewExecBuilder(cfg.GitCacheDir, cfg.ForgeURL, cfg.ForgeToken).
-			WithForgeCapabilities(caps))
+			WithForgeCapabilities(caps).
+			WithTokenProvider(tokenProvider))
 	runnerMon := runnermon.New(runnermon.Options{
 		ForgeClient:  fc,
 		BotUser:      eng.BotUser,
