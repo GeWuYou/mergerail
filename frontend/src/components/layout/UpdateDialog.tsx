@@ -3,20 +3,33 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AppCheckbox,
   AppReleaseUpdateDialog,
+  AppSelect,
+  Label,
   useReleaseUpdateController,
   type AppStageProgressProps,
   type ReleaseUpdateCheckStatus,
   type StageProgressStatus,
 } from '@gewuyou/gkit-ui'
 import { AlertTriangle } from 'lucide-react'
-import { api, type UpdateOperationState } from '@/api/client'
+import { api, type UpdateOperationState, type UpdateStrategy } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
+import { UpdaterSidecarSelfUpdateBanner, UpdateStrategyBadge } from '@/components/layout/UpdaterSidecarSelfUpdateBanner'
 import { formatRelativeTime } from '@/lib/utils'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
-const STAGES: { key: UpdateOperationState; labelKey: 'backing_up' | 'pulling' | 'recreating' | 'verifying' }[] = [
+type UpdateStageKey = 'backing_up' | 'pulling' | 'staging_green' | 'recreating' | 'verifying'
+
+const BLUE_GREEN_STAGES: { key: UpdateOperationState; labelKey: UpdateStageKey }[] = [
+  { key: 'backing_up', labelKey: 'backing_up' },
+  { key: 'pulling', labelKey: 'pulling' },
+  { key: 'staging_green', labelKey: 'staging_green' },
+  { key: 'recreating', labelKey: 'recreating' },
+  { key: 'verifying', labelKey: 'verifying' },
+]
+
+const RECREATE_STAGES: { key: UpdateOperationState; labelKey: UpdateStageKey }[] = [
   { key: 'backing_up', labelKey: 'backing_up' },
   { key: 'pulling', labelKey: 'pulling' },
   { key: 'recreating', labelKey: 'recreating' },
@@ -28,7 +41,13 @@ function normalizeVer(v?: string): string {
 }
 
 function isRunningState(state?: UpdateOperationState): boolean {
-  return state === 'backing_up' || state === 'pulling' || state === 'recreating' || state === 'verifying'
+  return (
+    state === 'backing_up' ||
+    state === 'pulling' ||
+    state === 'staging_green' ||
+    state === 'recreating' ||
+    state === 'verifying'
+  )
 }
 
 export function UpdateDialog() {
@@ -40,6 +59,7 @@ export function UpdateDialog() {
 
   const [forceWhenBusy, setForceWhenBusy] = useState(false)
   const [cleanupOldArtifacts, setCleanupOldArtifacts] = useState(true)
+  const [strategy, setStrategy] = useState<UpdateStrategy>('blue_green')
   const [watchingTarget, setWatchingTarget] = useState<string | null>(null)
   const [upgradedReady, setUpgradedReady] = useState(false)
   const cleanupInitializedForOpenRef = useRef(false)
@@ -79,6 +99,7 @@ export function UpdateDialog() {
               target_version: info?.latest_version ?? targetVersion ?? undefined,
               force_when_busy: forceWhenBusy,
               cleanup_old_artifacts: cleanupOldArtifacts,
+              strategy,
             })
             setWatchingTarget(op.target_version)
             setUpgradedReady(false)
@@ -209,17 +230,25 @@ export function UpdateDialog() {
           ? `${t.update.rolledBack} ${activeOp.error ?? ''}`
           : activeOp?.error || activeOp?.message
     const footer =
-      isSucceeded && cleanupSummaryText ? (
-        <p data-testid="update-cleanup-summary" className="text-xs text-[var(--app-fg-muted)]">
-          {cleanupSummaryText}
-        </p>
+      activeOp?.strategy || (isSucceeded && cleanupSummaryText) ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {activeOp?.strategy && <UpdateStrategyBadge strategy={activeOp.strategy} />}
+          {isSucceeded && cleanupSummaryText && (
+            <p data-testid="update-cleanup-summary" className="text-xs text-[var(--app-fg-muted)] m-0">
+              {cleanupSummaryText}
+            </p>
+          )}
+        </div>
       ) : undefined
+
+    const activeStages =
+      activeOp?.strategy === 'blue_green' || activeOp?.state === 'staging_green' ? BLUE_GREEN_STAGES : RECREATE_STAGES
 
     return {
       title,
       badge,
       status,
-      steps: STAGES.map((st) => ({ key: st.key, label: t.update.stages[st.labelKey] })),
+      steps: activeStages.map((st) => ({ key: st.key, label: t.update.stages[st.labelKey] })),
       activeStepKey: activeOp?.state,
       failedStepKey,
       description,
@@ -236,45 +265,79 @@ export function UpdateDialog() {
         : 'unknown'
 
   const showApply = Boolean(canUpdateSystem && info?.can_apply && !operationRunning && !upgradedReady)
+  const showSidecarBanner = Boolean(info?.executor_update_recommended)
 
-  const extraContent = showApply ? (
-    <div className="space-y-3">
-      {info && info.active_heads > 0 && (
-        <div className="rounded-xl border border-[var(--app-warning-border)] bg-[var(--app-warning-soft)] p-3.5 space-y-2.5">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className="h-4 w-4 text-[var(--app-warning)] shrink-0 mt-0.5" />
-            <div className="text-xs space-y-1">
-              <div className="font-semibold text-[var(--app-warning)]">
-                {t.update.busyWarningTitle} ({info.active_heads})
+  const extraContent =
+    showApply || showSidecarBanner ? (
+      <div className="space-y-3">
+        {showSidecarBanner && (
+          <UpdaterSidecarSelfUpdateBanner
+            updateInfo={info}
+            canUpdateSystem={canUpdateSystem}
+            cleanupOldArtifacts={cleanupOldArtifacts}
+          />
+        )}
+
+        {showApply && (
+          <>
+            {info && info.active_heads > 0 && (
+              <div className="rounded-xl border border-[var(--app-warning-border)] bg-[var(--app-warning-soft)] p-3.5 space-y-2.5">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="h-4 w-4 text-[var(--app-warning)] shrink-0 mt-0.5" />
+                  <div className="text-xs space-y-1">
+                    <div className="font-semibold text-[var(--app-warning)]">
+                      {t.update.busyWarningTitle} ({info.active_heads})
+                    </div>
+                    <p className="text-[var(--app-fg-muted)]">{t.update.busyWarningDesc}</p>
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs font-medium text-[var(--app-fg)] cursor-pointer select-none">
+                  <AppCheckbox
+                    checked={forceWhenBusy}
+                    onCheckedChange={setForceWhenBusy}
+                    ariaLabel={t.update.forceCheckbox}
+                  />
+                  <span>{t.update.forceCheckbox}</span>
+                </label>
               </div>
-              <p className="text-[var(--app-fg-muted)]">{t.update.busyWarningDesc}</p>
-            </div>
-          </div>
-          <label className="flex items-center gap-2 text-xs font-medium text-[var(--app-fg)] cursor-pointer select-none">
-            <AppCheckbox
-              checked={forceWhenBusy}
-              onCheckedChange={setForceWhenBusy}
-              ariaLabel={t.update.forceCheckbox}
-            />
-            <span>{t.update.forceCheckbox}</span>
-          </label>
-        </div>
-      )}
+            )}
 
-      <label className="flex items-center gap-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 px-3.5 py-2.5 text-xs font-medium text-[var(--app-fg)] cursor-pointer select-none">
-        <AppCheckbox
-          data-testid="update-cleanup-checkbox"
-          checked={cleanupOldArtifacts}
-          onCheckedChange={(checked) => {
-            cleanupInitializedForOpenRef.current = true
-            setCleanupOldArtifacts(checked)
-          }}
-          ariaLabel={t.update.cleanupCheckbox}
-        />
-        <span>{t.update.cleanupCheckbox}</span>
-      </label>
-    </div>
-  ) : undefined
+            <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 px-3.5 py-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="update-strategy-select" className="text-xs">
+                  {t.update.strategyLabel}
+                </Label>
+                <UpdateStrategyBadge strategy={strategy} />
+              </div>
+              <AppSelect
+                id="update-strategy-select"
+                layout="field"
+                value={strategy}
+                ariaLabel={t.update.strategyLabel}
+                onValueChange={(v) => setStrategy(v as UpdateStrategy)}
+                options={[
+                  { value: 'blue_green', label: t.update.strategyBlueGreen },
+                  { value: 'recreate', label: t.update.strategyRecreate },
+                ]}
+              />
+            </div>
+
+            <label className="flex items-center gap-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 px-3.5 py-2.5 text-xs font-medium text-[var(--app-fg)] cursor-pointer select-none">
+              <AppCheckbox
+                data-testid="update-cleanup-checkbox"
+                checked={cleanupOldArtifacts}
+                onCheckedChange={(checked) => {
+                  cleanupInitializedForOpenRef.current = true
+                  setCleanupOldArtifacts(checked)
+                }}
+                ariaLabel={t.update.cleanupCheckbox}
+              />
+              <span>{t.update.cleanupCheckbox}</span>
+            </label>
+          </>
+        )}
+      </div>
+    ) : undefined
 
   const arrivalState = upgradedReady
     ? { ...controller.arrival, status: 'arrived' as const, arrived: true }

@@ -62,11 +62,11 @@ func (e *Executor) preflightHealth(ctx context.Context) error {
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, e.healthURL, nil)
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, e.healthURL, nil) //nolint:gosec // G704: internal container health probe URL
 	if err != nil {
 		return fmt.Errorf("pre-flight health request for %s: %w", e.healthURL, err)
 	}
-	resp, err := e.healthClient.Do(req)
+	resp, err := e.healthClient.Do(req) //nolint:gosec // G704: internal container health probe URL
 	if err != nil {
 		if e.logger != nil {
 			e.logger.Warn("pre-flight health probe unreachable; proceeding with recovery upgrade", "health_url", e.healthURL, "error", err)
@@ -108,6 +108,14 @@ func (e *Executor) preflightHealth(ctx context.Context) error {
 }
 
 func (e *Executor) waitForHealthyVersion(ctx context.Context, wantVersion string) error {
+	readyURL := strings.TrimSpace(e.readyURL)
+	if readyURL == "" {
+		readyURL = deriveReadyURL(e.healthURL)
+	}
+	return e.waitForHealthyVersionAt(ctx, e.healthURL, readyURL, wantVersion)
+}
+
+func (e *Executor) waitForHealthyVersionAt(ctx context.Context, healthURL, readyURL, wantVersion string) error {
 	timeout := e.healthTimeout
 	if timeout <= 0 {
 		timeout = defaultHealthTimeout
@@ -120,7 +128,7 @@ func (e *Executor) waitForHealthyVersion(ctx context.Context, wantVersion string
 	wantNorm := updater.NormalizeVersion(wantVersion)
 	var lastErr error
 	for {
-		err := e.probeHealth(ctx, wantNorm)
+		err := e.probeHealthAt(ctx, healthURL, readyURL, wantNorm)
 		if err == nil {
 			return nil
 		}
@@ -136,14 +144,14 @@ func (e *Executor) waitForHealthyVersion(ctx context.Context, wantVersion string
 	}
 }
 
-func (e *Executor) probeHealth(ctx context.Context, wantNorm string) error {
+func (e *Executor) probeHealthAt(ctx context.Context, healthURL, readyURL, wantNorm string) error {
 	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, e.healthURL, nil)
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, healthURL, nil) //nolint:gosec // G704: internal container health probe URL
 	if err != nil {
 		return err
 	}
-	resp, err := e.healthClient.Do(req)
+	resp, err := e.healthClient.Do(req) //nolint:gosec // G704: internal container health probe URL
 	if err != nil {
 		return err
 	}
@@ -164,10 +172,6 @@ func (e *Executor) probeHealth(ctx context.Context, wantNorm string) error {
 	if got := updater.NormalizeVersion(payload.Version); got != wantNorm {
 		return fmt.Errorf("health version %q != target %q", got, wantNorm)
 	}
-	readyURL := strings.TrimSpace(e.readyURL)
-	if readyURL == "" {
-		readyURL = deriveReadyURL(e.healthURL)
-	}
 	if readyURL != "" {
 		if err := e.probeReady(ctx, readyURL); err != nil {
 			return err
@@ -179,11 +183,11 @@ func (e *Executor) probeHealth(ctx context.Context, wantNorm string) error {
 func (e *Executor) probeReady(ctx context.Context, readyURL string) error {
 	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, readyURL, nil)
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, readyURL, nil) //nolint:gosec // G704: internal container readiness probe URL
 	if err != nil {
 		return err
 	}
-	resp, err := e.healthClient.Do(req)
+	resp, err := e.healthClient.Do(req) //nolint:gosec // G704: internal container readiness probe URL
 	if err != nil {
 		return fmt.Errorf("ready endpoint: %w", err)
 	}

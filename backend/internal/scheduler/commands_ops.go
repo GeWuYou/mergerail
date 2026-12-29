@@ -141,7 +141,7 @@ func (e *Engine) ManualDequeue(ctx context.Context, owner, repo string, prNumber
 		if eff.Labels.Queue != "" {
 			e.removeLabelByName(ctx, owner, repo, prNumber, eff.Labels.Queue)
 		}
-		if eff.EffectiveEnrollmentMode() == "auto_ready" {
+		if mode := eff.EffectiveEnrollmentMode(); mode == "auto_ready" || mode == "auto_merge" {
 			if err := e.applyDequeueHoldLabel(ctx, owner, repo, prNumber, eff); err != nil {
 				return err
 			}

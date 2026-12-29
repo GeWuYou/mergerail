@@ -448,6 +448,8 @@ func buildBurstCoalesceKey(event, eventType, action, repoName, sha string) strin
 		return "check_run|" + repoKey + "|" + shaKey + "|" + actionKey
 	case event == "check_suite":
 		return "check_suite|" + repoKey + "|" + shaKey + "|" + actionKey
+	case event == "merge_group":
+		return "merge_group|" + repoKey + "|" + shaKey + "|" + actionKey
 	case event == "pipeline":
 		return "pipeline|" + repoKey + "|" + shaKey + "|" + actionKey
 	default:

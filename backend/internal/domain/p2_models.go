@@ -21,17 +21,19 @@ type OffsiteBackupObject struct {
 
 // OffsiteBackupStatus summarizes offsite backup provider configuration and last scheduled run state.
 type OffsiteBackupStatus struct {
-	Enabled         bool       `json:"enabled"`
-	Provider        string     `json:"provider,omitempty"`
-	Bucket          string     `json:"bucket,omitempty"`
-	Prefix          string     `json:"prefix,omitempty"`
-	Schedule        string     `json:"schedule,omitempty"`
-	RetentionCount  int        `json:"retention_count"`
-	Encrypted       bool       `json:"encrypted"`
-	LastRunAt       *time.Time `json:"last_run_at,omitempty"`
-	LastSuccessAt   *time.Time `json:"last_success_at,omitempty"`
-	LastError       string     `json:"last_error,omitempty"`
-	LastUploadedKey string     `json:"last_uploaded_key,omitempty"`
+	Enabled           bool       `json:"enabled"`
+	Provider          string     `json:"provider,omitempty"`
+	Bucket            string     `json:"bucket,omitempty"`
+	Prefix            string     `json:"prefix,omitempty"`
+	Schedule          string     `json:"schedule,omitempty"`
+	RetentionCount    int        `json:"retention_count"`
+	Encrypted         bool       `json:"encrypted"`
+	KeyID             string     `json:"key_id,omitempty"`
+	PreviousKeysCount int        `json:"previous_keys_count,omitempty"`
+	LastRunAt         *time.Time `json:"last_run_at,omitempty"`
+	LastSuccessAt     *time.Time `json:"last_success_at,omitempty"`
+	LastError         string     `json:"last_error,omitempty"`
+	LastUploadedKey   string     `json:"last_uploaded_key,omitempty"`
 }
 
 // ChatOpsStatus summarizes signed interactive Slack & Feishu ChatOps callback readiness.

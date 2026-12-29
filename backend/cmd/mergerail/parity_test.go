@@ -26,6 +26,7 @@ func newCLIParityTestServer(t *testing.T, now time.Time) *httptest.Server {
 	routes := map[string]http.HandlerFunc{}
 	registerCLIParityAccessRoutes(t, routes, now)
 	registerCLIParitySystemRoutes(routes, now)
+	registerCLIParityWave4Routes(routes, now)
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if h, ok := routes[r.Method+" "+r.URL.Path]; ok {
 			h(w, r)
@@ -218,6 +219,41 @@ func registerCLIParitySystemRoutes(routes map[string]http.HandlerFunc, now time.
 	}
 }
 
+func registerCLIParityWave4Routes(routes map[string]http.HandlerFunc, now time.Time) {
+	routes["POST /api/v1/system/update/updater"] = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-upd-1", State: generated.UpdateOperationStatePulling, FromVersion: "v1.0.0", TargetVersion: "v1.3.0", Message: "pulling updater"})
+	}
+	routes["POST /api/v1/system/backups/offsite/rotate-keys"] = func(w http.ResponseWriter, r *http.Request) {
+		var req generated.OffsiteBackupRotateKeysRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		dry := req.DryRun != nil && *req.DryRun
+		_ = json.NewEncoder(w).Encode(generated.OffsiteBackupRotateKeysResponse{
+			DryRun:         dry,
+			KeyID:          "a1b2c3d4",
+			Scanned:        2,
+			Rotated:        1,
+			AlreadyCurrent: 1,
+			Failed:         0,
+			CompletedAt:    now,
+		})
+	}
+	routes["GET /api/v1/repos/acme/app/effective-policy"] = func(w http.ResponseWriter, r *http.Request) {
+		branch := r.URL.Query().Get("base_branch")
+		if branch == "" {
+			branch = "main"
+		}
+		_ = json.NewEncoder(w).Encode(generated.RepoEffectivePolicyResponse{
+			RepoFullName:    "acme/app",
+			BaseBranch:      branch,
+			PoolName:        "default",
+			RepoFilePresent: true,
+			EffectivePolicy: generated.GlobalPolicy{Version: 1, Enabled: true, EnrollmentMode: generated.EnrollmentModeAutoMerge},
+			Provenance:      []generated.PolicyFieldProvenance{{Field: "enrollment_mode", Value: "auto_merge", Source: generated.PolicyFieldProvenanceSourceRepoFile}},
+		})
+	}
+}
+
 func TestCLIParityCommandsJSONAndHuman(t *testing.T) {
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	srv := newCLIParityTestServer(t, now)
@@ -252,7 +288,10 @@ func TestCLIParityCommandsJSONAndHuman(t *testing.T) {
 		{"server-update info", []string{"server-update", "info"}, "Server v1.0.0"},
 		{"server-update info sidecar drift", []string{"server-update", "info"}, "executor_version=v0.9.0 [update recommended:"},
 		{"server-update check", []string{"server-update", "check", "--json"}, `"v1.3.0"`},
-		{"server-update apply", []string{"server-update", "apply", "--target-version", "v1.3.0", "--json"}, `"op-42"`},
+		{"server-update apply", []string{"server-update", "apply", "--target-version", "v1.3.0", "--strategy", "blue_green", "--json"}, `"op-42"`},
+		{"update apply-updater", []string{"update", "apply-updater", "--target-version", "v1.3.0", "--json"}, `"op-upd-1"`},
+		{"system offsite-backups rotate-keys", []string{"system", "offsite-backups", "rotate-keys", "--dry-run", "--json"}, `"a1b2c3d4"`},
+		{"policy effective", []string{"policy", "effective", "acme/app", "--branch", "main", "--json"}, `"repo_file_present": true`},
 		{"server-update status", []string{"server-update", "status"}, "state=succeeded"},
 		{"policy set hygiene and commands", []string{"policy", "set", "--auto-ready-skip-failed-ci", "true", "--pr-commands-enabled", "false", "--bot-authors", "renovate[bot],dependabot[bot]", "--author-priority-weights", "renovate[bot]=95,release-bot=10", "--json"}, `"auto_ready_skip_failed_ci": true`},
 		{"policy repo set hygiene and commands", []string{"policy", "repo", "set", "acme/app", "--auto-ready-skip-failed-ci", "true", "--pr-commands-enabled", "true", "--bot-authors", "renovate[bot]", "--author-priority-weights", "renovate[bot]=90", "--json"}, `"renovate[bot]": 90`},

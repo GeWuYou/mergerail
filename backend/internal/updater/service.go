@@ -63,16 +63,19 @@ type Options struct {
 }
 
 type cachedDiscovery struct {
-	checkedAt        time.Time
-	latestVersion    string
-	latestTag        string
-	publishedAt      *time.Time
-	releaseURL       string
-	releaseNotes     string
-	imageRef         string
-	imageDigest      string
-	manifestVerified bool
-	checkError       string
+	checkedAt               time.Time
+	latestVersion           string
+	latestTag               string
+	publishedAt             *time.Time
+	releaseURL              string
+	releaseNotes            string
+	imageRef                string
+	imageDigest             string
+	manifestVerified        bool
+	updaterImageRef         string
+	updaterImageDigest      string
+	updaterManifestVerified bool
+	checkError              string
 }
 
 // Service manages upstream GitHub release discovery, manifest verification, backups, and executor dispatch.
@@ -273,6 +276,11 @@ func (s *Service) Apply(ctx context.Context, req ApplyRequest, activeHeads int) 
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
 
+	strategy, err := NormalizeStrategy(req.Strategy)
+	if err != nil {
+		return OperationStatus{}, err
+	}
+
 	info, err := s.validateApplyPreconditions(ctx, req, activeHeads)
 	if err != nil {
 		return OperationStatus{}, err
@@ -290,6 +298,7 @@ func (s *Service) Apply(ctx context.Context, req ApplyRequest, activeHeads int) 
 		FromVersion:   s.opts.Build.Version,
 		TargetVersion: info.LatestVersion,
 		Message:       "Creating WAL-consistent SQLite backup before update",
+		Strategy:      strategy,
 		StartedAt:     &now,
 		UpdatedAt:     now,
 	}
@@ -315,6 +324,7 @@ func (s *Service) Apply(ctx context.Context, req ApplyRequest, activeHeads int) 
 		ImageDigest:         info.ImageDigest,
 		BackupPath:          backupPath,
 		CleanupOldArtifacts: &cleanup,
+		Strategy:            strategy,
 	}
 
 	status.State = StatePulling
@@ -394,11 +404,15 @@ func (s *Service) failOperation(status *OperationStatus, message string, err err
 }
 
 func (s *Service) dispatchToExecutor(ctx context.Context, payload ApplyPayload) error {
+	return s.dispatchPayloadToURL(ctx, s.opts.ExecutorURL, payload)
+}
+
+func (s *Service) dispatchPayloadToURL(ctx context.Context, targetURL string, payload ApplyPayload) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.opts.ExecutorURL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("create executor request: %w", err)
 	}
@@ -467,6 +481,9 @@ func (s *Service) snapshot(ctx context.Context, activeHeads int) Info {
 		info.ImageRef = c.imageRef
 		info.ImageDigest = c.imageDigest
 		info.ManifestVerified = c.manifestVerified
+		info.UpdaterImageRef = c.updaterImageRef
+		info.UpdaterImageDigest = c.updaterImageDigest
+		info.UpdaterManifestVerified = c.updaterManifestVerified
 		info.CheckError = c.checkError
 		info.UpdateAvailable = IsNewer(s.opts.Build.Version, c.latestVersion)
 	}

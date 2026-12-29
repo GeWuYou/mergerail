@@ -51,19 +51,26 @@ func (s *Server) ListOffsiteBackups(ctx context.Context, _ generated.ListOffsite
 			Etag:         strPtrOrNil(o.ETag),
 		})
 	}
+	var prevKeysCount *int
+	if st.PreviousKeysCount > 0 || st.Encrypted {
+		v := st.PreviousKeysCount
+		prevKeysCount = &v
+	}
 	return generated.ListOffsiteBackups200JSONResponse{
 		Status: generated.OffsiteBackupStatus{
-			Enabled:         st.Enabled,
-			Provider:        strPtrOrNil(st.Provider),
-			Bucket:          strPtrOrNil(st.Bucket),
-			Prefix:          strPtrOrNil(st.Prefix),
-			Schedule:        strPtrOrNil(st.Schedule),
-			RetentionCount:  st.RetentionCount,
-			Encrypted:       st.Encrypted,
-			LastRunAt:       st.LastRunAt,
-			LastSuccessAt:   st.LastSuccessAt,
-			LastError:       strPtrOrNil(st.LastError),
-			LastUploadedKey: strPtrOrNil(st.LastUploadedKey),
+			Enabled:           st.Enabled,
+			Provider:          strPtrOrNil(st.Provider),
+			Bucket:            strPtrOrNil(st.Bucket),
+			Prefix:            strPtrOrNil(st.Prefix),
+			Schedule:          strPtrOrNil(st.Schedule),
+			RetentionCount:    st.RetentionCount,
+			Encrypted:         st.Encrypted,
+			KeyID:             strPtrOrNil(st.KeyID),
+			PreviousKeysCount: prevKeysCount,
+			LastRunAt:         st.LastRunAt,
+			LastSuccessAt:     st.LastSuccessAt,
+			LastError:         strPtrOrNil(st.LastError),
+			LastUploadedKey:   strPtrOrNil(st.LastUploadedKey),
 		},
 		Objects: out,
 	}, nil
@@ -191,5 +198,73 @@ func (s *Server) RestoreOffsiteBackup(ctx context.Context, request generated.Res
 		RestoredTo:       strPtrOrNil(res.RestoredTo),
 		SafetyBackupPath: strPtrOrNil(res.SafetyBackupPath),
 		CompletedAt:      res.CompletedAt,
+	}, nil
+}
+
+// RotateOffsiteBackupKeys re-encrypts existing offsite MRBK archives from fallback keys onto the primary encryption key.
+func (s *Server) RotateOffsiteBackupKeys(ctx context.Context, request generated.RotateOffsiteBackupKeysRequestObject) (generated.RotateOffsiteBackupKeysResponseObject, error) {
+	extendWriteDeadline(ctx, slowAdminWriteDeadline)
+	reqCtx := requestContext(ctx)
+	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
+	if err != nil {
+		if isErr(err, domain.ErrForbidden) {
+			return generated.RotateOffsiteBackupKeys403JSONResponse(buildErrorResponse(reqCtx, "forbidden", err.Error())), nil
+		}
+		return nil, err
+	}
+	if s.offsiteBackups == nil || !s.offsiteBackups.Enabled() {
+		return generated.RotateOffsiteBackupKeys400JSONResponse(buildErrorResponse(reqCtx, "offsite_not_configured", "offsite backup provider is not configured")), nil
+	}
+	dryRun := false
+	if request.Body != nil && request.Body.DryRun != nil {
+		dryRun = *request.Body.DryRun
+	}
+	s.backupMu.Lock()
+	defer s.backupMu.Unlock()
+
+	res, err := s.offsiteBackups.RotateKeys(reqCtx, dryRun)
+	if err != nil {
+		if isErr(err, domain.ErrInvalidPolicy) {
+			httpresponse.RecordRejection(reqCtx, "invalid_policy", err)
+			return generated.RotateOffsiteBackupKeys400JSONResponse(buildErrorResponse(reqCtx, "invalid_policy", err.Error())), nil
+		}
+		return nil, err
+	}
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:   domain.AuditCategorySystem,
+		Action:     domain.AuditActionOffsiteBackupKeysRotated,
+		TargetType: "offsite_backup",
+		TargetID:   res.KeyID,
+		Summary:    fmt.Sprintf("Rotated offsite backup keys (dry_run=%v, key_id=%s, scanned=%d, rotated=%d, current=%d, failed=%d)", res.DryRun, res.KeyID, res.Scanned, res.Rotated, res.AlreadyCurrent, res.Failed),
+		SummaryKey: "audit_summary.offsite_backup_keys_rotated",
+		SummaryParams: map[string]string{
+			"dry_run": fmt.Sprintf("%t", res.DryRun),
+			"key_id":  res.KeyID,
+			"rotated": fmt.Sprintf("%d", res.Rotated),
+			"scanned": fmt.Sprintf("%d", res.Scanned),
+		},
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{
+			"dry_run":         res.DryRun,
+			"key_id":          res.KeyID,
+			"scanned":         res.Scanned,
+			"rotated":         res.Rotated,
+			"already_current": res.AlreadyCurrent,
+			"failed":          res.Failed,
+		}),
+	})
+	var failedKeys *[]string
+	if len(res.FailedKeys) > 0 {
+		cp := append([]string(nil), res.FailedKeys...)
+		failedKeys = &cp
+	}
+	return generated.RotateOffsiteBackupKeys200JSONResponse{
+		DryRun:         res.DryRun,
+		KeyID:          res.KeyID,
+		Scanned:        res.Scanned,
+		Rotated:        res.Rotated,
+		AlreadyCurrent: res.AlreadyCurrent,
+		Failed:         res.Failed,
+		FailedKeys:     failedKeys,
+		CompletedAt:    res.CompletedAt,
 	}, nil
 }

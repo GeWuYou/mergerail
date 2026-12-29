@@ -225,10 +225,12 @@ func runServerUpdate(ctx context.Context, opts globalOpts, args []string, stdout
 		return runServerUpdateInfo(ctx, cli, opts, args[1:], stdout, stderr, true)
 	case "apply":
 		return runServerUpdateApply(ctx, cli, opts, args[1:], stdout, stderr)
+	case "apply-updater":
+		return runUpdateApplyUpdater(ctx, opts, args[1:], stdout, stderr)
 	case "status":
 		return runServerUpdateStatus(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
-		return fmt.Errorf("unknown server-update subcommand %q (expected: info|check|apply|status)", args[0])
+		return fmt.Errorf("unknown server-update subcommand %q (expected: info|check|apply|apply-updater|status)", args[0])
 	}
 }
 
@@ -268,6 +270,7 @@ func runServerUpdateApply(ctx context.Context, cli *railclient.Client, opts glob
 	target := fs.String("target-version", "", "Optional verified release tag")
 	forceBusy := fs.Bool("force-when-busy", false, "Apply even when active queue heads exist")
 	cleanupStr := fs.String("cleanup-old-artifacts", "", "Override cleanup of old artifacts: true|false")
+	strategy := fs.String("strategy", "", "Cutover strategy: blue_green|recreate (default blue_green)")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -282,6 +285,10 @@ func runServerUpdateApply(ctx context.Context, cli *railclient.Client, opts glob
 	}
 	if err := parseOptionalBool(*cleanupStr, &req.CleanupOldArtifacts); err != nil {
 		return fmt.Errorf("--cleanup-old-artifacts: %w", err)
+	}
+	if s := strings.TrimSpace(*strategy); s != "" {
+		v := generated.UpdateStrategy(s)
+		req.Strategy = &v
 	}
 	op, err := cli.ApplySystemUpdate(ctx, req)
 	if err != nil {
@@ -321,6 +328,9 @@ func printServerUpdateInfo(w io.Writer, info generated.UpdateInfoResponse) {
 			drift = " [update recommended: docker compose --profile self-update pull mergerail-updater && docker compose --profile self-update up -d mergerail-updater]"
 		}
 		outf(w, "  executor_version=%s%s\n", *info.ExecutorVersion, drift)
+	}
+	if info.UpdaterManifestVerified != nil && *info.UpdaterManifestVerified {
+		outf(w, "  updater_image=%s (verified=true)\n", strVal(info.UpdaterImageRef))
 	}
 	outf(w, "  update_available=%v latest=%s verified=%v active_heads=%d\n",
 		info.UpdateAvailable, strVal(info.LatestTag), info.ManifestVerified, info.ActiveHeads)

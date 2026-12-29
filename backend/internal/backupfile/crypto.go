@@ -33,6 +33,17 @@ type EnvelopeMeta struct {
 	CreatedAt     time.Time `json:"created_at"`
 	PlaintextSize int64     `json:"plaintext_size"`
 	SHA256Hex     string    `json:"sha256_hex"`
+	KeyID         string    `json:"key_id,omitempty"`
+}
+
+// ComputeKeyID returns a non-secret 8-hex-character fingerprint identifying passphrase.
+func ComputeKeyID(passphrase string) string {
+	trimmed := strings.TrimSpace(passphrase)
+	if trimmed == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("mrbk-kid:" + passphrase))
+	return fmt.Sprintf("%x", sum[:4])
 }
 
 func deriveKEK(passphrase string, salt []byte) ([]byte, error) {
@@ -51,6 +62,7 @@ func EncryptBytes(plaintext []byte, passphrase string, meta EnvelopeMeta) ([]byt
 	meta.PlaintextSize = int64(len(plaintext))
 	sum := sha256.Sum256(plaintext)
 	meta.SHA256Hex = fmt.Sprintf("%x", sum)
+	meta.KeyID = ComputeKeyID(passphrase)
 
 	metaBytes, err := json.Marshal(meta)
 	if err != nil {

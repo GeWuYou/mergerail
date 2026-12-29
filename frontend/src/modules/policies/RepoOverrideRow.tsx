@@ -1,6 +1,7 @@
-import { Pencil, Trash2 } from 'lucide-react'
+import { Pencil, ShieldCheck, Trash2 } from 'lucide-react'
 import type { RepoOverride } from '@/api/client'
-import { Badge, Button, ConfirmDialog, type DataTableColumn } from '@gewuyou/gkit-ui'
+import { Badge, Button, type DataTableColumn } from '@gewuyou/gkit-ui'
+import { enrollmentModeBadgeVariant, enrollmentModeLabel } from '@/lib/enrollmentMode'
 import { formatRelativeTime, splitRepoPath } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { countNamingOverrides, formatMergeMethodLabel } from './policyHelpers'
@@ -8,11 +9,13 @@ import { countNamingOverrides, formatMergeMethodLabel } from './policyHelpers'
 export function buildRepoOverrideColumns({
   locale,
   canWritePolicies,
+  onInspectPolicy,
   onEdit,
   onDelete,
 }: {
   locale: Locale
   canWritePolicies: boolean
+  onInspectPolicy?: (repoFullName: string) => void
   onEdit: (ov: RepoOverride) => void
   onDelete: (target: { owner: string; repo: string }) => void
 }): DataTableColumn<RepoOverride>[] {
@@ -57,8 +60,8 @@ export function buildRepoOverrideColumns({
       render: (ov) => (
         <div className="flex flex-wrap gap-1 text-xs">
           {ov.enrollment_mode && (
-            <Badge variant="info">
-              {ov.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel}
+            <Badge variant={enrollmentModeBadgeVariant(ov.enrollment_mode)}>
+              {enrollmentModeLabel(ov.enrollment_mode, t)}
             </Badge>
           )}
           {ov.merge_method && <Badge variant="neutral">{formatMergeMethodLabel(ov.merge_method, t.policies)}</Badge>}
@@ -125,29 +128,42 @@ export function buildRepoOverrideColumns({
       label: t.p1.policies.overrideColActions,
       pinned: true,
       align: 'right',
-      render: (ov) =>
-        canWritePolicies ? (
-          <div className="inline-flex items-center gap-1.5">
-            <Button type="button" size="sm" variant="outline" onClick={() => onEdit(ov)}>
-              <Pencil className="h-3.5 w-3.5" />
-              <span>{t.policies.edit}</span>
-            </Button>
+      render: (ov) => (
+        <div className="inline-flex items-center gap-1.5">
+          {onInspectPolicy && (
             <Button
               type="button"
-              size="iconSm"
+              size="sm"
               variant="ghost"
-              aria-label={`${t.policies.delete} ${ov.repo_full_name}`}
-              onClick={() => {
-                const parsed = splitRepoPath(ov.repo_full_name)
-                if (parsed) onDelete(parsed)
-              }}
+              data-testid={`override-effective-policy-btn-${ov.repo_full_name}`}
+              onClick={() => onInspectPolicy(ov.repo_full_name)}
             >
-              <Trash2 className="h-4 w-4 text-[var(--app-danger)]" />
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>{t.policies.effectivePolicy.triggerBtn}</span>
             </Button>
-          </div>
-        ) : (
-          <span className="text-xs text-[var(--app-fg-faint)]">—</span>
-        ),
+          )}
+          {canWritePolicies && (
+            <>
+              <Button type="button" size="sm" variant="outline" onClick={() => onEdit(ov)}>
+                <Pencil className="h-3.5 w-3.5" />
+                <span>{t.policies.edit}</span>
+              </Button>
+              <Button
+                type="button"
+                size="iconSm"
+                variant="ghost"
+                aria-label={`${t.policies.delete} ${ov.repo_full_name}`}
+                onClick={() => {
+                  const parsed = splitRepoPath(ov.repo_full_name)
+                  if (parsed) onDelete(parsed)
+                }}
+              >
+                <Trash2 className="h-4 w-4 text-[var(--app-danger)]" />
+              </Button>
+            </>
+          )}
+        </div>
+      ),
     },
   ]
 }
@@ -156,12 +172,14 @@ export function RepoOverrideRow({
   override: ov,
   canWritePolicies,
   t,
+  onInspectPolicy,
   onEdit,
   onDelete,
 }: {
   override: RepoOverride
   canWritePolicies: boolean
   t: ReturnType<typeof getMessages>
+  onInspectPolicy?: (repoFullName: string) => void
   onEdit: (ov: RepoOverride) => void
   onDelete: (target: { owner: string; repo: string }) => void
 }) {
@@ -183,11 +201,8 @@ export function RepoOverrideRow({
           </Badge>
         )}
         {ov.enrollment_mode && (
-          <Badge variant="info">
-            {t.policies.badgeMode.replace(
-              '{value}',
-              ov.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel,
-            )}
+          <Badge variant={enrollmentModeBadgeVariant(ov.enrollment_mode)}>
+            {t.policies.badgeMode.replace('{value}', enrollmentModeLabel(ov.enrollment_mode, t))}
           </Badge>
         )}
         {ov.dry_run !== null && ov.dry_run !== undefined && (
@@ -352,21 +367,36 @@ export function RepoOverrideRow({
           </Badge>
         )}
       </div>
-      {canWritePolicies && (
+      {(canWritePolicies || onInspectPolicy) && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button size="sm" variant="outline" onClick={() => onEdit(ov)}>
-            <Pencil className="h-3.5 w-3.5" />
-            <span>{t.policies.edit}</span>
-          </Button>
-          <Button
-            size="iconSm"
-            variant="danger"
-            className="h-9 w-9 sm:h-8 sm:w-8"
-            aria-label={`${t.policies.delete} ${ov.repo_full_name}`}
-            onClick={() => parsedRepo && onDelete(parsedRepo)}
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
+          {onInspectPolicy && (
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid={`override-mobile-effective-policy-btn-${ov.repo_full_name}`}
+              onClick={() => onInspectPolicy(ov.repo_full_name)}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>{t.policies.effectivePolicy.triggerBtn}</span>
+            </Button>
+          )}
+          {canWritePolicies && (
+            <>
+              <Button size="sm" variant="outline" onClick={() => onEdit(ov)}>
+                <Pencil className="h-3.5 w-3.5" />
+                <span>{t.policies.edit}</span>
+              </Button>
+              <Button
+                size="iconSm"
+                variant="danger"
+                className="h-9 w-9 sm:h-8 sm:w-8"
+                aria-label={`${t.policies.delete} ${ov.repo_full_name}`}
+                onClick={() => parsedRepo && onDelete(parsedRepo)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -376,65 +406,4 @@ export function RepoOverrideRow({
 export interface PendingBulkPauseOverrides {
   rows: readonly RepoOverride[]
   paused: boolean
-}
-
-export function RepoOverridesConfirmDialogs({
-  t,
-  deleteTarget,
-  deleting,
-  onCloseDelete,
-  onConfirmDelete,
-  pendingBulkPause,
-  bulkPending,
-  onCloseBulkPause,
-  onConfirmBulkPause,
-}: {
-  t: ReturnType<typeof getMessages>
-  deleteTarget: { owner: string; repo: string } | null
-  deleting: boolean
-  onCloseDelete: () => void
-  onConfirmDelete: (target: { owner: string; repo: string }) => void
-  pendingBulkPause: PendingBulkPauseOverrides | null
-  bulkPending: boolean
-  onCloseBulkPause: () => void
-  onConfirmBulkPause: (bulk: PendingBulkPauseOverrides) => void
-}) {
-  return (
-    <>
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        onOpenChange={(open) => !open && onCloseDelete()}
-        title={t.policies.deleteOverrideConfirmTitle}
-        description={
-          deleteTarget
-            ? `${deleteTarget.owner}/${deleteTarget.repo} — ${t.policies.deleteOverrideConfirmDesc}`
-            : t.policies.deleteOverrideConfirmDesc
-        }
-        confirmLabel={t.policies.delete}
-        cancelLabel={t.status.cancel}
-        danger
-        loading={deleting}
-        onConfirm={() => deleteTarget && onConfirmDelete(deleteTarget)}
-      />
-
-      <ConfirmDialog
-        open={Boolean(pendingBulkPause)}
-        onOpenChange={(open) => !open && onCloseBulkPause()}
-        title={pendingBulkPause?.paused ? t.p1.bulkPauseOverridesConfirmTitle : t.p1.bulkResumeOverridesConfirmTitle}
-        description={
-          pendingBulkPause
-            ? (pendingBulkPause.paused
-                ? t.p1.bulkPauseOverridesConfirmDesc
-                : t.p1.bulkResumeOverridesConfirmDesc
-              ).replace('{count}', String(pendingBulkPause.rows.length))
-            : ''
-        }
-        confirmLabel={t.status.confirm}
-        cancelLabel={t.status.cancel}
-        danger={Boolean(pendingBulkPause?.paused)}
-        loading={bulkPending}
-        onConfirm={() => pendingBulkPause && onConfirmBulkPause(pendingBulkPause)}
-      />
-    </>
-  )
 }

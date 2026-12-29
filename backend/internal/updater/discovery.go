@@ -82,15 +82,7 @@ func (s *Service) refresh(ctx context.Context) {
 	res.releaseNotes = strings.TrimSpace(best.Body)
 
 	if manifest, verified, verifyErr := s.verifyReleaseManifest(checkCtx, best); verified {
-		res.manifestVerified = true
-		res.imageRef = manifest.Images.Server.Reference
-		res.imageDigest = manifest.Images.Server.Digest
-		if res.publishedAt == nil && strings.TrimSpace(manifest.PublishedAt) != "" {
-			if parsed, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(manifest.PublishedAt)); parseErr == nil {
-				u := parsed.UTC()
-				res.publishedAt = &u
-			}
-		}
+		applyVerifiedManifest(res, manifest)
 	} else if verifyErr != nil {
 		s.opts.Logger.Debug("release manifest unavailable or unverified", "tag", best.TagName, "reason", verifyErr)
 	}
@@ -102,6 +94,23 @@ func (s *Service) refresh(ctx context.Context) {
 
 	if notifyFn != nil && res.latestVersion != "" && IsNewer(s.opts.Build.Version, res.latestVersion) {
 		notifyFn(res.latestVersion, res.latestTag, res.releaseURL)
+	}
+}
+
+func applyVerifiedManifest(res *cachedDiscovery, manifest ReleaseManifest) {
+	res.manifestVerified = true
+	res.imageRef = manifest.Images.Server.Reference
+	res.imageDigest = manifest.Images.Server.Digest
+	if updRef, updDigest, updOK := verifyUpdaterManifestImage(manifest.Images.Updater); updOK {
+		res.updaterManifestVerified = true
+		res.updaterImageRef = updRef
+		res.updaterImageDigest = updDigest
+	}
+	if res.publishedAt == nil && strings.TrimSpace(manifest.PublishedAt) != "" {
+		if parsed, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(manifest.PublishedAt)); parseErr == nil {
+			u := parsed.UTC()
+			res.publishedAt = &u
+		}
 	}
 }
 

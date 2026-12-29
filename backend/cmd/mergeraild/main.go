@@ -42,15 +42,11 @@ func main() {
 	allowUnsignedWebhooks := flag.Bool("allow-unsigned-webhooks", false, "allow startup without MERGERAIL_WEBHOOK_SECRET (local development only)")
 	flag.Parse()
 
-	if *showVersion {
-		fmt.Println(version)
+	if handled, code := handleEarlyExitModes(*showVersion, *healthcheck, *restoreBackup); handled {
+		if code != 0 {
+			os.Exit(code)
+		}
 		return
-	}
-	if *healthcheck {
-		os.Exit(runHealthcheck())
-	}
-	if path := strings.TrimSpace(*restoreBackup); path != "" {
-		os.Exit(runRestoreBackup(path))
 	}
 
 	if strings.TrimSpace(os.Getenv("GIN_MODE")) == "" {
@@ -166,19 +162,20 @@ func assembleOffsiteBackup(
 	logger *slog.Logger,
 ) (*backupfile.OffsiteManager, error) {
 	mgr, err := backupfile.NewOffsiteManager(backupfile.OffsiteConfig{
-		Enabled:        cfg.OffsiteBackup.Enabled,
-		Provider:       cfg.OffsiteBackup.Provider,
-		Endpoint:       cfg.OffsiteBackup.Endpoint,
-		Region:         cfg.OffsiteBackup.Region,
-		Bucket:         cfg.OffsiteBackup.Bucket,
-		Prefix:         cfg.OffsiteBackup.Prefix,
-		AccessKey:      cfg.OffsiteBackup.AccessKey,
-		SecretKey:      cfg.OffsiteBackup.SecretKey,
-		EncryptionKey:  cfg.OffsiteBackup.EncryptionKey,
-		Schedule:       cfg.OffsiteBackup.Schedule,
-		RetentionCount: cfg.OffsiteBackup.RetentionCount,
-		StorageDriver:  cfg.Storage.Driver,
-		PostgresDSN:    cfg.Storage.PostgresDSN,
+		Enabled:                cfg.OffsiteBackup.Enabled,
+		Provider:               cfg.OffsiteBackup.Provider,
+		Endpoint:               cfg.OffsiteBackup.Endpoint,
+		Region:                 cfg.OffsiteBackup.Region,
+		Bucket:                 cfg.OffsiteBackup.Bucket,
+		Prefix:                 cfg.OffsiteBackup.Prefix,
+		AccessKey:              cfg.OffsiteBackup.AccessKey,
+		SecretKey:              cfg.OffsiteBackup.SecretKey,
+		EncryptionKey:          cfg.OffsiteBackup.EncryptionKey,
+		PreviousEncryptionKeys: cfg.OffsiteBackup.PreviousEncryptionKeys,
+		Schedule:               cfg.OffsiteBackup.Schedule,
+		RetentionCount:         cfg.OffsiteBackup.RetentionCount,
+		StorageDriver:          cfg.Storage.Driver,
+		PostgresDSN:            cfg.Storage.PostgresDSN,
 	}, st, os.TempDir(), cfg.SQLitePath, logger)
 	if err != nil {
 		return nil, err

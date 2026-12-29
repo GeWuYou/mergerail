@@ -111,15 +111,17 @@ func (m *OffsiteManager) Status() domain.OffsiteBackupStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	st := domain.OffsiteBackupStatus{
-		Enabled:         m.Enabled(),
-		Provider:        m.cfg.Provider,
-		Bucket:          m.cfg.Bucket,
-		Prefix:          normalizeOffsitePrefix(m.cfg.Prefix),
-		Schedule:        m.cfg.Schedule,
-		RetentionCount:  m.cfg.RetentionCount,
-		Encrypted:       strings.TrimSpace(m.cfg.EncryptionKey) != "",
-		LastError:       m.lastError,
-		LastUploadedKey: m.lastUploadedKey,
+		Enabled:           m.Enabled(),
+		Provider:          m.cfg.Provider,
+		Bucket:            m.cfg.Bucket,
+		Prefix:            normalizeOffsitePrefix(m.cfg.Prefix),
+		Schedule:          m.cfg.Schedule,
+		RetentionCount:    m.cfg.RetentionCount,
+		Encrypted:         strings.TrimSpace(m.cfg.EncryptionKey) != "",
+		KeyID:             ComputeKeyID(m.cfg.EncryptionKey),
+		PreviousKeysCount: countDistinctFallbackKeys(m.cfg.EncryptionKey, m.cfg.PreviousEncryptionKeys),
+		LastError:         m.lastError,
+		LastUploadedKey:   m.lastUploadedKey,
 	}
 	if !m.lastRunAt.IsZero() {
 		t := m.lastRunAt
@@ -297,7 +299,7 @@ func (m *OffsiteManager) Restore(ctx context.Context, key string, verifyOnly boo
 		return OffsiteRestoreResult{}, err
 	}
 	plainPath := filepath.Join(tmpDir, "restored.backup")
-	meta, err := DecryptFile(encPath, plainPath, m.cfg.EncryptionKey)
+	meta, _, err := DecryptFileWithKeys(encPath, plainPath, m.cfg.EncryptionKey, m.cfg.PreviousEncryptionKeys)
 	if err != nil {
 		return OffsiteRestoreResult{}, fmt.Errorf("%w: %w", domain.ErrInvalidPolicy, err)
 	}

@@ -9,6 +9,10 @@
       "cli": "server-update apply",
       "mcp": "mq_apply_server_update"
     },
+    "applyUpdaterSelfUpdate": {
+      "cli": "update apply-updater",
+      "mcp": "mq_apply_updater_update"
+    },
     "checkSystemUpdate": {
       "cli": "server-update check",
       "mcp": "mq_check_server_update"
@@ -142,6 +146,13 @@
     "getQueueItemDiagnostics": {
       "cli": "queues diagnose",
       "mcp": "mq_get_queue_item_diagnostics"
+    },
+    "getRepoEffectivePolicy": {
+      "cli": "policy effective",
+      "mcp": "mq_get_effective_policy",
+      "cliAliases": {
+        "base_branch": "branch"
+      }
     },
     "getRepoQueue": {
       "cli": "queues list --repo",
@@ -349,6 +360,10 @@
     "rotateAPIToken": {
       "cli": "tokens rotate",
       "mcp": "mq_rotate_api_token"
+    },
+    "rotateOffsiteBackupKeys": {
+      "cli": "system offsite-backups rotate-keys",
+      "mcp": "mq_rotate_offsite_backup_keys"
     },
     "sendTestNotification": {
       "cli": "settings notify-test",

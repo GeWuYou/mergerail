@@ -93,6 +93,7 @@ describe('UpdateDialog cleanup controls and summary', () => {
         target_version: '0.2.0',
         force_when_busy: false,
         cleanup_old_artifacts: false,
+        strategy: 'blue_green',
       })
     })
   })

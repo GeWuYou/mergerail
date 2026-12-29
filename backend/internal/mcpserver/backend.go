@@ -29,6 +29,7 @@ type Backend interface {
 	UpsertRunnerPool(ctx context.Context, name string, req generated.RunnerPool) (generated.RunnerPool, error)
 	DeleteRunnerPool(ctx context.Context, name string) (generated.ActionResult, error)
 	ListRepoOverrides(ctx context.Context) (generated.RepoOverrideListResponse, error)
+	GetRepoEffectivePolicy(ctx context.Context, owner, repo, baseBranch string, includeRepoFile *bool) (generated.RepoEffectivePolicyResponse, error)
 	PatchRepoOverride(ctx context.Context, owner, repo string, patch railclient.RepoOverridePatch) (generated.RepoOverride, error)
 	DeleteRepoOverride(ctx context.Context, owner, repo string) (generated.ActionResult, error)
 	PatchGlobalPolicy(ctx context.Context, patch railclient.PolicyPatch) (generated.GlobalPolicy, error)
@@ -81,6 +82,7 @@ type Backend interface {
 	GetSystemUpdate(ctx context.Context) (generated.UpdateInfoResponse, error)
 	CheckSystemUpdate(ctx context.Context) (generated.UpdateInfoResponse, error)
 	ApplySystemUpdate(ctx context.Context, req generated.ApplyUpdateRequest) (generated.UpdateOperationStatus, error)
+	ApplyUpdaterSelfUpdate(ctx context.Context, req generated.ApplyUpdaterUpdateRequest) (generated.UpdateOperationStatus, error)
 	GetSystemUpdateStatus(ctx context.Context) (generated.UpdateOperationStatus, error)
 	GetFlakyJobs(ctx context.Context, window, repo string, limit int) (generated.FlakyJobsResponse, error)
 	SimulatePolicy(ctx context.Context, req generated.PolicySimulateRequest) (generated.PolicySimulationResponse, error)
@@ -103,6 +105,7 @@ type Backend interface {
 	ListOffsiteBackups(ctx context.Context) (generated.OffsiteBackupListResponse, error)
 	PushOffsiteBackup(ctx context.Context) (generated.OffsiteBackupPushResponse, error)
 	RestoreOffsiteBackup(ctx context.Context, req generated.OffsiteBackupRestoreRequest) (generated.OffsiteBackupRestoreResponse, error)
+	RotateOffsiteBackupKeys(ctx context.Context, req generated.OffsiteBackupRotateKeysRequest) (generated.OffsiteBackupRotateKeysResponse, error)
 	GetChatOpsStatus(ctx context.Context) (generated.ChatOpsStatusResponse, error)
 }
 

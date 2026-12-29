@@ -23,6 +23,8 @@ export const RUNTIME_MESSAGES_ZH_CN = {
   'audit_summary.notify_channel_deleted': '删除告警通知渠道“{name}”（{kind}）',
   'audit_summary.notify_channel_updated': '更新告警通知渠道“{name}”（{kind}，启用={enabled}）',
   'audit_summary.oauth_login': '通过 {forge} OAuth2 登录（角色={role}）',
+  'audit_summary.offsite_backup_keys_rotated':
+    '轮换异地备份加密密钥（dry_run={dry_run}，key_id={key_id}，已轮换={rotated}/{scanned}）',
   'audit_summary.offsite_backup_pushed': '已上传加密异地备份 {key} 至 {provider}（{size} 字节）',
   'audit_summary.offsite_backup_restored': '已校验异地备份 {key}（仅校验={verify_only}，quick_check={quick_check}）',
   'audit_summary.passkey_clone_warning': 'Passkey“{name}”登录时触发认证器克隆告警',
@@ -54,6 +56,7 @@ export const RUNTIME_MESSAGES_ZH_CN = {
   'audit_summary.system_settings_updated': '更新系统设置至 v{version}（日志级别={log_level}，更新通道={channel}）',
   'audit_summary.system_update_applied': '触发系统更新至 {version}',
   'audit_summary.token_replay_revoked': '检测到刷新令牌重放（IP={ip}），已吊销 {kind} 会话族 {family}',
+  'audit_summary.updater_self_update_applied': '触发更新器 Sidecar 自更新（{from} -> {to}，操作={operation}）',
   'audit_summary.user_created': '创建用户 {username}（角色={role}）',
   'audit_summary.user_deleted': '删除用户 {username}（角色={role}）',
   'audit_summary.webhook_delivery_replayed': '重放 Webhook 投递记录 #{id}（{event}，{repo}）',

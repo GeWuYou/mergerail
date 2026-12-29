@@ -42,11 +42,6 @@ import { collectQueueInspectTargets, findLiveQueueItem } from './RepoQueueWaitin
 import { CreatedRevertBanner } from './RevertCommitDialog'
 import { useLiveQueueBulkTriage, useLiveQueueRepoMutations } from './useLiveQueueBulkTriage'
 
-function parseQueueStatusFilter(raw: string | null): QueueStatusFilter {
-  if (raw === 'active' || raw === 'paused') return raw
-  return 'all'
-}
-
 export function QueuesPage() {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
@@ -54,11 +49,13 @@ export function QueuesPage() {
   const { can, user } = useAuthCapabilities()
   const canOperate = can('queues.operate')
   const canReadQueues = can('queues.read')
+  const canReadPolicies = can('policies.read')
   const currentUsername = user?.username ?? null
   const [searchParams, setSearchParams] = useSearchParams()
 
   const activeTab = searchParams.get('tab') === 'history' ? 'history' : 'live'
-  const statusFilter = parseQueueStatusFilter(searchParams.get('status'))
+  const rawStatus = searchParams.get('status')
+  const statusFilter: QueueStatusFilter = rawStatus === 'active' || rawStatus === 'paused' ? rawStatus : 'all'
   const urlView = searchParams.get('view')
   const urlRepo = searchParams.get('repo') ?? ''
   const urlInspectRepo = searchParams.get('inspect_repo') ?? urlRepo
@@ -78,6 +75,7 @@ export function QueuesPage() {
     null,
   )
   const [enqueueRepoTarget, setEnqueueRepoTarget] = useState<string | null>(null)
+  const [effectivePolicyRepo, setEffectivePolicyRepo] = useState<string | null>(null)
   const [priorityTarget, setPriorityTarget] = useState<PriorityAdjustTarget | null>(null)
   const [createdRevert, setCreatedRevert] = useState<CreateRepoRevertResponse | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -197,10 +195,9 @@ export function QueuesPage() {
   }
 
   const refreshAll = () => {
-    void qc.invalidateQueries({ queryKey: ['queues'] })
-    void qc.invalidateQueries({ queryKey: ['queue-history'] })
-    void qc.invalidateQueries({ queryKey: ['overview'] })
-    void qc.invalidateQueries({ queryKey: ['analytics'] })
+    for (const key of ['queues', 'queue-history', 'overview', 'analytics']) {
+      void qc.invalidateQueries({ queryKey: [key] })
+    }
   }
 
   const bulkTriage = useLiveQueueBulkTriage({ queues: filteredQueues, canOperate, locale, onRefresh: refreshAll })
@@ -228,6 +225,10 @@ export function QueuesPage() {
       : abortBatchMut.isPending && abortBatchMut.variables
         ? `abort:${abortBatchMut.variables}`
         : null
+  const clearAllFilters = () => {
+    setQuery('')
+    updateUrlParams({ repo: null, status: null, view: null })
+  }
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -337,14 +338,7 @@ export function QueuesPage() {
                 icon={GitPullRequest}
                 title={t.queues.filterNoMatch}
                 action={
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setQuery('')
-                      updateUrlParams({ repo: null, status: null, view: null })
-                    }}
-                  >
+                  <Button variant="outline" size="sm" onClick={clearAllFilters}>
                     <span>{t.queues.clearFilters}</span>
                   </Button>
                 }
@@ -380,6 +374,7 @@ export function QueuesPage() {
                     selectedWaitingKeys={bulkTriage.selectedKeySet}
                     onToggleWaitingSelect={bulkTriage.toggleSelect}
                     onToggleWaitingSelectMany={bulkTriage.toggleSelectMany}
+                    onInspectPolicy={canReadPolicies ? setEffectivePolicyRepo : undefined}
                     onEnqueuePr={(repo) => setEnqueueRepoTarget(repo)}
                     onAdjustPriority={setPriorityTarget}
                     onRevertCommit={(repo, commitSha) => setRevertRepoTarget({ repo, commitSha })}
@@ -433,6 +428,8 @@ export function QueuesPage() {
         onCloseEnqueueRepo={() => setEnqueueRepoTarget(null)}
         priorityTarget={priorityTarget}
         onClosePriority={() => setPriorityTarget(null)}
+        effectivePolicyRepo={effectivePolicyRepo}
+        onCloseEffectivePolicy={() => setEffectivePolicyRepo(null)}
         onOpenRevertPr={(repo, pr) => {
           handleSelectInspectTarget(null)
           setRevertRepoTarget({ repo, pr })

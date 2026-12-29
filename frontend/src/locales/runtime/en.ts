@@ -26,6 +26,8 @@ export const RUNTIME_MESSAGES_EN = {
   'audit_summary.notify_channel_deleted': 'Deleted notification channel "{name}" ({kind})',
   'audit_summary.notify_channel_updated': 'Updated notification channel "{name}" ({kind}, enabled={enabled})',
   'audit_summary.oauth_login': 'Signed in via {forge} OAuth2 ({role})',
+  'audit_summary.offsite_backup_keys_rotated':
+    'Rotated offsite backup keys (dry_run={dry_run}, key_id={key_id}, rotated={rotated}/{scanned})',
   'audit_summary.offsite_backup_pushed': 'Uploaded encrypted offsite backup {key} to {provider} ({size} bytes)',
   'audit_summary.offsite_backup_restored':
     'Verified offsite backup {key} (verify_only={verify_only}, quick_check={quick_check})',
@@ -60,6 +62,8 @@ export const RUNTIME_MESSAGES_EN = {
     'Updated system settings to v{version} (log_level={log_level}, channel={channel})',
   'audit_summary.system_update_applied': 'Triggered system update to {version}',
   'audit_summary.token_replay_revoked': 'Revoked {kind} session family {family} after refresh token replay from {ip}',
+  'audit_summary.updater_self_update_applied':
+    'Initiated updater sidecar self-update ({from} -> {to}, operation={operation})',
   'audit_summary.user_created': 'Created user {username} with role={role}',
   'audit_summary.user_deleted': 'Deleted user {username} (role={role})',
   'audit_summary.webhook_delivery_replayed': 'Replayed inbound webhook delivery #{id} ({event}, {repo})',

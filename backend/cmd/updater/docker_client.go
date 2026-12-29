@@ -54,6 +54,17 @@ func NewDockerClientWithHTTP(baseURL string, client *http.Client) *DockerClient 
 	}
 }
 
+func (c *DockerClient) doDockerRequest(ctx context.Context, method, rawURL string, body io.Reader, contentType string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, rawURL, body) //nolint:gosec // G704: DockerClient dials local Unix domain socket /var/run/docker.sock
+	if err != nil {
+		return nil, err
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	return c.httpClient.Do(req) //nolint:gosec // G704: DockerClient dials local Unix domain socket /var/run/docker.sock
+}
+
 // NegotiateVersion queries GET /version and pins the reported Docker Engine API version.
 func (c *DockerClient) NegotiateVersion(ctx context.Context) (string, error) {
 	c.mu.Lock()
@@ -64,11 +75,7 @@ func (c *DockerClient) NegotiateVersion(ctx context.Context) (string, error) {
 	}
 	c.mu.Unlock()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/version", nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doDockerRequest(ctx, http.MethodGet, c.baseURL+"/version", nil, "")
 	if err != nil {
 		return "", fmt.Errorf("docker /version: %w", err)
 	}
@@ -107,11 +114,7 @@ func (c *DockerClient) PullImage(ctx context.Context, imageRef string) error {
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doDockerRequest(ctx, http.MethodPost, u, nil, "")
 	if err != nil {
 		return fmt.Errorf("docker pull %s: %w", imageRef, err)
 	}
@@ -154,11 +157,7 @@ func (c *DockerClient) TagImage(ctx context.Context, sourceRef, repo, tag string
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doDockerRequest(ctx, http.MethodPost, u, nil, "")
 	if err != nil {
 		return err
 	}
@@ -210,11 +209,7 @@ func (c *DockerClient) InspectContainer(ctx context.Context, name string) (Conta
 	if err != nil {
 		return ContainerInspect{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return ContainerInspect{}, err
-	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doDockerRequest(ctx, http.MethodGet, u, nil, "")
 	if err != nil {
 		return ContainerInspect{}, err
 	}
@@ -236,11 +231,7 @@ func (c *DockerClient) StopContainer(ctx context.Context, name string, timeoutSe
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doDockerRequest(ctx, http.MethodPost, u, nil, "")
 	if err != nil {
 		return err
 	}
@@ -258,11 +249,7 @@ func (c *DockerClient) RenameContainer(ctx context.Context, name, newName string
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doDockerRequest(ctx, http.MethodPost, u, nil, "")
 	if err != nil {
 		return err
 	}
@@ -284,12 +271,7 @@ func (c *DockerClient) CreateContainer(ctx context.Context, name string, payload
 	if err != nil {
 		return "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(raw))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doDockerRequest(ctx, http.MethodPost, u, bytes.NewReader(raw), "application/json")
 	if err != nil {
 		return "", err
 	}
@@ -320,12 +302,7 @@ func (c *DockerClient) ConnectNetwork(ctx context.Context, networkName, containe
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(raw))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doDockerRequest(ctx, http.MethodPost, u, bytes.NewReader(raw), "application/json")
 	if err != nil {
 		return err
 	}
@@ -343,11 +320,7 @@ func (c *DockerClient) StartContainer(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doDockerRequest(ctx, http.MethodPost, u, nil, "")
 	if err != nil {
 		return err
 	}
@@ -369,11 +342,7 @@ func (c *DockerClient) RemoveContainer(ctx context.Context, name string, force b
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, u, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doDockerRequest(ctx, http.MethodDelete, u, nil, "")
 	if err != nil {
 		return err
 	}
@@ -395,11 +364,7 @@ func (c *DockerClient) ListContainers(ctx context.Context, all bool) ([]Containe
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doDockerRequest(ctx, http.MethodGet, u, nil, "")
 	if err != nil {
 		return nil, err
 	}
@@ -421,11 +386,7 @@ func (c *DockerClient) ListImages(ctx context.Context) ([]ImageSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doDockerRequest(ctx, http.MethodGet, u, nil, "")
 	if err != nil {
 		return nil, err
 	}
@@ -448,11 +409,7 @@ func (c *DockerClient) RemoveImage(ctx context.Context, refOrID string) (removed
 	if err != nil {
 		return false, false, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, u, nil)
-	if err != nil {
-		return false, false, err
-	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doDockerRequest(ctx, http.MethodDelete, u, nil, "")
 	if err != nil {
 		return false, false, err
 	}

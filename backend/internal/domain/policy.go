@@ -467,7 +467,7 @@ func (p GlobalPolicy) EffectiveRunnerBackpressureWaitingThreshold() int {
 	return p.RunnerBackpressureWaitingThreshold
 }
 
-// EffectiveEnrollmentMode returns the normalized enrollment mode ("label" or "auto_ready").
+// EffectiveEnrollmentMode returns the normalized enrollment mode ("label", "auto_ready", or "auto_merge").
 func (p GlobalPolicy) EffectiveEnrollmentMode() string {
 	if strings.TrimSpace(p.EnrollmentMode) == "" {
 		return "label"

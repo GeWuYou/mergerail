@@ -1240,6 +1240,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/repos/{owner}/{repo}/effective-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve effective 4-layer merge queue policy and field-level provenance for a repository without listing open PRs */
+        get: operations["getRepoEffectivePolicy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/repos/{owner}/{repo}/open-pulls": {
         parameters: {
             query?: never;
@@ -1393,6 +1410,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/update/updater": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trigger a verified self-update of the mergerail-updater sidecar via its helper replacement flow */
+        post: operations["applyUpdaterSelfUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/update/status": {
         parameters: {
             query?: never;
@@ -1524,6 +1558,23 @@ export interface paths {
         put?: never;
         /** Download, decrypt, quick_check verify, and optionally restore an encrypted offsite backup (admin only) */
         post: operations["restoreOffsiteBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/backups/offsite/rotate-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-encrypt existing offsite MRBK backup archives from fallback keys onto the active primary encryption key (admin only) */
+        post: operations["rotateOffsiteBackupKeys"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2115,7 +2166,7 @@ export interface components {
             total: number;
         };
         /** @enum {string} */
-        EnrollmentMode: "label" | "auto_ready";
+        EnrollmentMode: "label" | "auto_ready" | "auto_merge";
         ActiveBatchView: {
             id: components["schemas"]["ResourceID"];
             repo_full_name: string;
@@ -2508,7 +2559,7 @@ export interface components {
         };
         LinkRepoRequest: {
             /** @enum {string} */
-            enrollment_mode?: "" | "label" | "auto_ready";
+            enrollment_mode?: "" | "label" | "auto_ready" | "auto_merge";
             pool_name?: string;
             dry_run?: boolean | null;
             sync_labels?: boolean;
@@ -2680,7 +2731,9 @@ export interface components {
         /** @enum {string} */
         UpdateExecutorMode: "disabled" | "sidecar" | "webhook";
         /** @enum {string} */
-        UpdateOperationState: "idle" | "backing_up" | "pulling" | "recreating" | "verifying" | "succeeded" | "rolled_back" | "failed";
+        UpdateStrategy: "blue_green" | "recreate";
+        /** @enum {string} */
+        UpdateOperationState: "idle" | "backing_up" | "pulling" | "staging_green" | "recreating" | "verifying" | "succeeded" | "rolled_back" | "failed";
         UpdateCleanupSummary: {
             skipped: boolean;
             removed_containers: number;
@@ -2694,6 +2747,7 @@ export interface components {
             from_version: string;
             target_version: string;
             message: string;
+            strategy?: components["schemas"]["UpdateStrategy"];
             failed_stage?: string;
             backup_path?: string;
             /** Format: date-time */
@@ -2721,6 +2775,9 @@ export interface components {
             image_ref?: string;
             image_digest?: string;
             manifest_verified: boolean;
+            updater_image_ref?: string;
+            updater_image_digest?: string;
+            updater_manifest_verified?: boolean;
             executor_mode: components["schemas"]["UpdateExecutorMode"];
             executor_version?: string;
             executor_update_recommended?: boolean;
@@ -2734,6 +2791,11 @@ export interface components {
         ApplyUpdateRequest: {
             target_version?: string;
             force_when_busy?: boolean;
+            cleanup_old_artifacts?: boolean;
+            strategy?: components["schemas"]["UpdateStrategy"];
+        };
+        ApplyUpdaterUpdateRequest: {
+            target_version?: string;
             cleanup_old_artifacts?: boolean;
         };
         /** @enum {string} */
@@ -3175,6 +3237,15 @@ export interface components {
             base_branch?: string;
             draft_override?: components["schemas"]["RepoOverride"];
         };
+        RepoEffectivePolicyResponse: {
+            repo_full_name: string;
+            base_branch: string;
+            pool_name: string;
+            repo_file_present: boolean;
+            effective_policy: components["schemas"]["GlobalPolicy"];
+            lanes?: components["schemas"]["QueueLane"][];
+            provenance: components["schemas"]["PolicyFieldProvenance"][];
+        };
         PolicySimulationResponse: {
             repo_full_name: string;
             base_branch: string;
@@ -3371,6 +3442,8 @@ export interface components {
             schedule?: string;
             retention_count: number;
             encrypted: boolean;
+            key_id?: string;
+            previous_keys_count?: number;
             /** Format: date-time */
             last_run_at?: string;
             /** Format: date-time */
@@ -3409,6 +3482,21 @@ export interface components {
             plain_bytes: number;
             restored_to?: string;
             safety_backup_path?: string;
+            /** Format: date-time */
+            completed_at: string;
+        };
+        OffsiteBackupRotateKeysRequest: {
+            /** @description When true, decrypt and inspect archives without uploading re-encrypted replacements. */
+            dry_run?: boolean;
+        };
+        OffsiteBackupRotateKeysResponse: {
+            dry_run: boolean;
+            key_id: string;
+            scanned: number;
+            rotated: number;
+            already_current: number;
+            failed: number;
+            failed_keys?: string[];
             /** Format: date-time */
             completed_at: string;
         };
@@ -6010,6 +6098,52 @@ export interface operations {
             };
         };
     };
+    getRepoEffectivePolicy: {
+        parameters: {
+            query?: {
+                /** @description Optional base branch ref used when reading in-repo policy files (defaults to repository default branch or main). */
+                base_branch?: string;
+                /** @description When true (default), includes in-repo .mergerail.toml / .gitea/merge-queue.toml; when false, resolves strictly from local policy state without outbound Forge calls. */
+                include_repo_file?: boolean;
+            };
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Effective repository policy and field-level provenance */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoEffectivePolicyResponse"];
+                };
+            };
+            /** @description Invalid repository identifier or query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Insufficient permission or repository outside credential scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listRepoOpenPulls: {
         parameters: {
             query?: never;
@@ -6366,6 +6500,66 @@ export interface operations {
             };
         };
     };
+    applyUpdaterSelfUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ApplyUpdaterUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Updater sidecar self-update accepted and in progress */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateOperationStatus"];
+                };
+            };
+            /** @description Invalid or unverified updater target version */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Another update operation is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Automatic update executor is not configured */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Automatic update executor is unreachable or unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getSystemUpdateStatus: {
         parameters: {
             query?: never;
@@ -6645,6 +6839,48 @@ export interface operations {
                 };
             };
             /** @description Invalid key, decryption failure, or offsite backup not configured */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    rotateOffsiteBackupKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OffsiteBackupRotateKeysRequest"];
+            };
+        };
+        responses: {
+            /** @description Offsite backup key rotation summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffsiteBackupRotateKeysResponse"];
+                };
+            };
+            /** @description Offsite backup provider or encryption key is not configured */
             400: {
                 headers: {
                     [name: string]: unknown;

@@ -91,7 +91,7 @@ func runReposLink(ctx context.Context, cli *railclient.Client, opts globalOpts, 
 	fs.SetOutput(stderr)
 	grantBot := fs.Bool("grant-bot", true, "Grant bot collaborator access via OAuth if needed")
 	botPerm := fs.String("bot-permission", "admin", "Bot collaborator permission: write|admin")
-	enroll := fs.String("enrollment-mode", "", "Optional override: label|auto_ready")
+	enroll := fs.String("enrollment-mode", "", "Optional override: label|auto_ready|auto_merge")
 	pool := fs.String("pool", "", "Optional runner pool name")
 	dryRun := fs.String("dry-run", "", "Optional dry-run override: true|false")
 	syncLabels := fs.Bool("sync-labels", false, "Create standard merge queue labels")

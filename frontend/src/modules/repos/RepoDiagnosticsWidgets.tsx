@@ -24,6 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@gewuyou/gkit-ui'
+import { enrollmentModeBadgeVariant, enrollmentModeLabel } from '@/lib/enrollmentMode'
 import { getMessages, type Locale } from '@/locales'
 import { formatBatchIncompatibility } from '@/locales/runtimeMessages'
 
@@ -35,8 +36,8 @@ export function RepoEnrollmentBadges({ repo: r, locale }: { repo: RepoDiagnostic
   return (
     <>
       {r.enrollment_mode && (
-        <Badge variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}>
-          {r.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel}
+        <Badge variant={enrollmentModeBadgeVariant(r.enrollment_mode)}>
+          {enrollmentModeLabel(r.enrollment_mode, t)}
         </Badge>
       )}
       {r.dry_run && <Badge variant="warning">{t.status.dryRun}</Badge>}
@@ -137,9 +138,11 @@ export function RepoMobileCard({
   locale,
   canWriteRepos,
   canLinkRepos,
+  canReadPolicies = true,
   syncPending,
   enableBatchPending,
   onOpenOnboarding,
+  onInspectPolicy,
   onNavigateEvents,
   onSyncLabels,
   onEnableBatch,
@@ -149,9 +152,11 @@ export function RepoMobileCard({
   locale: Locale
   canWriteRepos: boolean
   canLinkRepos: boolean
+  canReadPolicies?: boolean
   syncPending: boolean
   enableBatchPending: boolean
   onOpenOnboarding: (fullName: string, trigger: HTMLButtonElement) => void
+  onInspectPolicy?: (fullName: string) => void
   onNavigateEvents: (fullName: string) => void
   onSyncLabels: (fullName: string) => void
   onEnableBatch: (fullName: string) => void
@@ -191,7 +196,7 @@ export function RepoMobileCard({
       <RepoProtectionBadges repo={r} locale={locale} />
       {batchNote && <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{batchNote}</p>}
 
-      <div className="flex items-center gap-2 pt-2 border-t border-[var(--app-border)]/70">
+      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--app-border)]/70">
         <Button
           size="sm"
           variant="outline"
@@ -202,6 +207,19 @@ export function RepoMobileCard({
           <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">{t.repos.onboarding.action}</span>
         </Button>
+        {canReadPolicies && onInspectPolicy && (
+          <Button
+            size="sm"
+            variant="outline"
+            data-action-layout="block"
+            data-testid={`repo-mobile-effective-policy-btn-${r.full_name}`}
+            className="flex-1 min-w-0"
+            onClick={() => onInspectPolicy(r.full_name)}
+          >
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{t.policies.effectivePolicy.triggerBtn}</span>
+          </Button>
+        )}
         <Button size="sm" variant="outline" data-action-layout="block" className="flex-1 min-w-0" asChild>
           <Link to={`/queues?tab=history&repo=${encodeURIComponent(r.full_name)}`}>
             <History className="h-3.5 w-3.5 shrink-0" />

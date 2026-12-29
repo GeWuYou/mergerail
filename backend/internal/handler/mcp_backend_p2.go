@@ -121,6 +121,23 @@ func (b *mcpBackend) RestoreOffsiteBackup(ctx context.Context, req generated.Off
 	}
 }
 
+func (b *mcpBackend) RotateOffsiteBackupKeys(ctx context.Context, req generated.OffsiteBackupRotateKeysRequest) (generated.OffsiteBackupRotateKeysResponse, error) {
+	resp, err := b.srv.RotateOffsiteBackupKeys(ctx, generated.RotateOffsiteBackupKeysRequestObject{Body: &req})
+	if err != nil {
+		return generated.OffsiteBackupRotateKeysResponse{}, formatMCPBackendErr(err)
+	}
+	switch typed := resp.(type) {
+	case generated.RotateOffsiteBackupKeys200JSONResponse:
+		return generated.OffsiteBackupRotateKeysResponse(typed), nil
+	case generated.RotateOffsiteBackupKeys400JSONResponse:
+		return generated.OffsiteBackupRotateKeysResponse{}, &railclient.APIError{StatusCode: http.StatusBadRequest, Code: typed.Code, Message: typed.Message}
+	case generated.RotateOffsiteBackupKeys403JSONResponse:
+		return generated.OffsiteBackupRotateKeysResponse{}, &railclient.APIError{StatusCode: http.StatusForbidden, Code: typed.Code, Message: typed.Message}
+	default:
+		return generated.OffsiteBackupRotateKeysResponse{}, fmt.Errorf("unexpected response type %T", resp)
+	}
+}
+
 func (b *mcpBackend) GetChatOpsStatus(ctx context.Context) (generated.ChatOpsStatusResponse, error) {
 	resp, err := b.srv.GetChatOpsStatus(ctx, generated.GetChatOpsStatusRequestObject{})
 	if err != nil {

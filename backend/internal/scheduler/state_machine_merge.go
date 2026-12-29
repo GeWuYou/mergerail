@@ -392,7 +392,7 @@ func (e *Engine) ejectWithPreparedError(ctx context.Context, owner, repo string,
 			comment += fmt.Sprintf("\n- **Checks**: %s", publicCIURL)
 		}
 		comment += formatFailedJobLogsMarkdown(item.CIObservation.FailedJobs, e.publicForgeURL)
-		if eff.EffectiveEnrollmentMode() == "auto_ready" {
+		if mode := eff.EffectiveEnrollmentMode(); mode == "auto_ready" || mode == "auto_merge" {
 			comment += fmt.Sprintf("\n\nPush a new commit (or remove the `%s` label) to automatically rejoin the queue.", eff.Labels.Failed)
 		} else {
 			comment += fmt.Sprintf("\n\nFix the issue and re-add the `%s` label to rejoin the queue.", eff.Labels.Queue)

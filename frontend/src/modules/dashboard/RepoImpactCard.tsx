@@ -13,6 +13,7 @@ import {
   EmptyState,
 } from '@gewuyou/gkit-ui'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
+import { enrollmentModeBadgeVariant, enrollmentModeLabel } from '@/lib/enrollmentMode'
 import { sortRowsByAccessor } from '@/lib/tableExport'
 import { cn, formatDuration, formatNumber, formatPercent } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -92,11 +93,8 @@ export function RepoImpactCard({
                     {r.pool_name}
                   </Badge>
                 )}
-                <Badge
-                  variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}
-                  className="text-xs px-1.5 py-0"
-                >
-                  {r.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel}
+                <Badge variant={enrollmentModeBadgeVariant(r.enrollment_mode)} className="text-xs px-1.5 py-0">
+                  {enrollmentModeLabel(r.enrollment_mode, t)}
                 </Badge>
                 {hookOk && (
                   <Badge variant="success" className="text-xs px-1.5 py-0">
@@ -215,7 +213,7 @@ export function RepoImpactCard({
         render: (r) => formatDuration(r.avg_lead_time_sec),
       },
     ],
-    [locale, t.dashboard, t.p1.dashboard, t.status.paused, webhook],
+    [locale, t, webhook],
   )
 
   const columnSettings = useTableColumnSettings('dashboard-repo-impact', columns)
@@ -294,11 +292,8 @@ export function RepoImpactCard({
                       {r.health_score.grade} · {r.health_score.score}
                     </Badge>
                   )}
-                  <Badge
-                    variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}
-                    className="text-xs px-1.5 py-0"
-                  >
-                    {r.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel}
+                  <Badge variant={enrollmentModeBadgeVariant(r.enrollment_mode)} className="text-xs px-1.5 py-0">
+                    {enrollmentModeLabel(r.enrollment_mode, t)}
                   </Badge>
                   {r.paused && (
                     <Badge variant="warning" className="text-xs px-1.5 py-0">

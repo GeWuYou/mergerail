@@ -27,22 +27,23 @@ type OffsiteBackend interface {
 
 // OffsiteConfig configures one offsite encrypted backup destination and schedule.
 type OffsiteConfig struct {
-	Enabled        bool
-	Provider       string // "s3" | "r2" | "webdav" | "local"
-	Endpoint       string
-	Region         string
-	Bucket         string
-	Prefix         string
-	AccessKey      string
-	SecretKey      string
-	EncryptionKey  string
-	Schedule       string
-	RetentionCount int
-	StorageDriver  string // "sqlite" | "postgres"
-	PostgresDSN    string
-	PGDumpBin      string // optional override for tests; defaults to "pg_dump"
-	PGRestoreBin   string // optional override for tests; defaults to "pg_restore"
-	HTTPClient     *http.Client
+	Enabled                bool
+	Provider               string // "s3" | "r2" | "webdav" | "local"
+	Endpoint               string
+	Region                 string
+	Bucket                 string
+	Prefix                 string
+	AccessKey              string
+	SecretKey              string
+	EncryptionKey          string
+	PreviousEncryptionKeys []string
+	Schedule               string
+	RetentionCount         int
+	StorageDriver          string // "sqlite" | "postgres"
+	PostgresDSN            string
+	PGDumpBin              string // optional override for tests; defaults to "pg_dump"
+	PGRestoreBin           string // optional override for tests; defaults to "pg_restore"
+	HTTPClient             *http.Client
 }
 
 // NewOffsiteBackend constructs the configured OffsiteBackend implementation.

@@ -168,6 +168,16 @@ func newSystemSettingsTestServer(putAttempts *atomic.Int32) *httptest.Server {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/system/update/apply":
 			w.WriteHeader(http.StatusAccepted)
 			_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-1", State: generated.UpdateOperationStatePulling, TargetVersion: "v1.1.0"})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/system/update/updater":
+			w.WriteHeader(http.StatusAccepted)
+			_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-upd", State: generated.UpdateOperationStatePulling, TargetVersion: "v1.1.0"})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/system/backups/offsite/rotate-keys":
+			_ = json.NewEncoder(w).Encode(generated.OffsiteBackupRotateKeysResponse{DryRun: true, KeyID: "12345678", Scanned: 3, Rotated: 2, AlreadyCurrent: 1})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/acme/app/effective-policy":
+			_ = json.NewEncoder(w).Encode(generated.RepoEffectivePolicyResponse{
+				RepoFullName: "acme/app", BaseBranch: "main", PoolName: "default", RepoFilePresent: true,
+				Provenance: []generated.PolicyFieldProvenance{{Field: "enrollment_mode", Value: "auto_merge", Source: generated.PolicyFieldProvenanceSourceRepoFile}},
+			})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/system/update/status":
 			_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-1", State: generated.UpdateOperationStateSucceeded, Progress: 100})
 		default:
@@ -214,5 +224,20 @@ func TestClientSystemSettingsCASAndServerUpdate(t *testing.T) {
 	}
 	if st, err := cli.GetSystemUpdateStatus(ctx); err != nil || st.State != generated.UpdateOperationStateSucceeded {
 		t.Fatalf("GetSystemUpdateStatus: %+v err=%v", st, err)
+	}
+	assertWave4ClientParity(ctx, t, cli, target)
+}
+
+func assertWave4ClientParity(ctx context.Context, t *testing.T, cli *Client, target string) {
+	t.Helper()
+	if opUpd, err := cli.ApplyUpdaterSelfUpdate(ctx, generated.ApplyUpdaterUpdateRequest{TargetVersion: &target}); err != nil || opUpd.OperationID != "op-upd" {
+		t.Fatalf("ApplyUpdaterSelfUpdate: %+v err=%v", opUpd, err)
+	}
+	dry := true
+	if rot, err := cli.RotateOffsiteBackupKeys(ctx, generated.OffsiteBackupRotateKeysRequest{DryRun: &dry}); err != nil || rot.KeyID != "12345678" || rot.Rotated != 2 {
+		t.Fatalf("RotateOffsiteBackupKeys: %+v err=%v", rot, err)
+	}
+	if eff, err := cli.GetRepoEffectivePolicy(ctx, "acme", "app", "main", nil); err != nil || !eff.RepoFilePresent || eff.RepoFullName != "acme/app" {
+		t.Fatalf("GetRepoEffectivePolicy: %+v err=%v", eff, err)
 	}
 }

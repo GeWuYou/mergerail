@@ -233,9 +233,46 @@ func runSystem(ctx context.Context, opts globalOpts, args []string, stdout, stde
 	switch args[0] {
 	case "backups":
 		return runSettingsBackups(ctx, cli, opts, args[1:], stdout, stderr)
+	case "offsite-backups":
+		return runSystemOffsiteBackups(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
-		return fmt.Errorf("unknown system subcommand %q (expected: backups)", args[0])
+		return fmt.Errorf("unknown system subcommand %q (expected: backups|offsite-backups)", args[0])
 	}
+}
+
+func runSystemOffsiteBackups(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: mergerail system offsite-backups <rotate-keys> [flags]")
+	}
+	switch args[0] {
+	case "rotate-keys":
+		return runOffsiteBackupsRotateKeys(ctx, cli, opts, args[1:], stdout, stderr)
+	default:
+		return fmt.Errorf("unknown system offsite-backups subcommand %q (expected: rotate-keys)", args[0])
+	}
+}
+
+func runOffsiteBackupsRotateKeys(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("system offsite-backups rotate-keys", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dryRun := fs.Bool("dry-run", false, "Inspect archives without uploading re-encrypted replacements")
+	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	req := generated.OffsiteBackupRotateKeysRequest{
+		DryRun: dryRun,
+	}
+	res, err := cli.RotateOffsiteBackupKeys(ctx, req)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return writeJSON(stdout, res)
+	}
+	outf(stdout, "Offsite backup key rotation (dry_run=%v, key_id=%s): scanned=%d rotated=%d already_current=%d failed=%d\n",
+		res.DryRun, res.KeyID, res.Scanned, res.Rotated, res.AlreadyCurrent, res.Failed)
+	return nil
 }
 
 func runSettingsBackups(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {

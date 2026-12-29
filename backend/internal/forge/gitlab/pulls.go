@@ -366,6 +366,7 @@ func toPR(owner, repo string, mr apiMergeRequest) forge.PullRequest {
 		Body:             mr.Description,
 		Author:           author,
 		Draft:            mr.Draft || mr.WorkInProgress,
+		AutoMergeEnabled: mr.MergeWhenPipelineSucceeds || mr.AutoMergeEnabled,
 		Mergeable:        mergeable,
 		Merged:           merged,
 		MergeBase:        baseSHA,

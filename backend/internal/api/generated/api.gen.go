@@ -316,6 +316,7 @@ func (e EjectCategory) Valid() bool {
 
 // Defines values for EnrollmentMode.
 const (
+	EnrollmentModeAutoMerge EnrollmentMode = "auto_merge"
 	EnrollmentModeAutoReady EnrollmentMode = "auto_ready"
 	EnrollmentModeLabel     EnrollmentMode = "label"
 )
@@ -323,6 +324,8 @@ const (
 // Valid indicates whether the value is a known member of the EnrollmentMode enum.
 func (e EnrollmentMode) Valid() bool {
 	switch e {
+	case EnrollmentModeAutoMerge:
+		return true
 	case EnrollmentModeAutoReady:
 		return true
 	case EnrollmentModeLabel:
@@ -523,6 +526,7 @@ func (e LinkRepoRequestBotPermission) Valid() bool {
 
 // Defines values for LinkRepoRequestEnrollmentMode.
 const (
+	LinkRepoRequestEnrollmentModeAutoMerge LinkRepoRequestEnrollmentMode = "auto_merge"
 	LinkRepoRequestEnrollmentModeAutoReady LinkRepoRequestEnrollmentMode = "auto_ready"
 	LinkRepoRequestEnrollmentModeEmpty     LinkRepoRequestEnrollmentMode = ""
 	LinkRepoRequestEnrollmentModeLabel     LinkRepoRequestEnrollmentMode = "label"
@@ -531,6 +535,8 @@ const (
 // Valid indicates whether the value is a known member of the LinkRepoRequestEnrollmentMode enum.
 func (e LinkRepoRequestEnrollmentMode) Valid() bool {
 	switch e {
+	case LinkRepoRequestEnrollmentModeAutoMerge:
+		return true
 	case LinkRepoRequestEnrollmentModeAutoReady:
 		return true
 	case LinkRepoRequestEnrollmentModeEmpty:
@@ -1342,14 +1348,15 @@ func (e UpdateNamingResponseScope) Valid() bool {
 
 // Defines values for UpdateOperationState.
 const (
-	UpdateOperationStateBackingUp  UpdateOperationState = "backing_up"
-	UpdateOperationStateFailed     UpdateOperationState = "failed"
-	UpdateOperationStateIdle       UpdateOperationState = "idle"
-	UpdateOperationStatePulling    UpdateOperationState = "pulling"
-	UpdateOperationStateRecreating UpdateOperationState = "recreating"
-	UpdateOperationStateRolledBack UpdateOperationState = "rolled_back"
-	UpdateOperationStateSucceeded  UpdateOperationState = "succeeded"
-	UpdateOperationStateVerifying  UpdateOperationState = "verifying"
+	UpdateOperationStateBackingUp    UpdateOperationState = "backing_up"
+	UpdateOperationStateFailed       UpdateOperationState = "failed"
+	UpdateOperationStateIdle         UpdateOperationState = "idle"
+	UpdateOperationStatePulling      UpdateOperationState = "pulling"
+	UpdateOperationStateRecreating   UpdateOperationState = "recreating"
+	UpdateOperationStateRolledBack   UpdateOperationState = "rolled_back"
+	UpdateOperationStateStagingGreen UpdateOperationState = "staging_green"
+	UpdateOperationStateSucceeded    UpdateOperationState = "succeeded"
+	UpdateOperationStateVerifying    UpdateOperationState = "verifying"
 )
 
 // Valid indicates whether the value is a known member of the UpdateOperationState enum.
@@ -1367,9 +1374,29 @@ func (e UpdateOperationState) Valid() bool {
 		return true
 	case UpdateOperationStateRolledBack:
 		return true
+	case UpdateOperationStateStagingGreen:
+		return true
 	case UpdateOperationStateSucceeded:
 		return true
 	case UpdateOperationStateVerifying:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpdateStrategy.
+const (
+	BlueGreen UpdateStrategy = "blue_green"
+	Recreate  UpdateStrategy = "recreate"
+)
+
+// Valid indicates whether the value is a known member of the UpdateStrategy enum.
+func (e UpdateStrategy) Valid() bool {
+	switch e {
+	case BlueGreen:
+		return true
+	case Recreate:
 		return true
 	default:
 		return false
@@ -1648,8 +1675,15 @@ type AnalyticsTrendPoint struct {
 
 // ApplyUpdateRequest defines model for ApplyUpdateRequest.
 type ApplyUpdateRequest struct {
+	CleanupOldArtifacts *bool           `json:"cleanup_old_artifacts,omitempty"`
+	ForceWhenBusy       *bool           `json:"force_when_busy,omitempty"`
+	Strategy            *UpdateStrategy `json:"strategy,omitempty"`
+	TargetVersion       *string         `json:"target_version,omitempty"`
+}
+
+// ApplyUpdaterUpdateRequest defines model for ApplyUpdaterUpdateRequest.
+type ApplyUpdaterUpdateRequest struct {
 	CleanupOldArtifacts *bool   `json:"cleanup_old_artifacts,omitempty"`
-	ForceWhenBusy       *bool   `json:"force_when_busy,omitempty"`
 	TargetVersion       *string `json:"target_version,omitempty"`
 }
 
@@ -2573,19 +2607,39 @@ type OffsiteBackupRestoreResponse struct {
 	VerifiedOnly     bool      `json:"verified_only"`
 }
 
+// OffsiteBackupRotateKeysRequest defines model for OffsiteBackupRotateKeysRequest.
+type OffsiteBackupRotateKeysRequest struct {
+	// DryRun When true, decrypt and inspect archives without uploading re-encrypted replacements.
+	DryRun *bool `json:"dry_run,omitempty"`
+}
+
+// OffsiteBackupRotateKeysResponse defines model for OffsiteBackupRotateKeysResponse.
+type OffsiteBackupRotateKeysResponse struct {
+	AlreadyCurrent int       `json:"already_current"`
+	CompletedAt    time.Time `json:"completed_at"`
+	DryRun         bool      `json:"dry_run"`
+	Failed         int       `json:"failed"`
+	FailedKeys     *[]string `json:"failed_keys,omitempty"`
+	KeyID          string    `json:"key_id"`
+	Rotated        int       `json:"rotated"`
+	Scanned        int       `json:"scanned"`
+}
+
 // OffsiteBackupStatus defines model for OffsiteBackupStatus.
 type OffsiteBackupStatus struct {
-	Bucket          *string    `json:"bucket,omitempty"`
-	Enabled         bool       `json:"enabled"`
-	Encrypted       bool       `json:"encrypted"`
-	LastError       *string    `json:"last_error,omitempty"`
-	LastRunAt       *time.Time `json:"last_run_at,omitempty"`
-	LastSuccessAt   *time.Time `json:"last_success_at,omitempty"`
-	LastUploadedKey *string    `json:"last_uploaded_key,omitempty"`
-	Prefix          *string    `json:"prefix,omitempty"`
-	Provider        *string    `json:"provider,omitempty"`
-	RetentionCount  int        `json:"retention_count"`
-	Schedule        *string    `json:"schedule,omitempty"`
+	Bucket            *string    `json:"bucket,omitempty"`
+	Enabled           bool       `json:"enabled"`
+	Encrypted         bool       `json:"encrypted"`
+	KeyID             *string    `json:"key_id,omitempty"`
+	LastError         *string    `json:"last_error,omitempty"`
+	LastRunAt         *time.Time `json:"last_run_at,omitempty"`
+	LastSuccessAt     *time.Time `json:"last_success_at,omitempty"`
+	LastUploadedKey   *string    `json:"last_uploaded_key,omitempty"`
+	Prefix            *string    `json:"prefix,omitempty"`
+	PreviousKeysCount *int       `json:"previous_keys_count,omitempty"`
+	Provider          *string    `json:"provider,omitempty"`
+	RetentionCount    int        `json:"retention_count"`
+	Schedule          *string    `json:"schedule,omitempty"`
 }
 
 // OverviewResponse defines model for OverviewResponse.
@@ -3095,6 +3149,17 @@ type RepoDiagnosticsListResponse struct {
 	Repos []RepoDiagnostic `json:"repos"`
 }
 
+// RepoEffectivePolicyResponse defines model for RepoEffectivePolicyResponse.
+type RepoEffectivePolicyResponse struct {
+	BaseBranch      string                  `json:"base_branch"`
+	EffectivePolicy GlobalPolicy            `json:"effective_policy"`
+	Lanes           *[]QueueLane            `json:"lanes,omitempty"`
+	PoolName        string                  `json:"pool_name"`
+	Provenance      []PolicyFieldProvenance `json:"provenance"`
+	RepoFilePresent bool                    `json:"repo_file_present"`
+	RepoFullName    string                  `json:"repo_full_name"`
+}
+
 // RepoHealthFactor defines model for RepoHealthFactor.
 type RepoHealthFactor struct {
 	Code    string `json:"code"`
@@ -3520,6 +3585,9 @@ type UpdateInfoResponse struct {
 	ReleaseNotes              *string                   `json:"release_notes,omitempty"`
 	ReleaseURL                *string                   `json:"release_url,omitempty"`
 	UpdateAvailable           bool                      `json:"update_available"`
+	UpdaterImageDigest        *string                   `json:"updater_image_digest,omitempty"`
+	UpdaterImageRef           *string                   `json:"updater_image_ref,omitempty"`
+	UpdaterManifestVerified   *bool                     `json:"updater_manifest_verified,omitempty"`
 }
 
 // UpdateInfoResponseChannel defines model for UpdateInfoResponse.Channel.
@@ -3564,6 +3632,7 @@ type UpdateOperationStatus struct {
 	Progress       int                   `json:"progress"`
 	StartedAt      *time.Time            `json:"started_at,omitempty"`
 	State          UpdateOperationState  `json:"state"`
+	Strategy       *UpdateStrategy       `json:"strategy,omitempty"`
 	TargetVersion  string                `json:"target_version"`
 	UpdatedAt      time.Time             `json:"updated_at"`
 }
@@ -3575,6 +3644,9 @@ type UpdateRoleRequest struct {
 	Rank        *int    `json:"rank,omitempty"`
 	Slug        *string `json:"slug,omitempty"`
 }
+
+// UpdateStrategy defines model for UpdateStrategy.
+type UpdateStrategy string
 
 // UpdateUserRequest defines model for UpdateUserRequest.
 type UpdateUserRequest struct {
@@ -3786,6 +3858,15 @@ type ListAvailableReposParams struct {
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 }
 
+// GetRepoEffectivePolicyParams defines parameters for GetRepoEffectivePolicy.
+type GetRepoEffectivePolicyParams struct {
+	// BaseBranch Optional base branch ref used when reading in-repo policy files (defaults to repository default branch or main).
+	BaseBranch *string `form:"base_branch,omitempty" json:"base_branch,omitempty"`
+
+	// IncludeRepoFile When true (default), includes in-repo .mergerail.toml / .gitea/merge-queue.toml; when false, resolves strictly from local policy state without outbound Forge calls.
+	IncludeRepoFile *bool `form:"include_repo_file,omitempty" json:"include_repo_file,omitempty"`
+}
+
 // ListSystemBackupsParams defines parameters for ListSystemBackups.
 type ListSystemBackupsParams struct {
 	Verify *bool `form:"verify,omitempty" json:"verify,omitempty"`
@@ -3887,11 +3968,17 @@ type SetRolePermissionsJSONRequestBody = SetRolePermissionsRequest
 // RestoreOffsiteBackupJSONRequestBody defines body for RestoreOffsiteBackup for application/json ContentType.
 type RestoreOffsiteBackupJSONRequestBody = OffsiteBackupRestoreRequest
 
+// RotateOffsiteBackupKeysJSONRequestBody defines body for RotateOffsiteBackupKeys for application/json ContentType.
+type RotateOffsiteBackupKeysJSONRequestBody = OffsiteBackupRotateKeysRequest
+
 // UpdateSystemSettingsJSONRequestBody defines body for UpdateSystemSettings for application/json ContentType.
 type UpdateSystemSettingsJSONRequestBody = SystemSettingsUpdateRequest
 
 // ApplySystemUpdateJSONRequestBody defines body for ApplySystemUpdate for application/json ContentType.
 type ApplySystemUpdateJSONRequestBody = ApplyUpdateRequest
+
+// ApplyUpdaterSelfUpdateJSONRequestBody defines body for ApplyUpdaterSelfUpdate for application/json ContentType.
+type ApplyUpdaterSelfUpdateJSONRequestBody = ApplyUpdaterUpdateRequest
 
 // CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
 type CreateUserJSONRequestBody = CreateUserRequest
@@ -4120,6 +4207,9 @@ type ServerInterface interface {
 	// ListAvailableRepos List Forge repositories discoverable via the bot or authenticated user OAuth token for linking
 	// (GET /api/v1/repos/available)
 	ListAvailableRepos(c *gin.Context, params ListAvailableReposParams)
+	// GetRepoEffectivePolicy Resolve effective 4-layer merge queue policy and field-level provenance for a repository without listing open PRs
+	// (GET /api/v1/repos/{owner}/{repo}/effective-policy)
+	GetRepoEffectivePolicy(c *gin.Context, owner OwnerParam, repo RepoParam, params GetRepoEffectivePolicyParams)
 	// EnableRepoBatchPrerequisites Enable fast-forward-only, manual merge, and autodetect manual merge settings on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/enable-batch-prerequisites)
 	EnableRepoBatchPrerequisites(c *gin.Context, owner OwnerParam, repo RepoParam)
@@ -4180,6 +4270,9 @@ type ServerInterface interface {
 	// RestoreOffsiteBackup Download, decrypt, quick_check verify, and optionally restore an encrypted offsite backup (admin only)
 	// (POST /api/v1/system/backups/offsite/restore)
 	RestoreOffsiteBackup(c *gin.Context)
+	// RotateOffsiteBackupKeys Re-encrypt existing offsite MRBK backup archives from fallback keys onto the active primary encryption key (admin only)
+	// (POST /api/v1/system/backups/offsite/rotate-keys)
+	RotateOffsiteBackupKeys(c *gin.Context)
 	// GetSystemSettings Read dynamic instance system settings and read-only runtime diagnostics (admin only)
 	// (GET /api/v1/system/settings)
 	GetSystemSettings(c *gin.Context)
@@ -4207,6 +4300,9 @@ type ServerInterface interface {
 	// GetSystemUpdateStatus Read latest persisted self-update operation progress
 	// (GET /api/v1/system/update/status)
 	GetSystemUpdateStatus(c *gin.Context)
+	// ApplyUpdaterSelfUpdate Trigger a verified self-update of the mergerail-updater sidecar via its helper replacement flow
+	// (POST /api/v1/system/update/updater)
+	ApplyUpdaterSelfUpdate(c *gin.Context)
 	// ListUsers List console users and their assigned roles (admin only)
 	// (GET /api/v1/users)
 	ListUsers(c *gin.Context)
@@ -6181,6 +6277,59 @@ func (siw *ServerInterfaceWrapper) ListAvailableRepos(c *gin.Context) {
 	siw.Handler.ListAvailableRepos(c, params)
 }
 
+// GetRepoEffectivePolicy operation middleware
+func (siw *ServerInterfaceWrapper) GetRepoEffectivePolicy(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner OwnerParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", c.Param("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter owner: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo RepoParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", c.Param("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetRepoEffectivePolicyParams
+
+	// ------------- Optional query parameter "base_branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "base_branch", c.Request.URL.Query(), &params.BaseBranch, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter base_branch: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "include_repo_file" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include_repo_file", c.Request.URL.Query(), &params.IncludeRepoFile, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter include_repo_file: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetRepoEffectivePolicy(c, owner, repo, params)
+}
+
 // EnableRepoBatchPrerequisites operation middleware
 func (siw *ServerInterfaceWrapper) EnableRepoBatchPrerequisites(c *gin.Context) {
 
@@ -6710,6 +6859,19 @@ func (siw *ServerInterfaceWrapper) RestoreOffsiteBackup(c *gin.Context) {
 	siw.Handler.RestoreOffsiteBackup(c)
 }
 
+// RotateOffsiteBackupKeys operation middleware
+func (siw *ServerInterfaceWrapper) RotateOffsiteBackupKeys(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RotateOffsiteBackupKeys(c)
+}
+
 // GetSystemSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetSystemSettings(c *gin.Context) {
 
@@ -6825,6 +6987,19 @@ func (siw *ServerInterfaceWrapper) GetSystemUpdateStatus(c *gin.Context) {
 	}
 
 	siw.Handler.GetSystemUpdateStatus(c)
+}
+
+// ApplyUpdaterSelfUpdate operation middleware
+func (siw *ServerInterfaceWrapper) ApplyUpdaterSelfUpdate(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ApplyUpdaterSelfUpdate(c)
 }
 
 // ListUsers operation middleware
@@ -7148,6 +7323,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/sync-labels", wrapper.SyncRepoLabels)
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/enable-batch-prerequisites", wrapper.EnableRepoBatchPrerequisites)
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/revert", wrapper.CreateRepoRevertPR)
+	router.GET(options.BaseURL+"/api/v1/repos/:owner/:repo/effective-policy", wrapper.GetRepoEffectivePolicy)
 	router.GET(options.BaseURL+"/api/v1/repos/:owner/:repo/open-pulls", wrapper.ListRepoOpenPulls)
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/pulls/:pr/enqueue", wrapper.EnqueuePullRequest)
 	router.PATCH(options.BaseURL+"/api/v1/repos/:owner/:repo/pulls/:pr/priority", wrapper.SetPullRequestPriority)
@@ -7157,6 +7333,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/system/update", wrapper.GetSystemUpdate)
 	router.POST(options.BaseURL+"/api/v1/system/update/check", wrapper.CheckSystemUpdate)
 	router.POST(options.BaseURL+"/api/v1/system/update/apply", wrapper.ApplySystemUpdate)
+	router.POST(options.BaseURL+"/api/v1/system/update/updater", wrapper.ApplyUpdaterSelfUpdate)
 	router.GET(options.BaseURL+"/api/v1/system/update/status", wrapper.GetSystemUpdateStatus)
 	router.GET(options.BaseURL+"/api/v1/system/settings", wrapper.GetSystemSettings)
 	router.PUT(options.BaseURL+"/api/v1/system/settings", wrapper.UpdateSystemSettings)
@@ -7166,6 +7343,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/system/backups/offsite", wrapper.ListOffsiteBackups)
 	router.POST(options.BaseURL+"/api/v1/system/backups/offsite/push", wrapper.PushOffsiteBackup)
 	router.POST(options.BaseURL+"/api/v1/system/backups/offsite/restore", wrapper.RestoreOffsiteBackup)
+	router.POST(options.BaseURL+"/api/v1/system/backups/offsite/rotate-keys", wrapper.RotateOffsiteBackupKeys)
 	router.GET(options.BaseURL+"/api/v1/chatops/status", wrapper.GetChatOpsStatus)
 	router.POST(options.BaseURL+"/api/v1/system/settings/notify/test", wrapper.SendTestNotification)
 	router.GET(options.BaseURL+"/api/v1/notifications/channels", wrapper.ListNotificationChannels)
@@ -9686,6 +9864,58 @@ func (response ListAvailableRepos200JSONResponse) VisitListAvailableReposRespons
 	return err
 }
 
+type GetRepoEffectivePolicyRequestObject struct {
+	Owner  OwnerParam `json:"owner"`
+	Repo   RepoParam  `json:"repo"`
+	Params GetRepoEffectivePolicyParams
+}
+
+type GetRepoEffectivePolicyResponseObject interface {
+	VisitGetRepoEffectivePolicyResponse(w http.ResponseWriter) error
+}
+
+type GetRepoEffectivePolicy200JSONResponse RepoEffectivePolicyResponse
+
+func (response GetRepoEffectivePolicy200JSONResponse) VisitGetRepoEffectivePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRepoEffectivePolicy400JSONResponse ErrorResponse
+
+func (response GetRepoEffectivePolicy400JSONResponse) VisitGetRepoEffectivePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRepoEffectivePolicy403JSONResponse ErrorResponse
+
+func (response GetRepoEffectivePolicy403JSONResponse) VisitGetRepoEffectivePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type EnableRepoBatchPrerequisitesRequestObject struct {
 	Owner OwnerParam `json:"owner"`
 	Repo  RepoParam  `json:"repo"`
@@ -10502,6 +10732,56 @@ func (response RestoreOffsiteBackup403JSONResponse) VisitRestoreOffsiteBackupRes
 	return err
 }
 
+type RotateOffsiteBackupKeysRequestObject struct {
+	Body *RotateOffsiteBackupKeysJSONRequestBody
+}
+
+type RotateOffsiteBackupKeysResponseObject interface {
+	VisitRotateOffsiteBackupKeysResponse(w http.ResponseWriter) error
+}
+
+type RotateOffsiteBackupKeys200JSONResponse OffsiteBackupRotateKeysResponse
+
+func (response RotateOffsiteBackupKeys200JSONResponse) VisitRotateOffsiteBackupKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RotateOffsiteBackupKeys400JSONResponse ErrorResponse
+
+func (response RotateOffsiteBackupKeys400JSONResponse) VisitRotateOffsiteBackupKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RotateOffsiteBackupKeys403JSONResponse ErrorResponse
+
+func (response RotateOffsiteBackupKeys403JSONResponse) VisitRotateOffsiteBackupKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSystemSettingsRequestObject struct {
 }
 
@@ -10857,6 +11137,84 @@ func (response GetSystemUpdateStatus200JSONResponse) VisitGetSystemUpdateStatusR
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyUpdaterSelfUpdateRequestObject struct {
+	Body *ApplyUpdaterSelfUpdateJSONRequestBody
+}
+
+type ApplyUpdaterSelfUpdateResponseObject interface {
+	VisitApplyUpdaterSelfUpdateResponse(w http.ResponseWriter) error
+}
+
+type ApplyUpdaterSelfUpdate202JSONResponse UpdateOperationStatus
+
+func (response ApplyUpdaterSelfUpdate202JSONResponse) VisitApplyUpdaterSelfUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyUpdaterSelfUpdate400JSONResponse ErrorResponse
+
+func (response ApplyUpdaterSelfUpdate400JSONResponse) VisitApplyUpdaterSelfUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyUpdaterSelfUpdate409JSONResponse ErrorResponse
+
+func (response ApplyUpdaterSelfUpdate409JSONResponse) VisitApplyUpdaterSelfUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyUpdaterSelfUpdate501JSONResponse ErrorResponse
+
+func (response ApplyUpdaterSelfUpdate501JSONResponse) VisitApplyUpdaterSelfUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyUpdaterSelfUpdate503JSONResponse ErrorResponse
+
+func (response ApplyUpdaterSelfUpdate503JSONResponse) VisitApplyUpdaterSelfUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -11440,6 +11798,9 @@ type StrictServerInterface interface {
 	// ListAvailableRepos List Forge repositories discoverable via the bot or authenticated user OAuth token for linking
 	// (GET /api/v1/repos/available)
 	ListAvailableRepos(ctx context.Context, request ListAvailableReposRequestObject) (ListAvailableReposResponseObject, error)
+	// GetRepoEffectivePolicy Resolve effective 4-layer merge queue policy and field-level provenance for a repository without listing open PRs
+	// (GET /api/v1/repos/{owner}/{repo}/effective-policy)
+	GetRepoEffectivePolicy(ctx context.Context, request GetRepoEffectivePolicyRequestObject) (GetRepoEffectivePolicyResponseObject, error)
 	// EnableRepoBatchPrerequisites Enable fast-forward-only, manual merge, and autodetect manual merge settings on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/enable-batch-prerequisites)
 	EnableRepoBatchPrerequisites(ctx context.Context, request EnableRepoBatchPrerequisitesRequestObject) (EnableRepoBatchPrerequisitesResponseObject, error)
@@ -11500,6 +11861,9 @@ type StrictServerInterface interface {
 	// RestoreOffsiteBackup Download, decrypt, quick_check verify, and optionally restore an encrypted offsite backup (admin only)
 	// (POST /api/v1/system/backups/offsite/restore)
 	RestoreOffsiteBackup(ctx context.Context, request RestoreOffsiteBackupRequestObject) (RestoreOffsiteBackupResponseObject, error)
+	// RotateOffsiteBackupKeys Re-encrypt existing offsite MRBK backup archives from fallback keys onto the active primary encryption key (admin only)
+	// (POST /api/v1/system/backups/offsite/rotate-keys)
+	RotateOffsiteBackupKeys(ctx context.Context, request RotateOffsiteBackupKeysRequestObject) (RotateOffsiteBackupKeysResponseObject, error)
 	// GetSystemSettings Read dynamic instance system settings and read-only runtime diagnostics (admin only)
 	// (GET /api/v1/system/settings)
 	GetSystemSettings(ctx context.Context, request GetSystemSettingsRequestObject) (GetSystemSettingsResponseObject, error)
@@ -11527,6 +11891,9 @@ type StrictServerInterface interface {
 	// GetSystemUpdateStatus Read latest persisted self-update operation progress
 	// (GET /api/v1/system/update/status)
 	GetSystemUpdateStatus(ctx context.Context, request GetSystemUpdateStatusRequestObject) (GetSystemUpdateStatusResponseObject, error)
+	// ApplyUpdaterSelfUpdate Trigger a verified self-update of the mergerail-updater sidecar via its helper replacement flow
+	// (POST /api/v1/system/update/updater)
+	ApplyUpdaterSelfUpdate(ctx context.Context, request ApplyUpdaterSelfUpdateRequestObject) (ApplyUpdaterSelfUpdateResponseObject, error)
 	// ListUsers List console users and their assigned roles (admin only)
 	// (GET /api/v1/users)
 	ListUsers(ctx context.Context, request ListUsersRequestObject) (ListUsersResponseObject, error)
@@ -13870,6 +14237,34 @@ func (sh *strictHandler) ListAvailableRepos(ctx *gin.Context, params ListAvailab
 	}
 }
 
+// GetRepoEffectivePolicy operation middleware
+func (sh *strictHandler) GetRepoEffectivePolicy(ctx *gin.Context, owner OwnerParam, repo RepoParam, params GetRepoEffectivePolicyParams) {
+	var request GetRepoEffectivePolicyRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.GetRepoEffectivePolicy(ctx, request.(GetRepoEffectivePolicyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRepoEffectivePolicy")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetRepoEffectivePolicyResponseObject); ok {
+		if err := validResponse.VisitGetRepoEffectivePolicyResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // EnableRepoBatchPrerequisites operation middleware
 func (sh *strictHandler) EnableRepoBatchPrerequisites(ctx *gin.Context, owner OwnerParam, repo RepoParam) {
 	var request EnableRepoBatchPrerequisitesRequestObject
@@ -14518,6 +14913,51 @@ func (sh *strictHandler) RestoreOffsiteBackup(ctx *gin.Context) {
 	}
 }
 
+// RotateOffsiteBackupKeys operation middleware
+func (sh *strictHandler) RotateOffsiteBackupKeys(ctx *gin.Context) {
+	var request RotateOffsiteBackupKeysRequestObject
+
+	var body RotateOffsiteBackupKeysJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(ctx, err)
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.RotateOffsiteBackupKeys(ctx, request.(RotateOffsiteBackupKeysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RotateOffsiteBackupKeys")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(RotateOffsiteBackupKeysResponseObject); ok {
+		if err := validResponse.VisitRotateOffsiteBackupKeysResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetSystemSettings operation middleware
 func (sh *strictHandler) GetSystemSettings(ctx *gin.Context) {
 	var request GetSystemSettingsRequestObject
@@ -14766,6 +15206,51 @@ func (sh *strictHandler) GetSystemUpdateStatus(ctx *gin.Context) {
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(GetSystemUpdateStatusResponseObject); ok {
 		if err := validResponse.VisitGetSystemUpdateStatusResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ApplyUpdaterSelfUpdate operation middleware
+func (sh *strictHandler) ApplyUpdaterSelfUpdate(ctx *gin.Context) {
+	var request ApplyUpdaterSelfUpdateRequestObject
+
+	var body ApplyUpdaterSelfUpdateJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(ctx, err)
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.ApplyUpdaterSelfUpdate(ctx, request.(ApplyUpdaterSelfUpdateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ApplyUpdaterSelfUpdate")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ApplyUpdaterSelfUpdateResponseObject); ok {
+		if err := validResponse.VisitApplyUpdaterSelfUpdateResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

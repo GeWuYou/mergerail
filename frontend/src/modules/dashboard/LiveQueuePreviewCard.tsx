@@ -16,6 +16,7 @@ import type { RepoAnalytics, RepoQueueView } from '@/api/client'
 import { AppErrorFeedback, Badge, Button, DomainCard, EmptyState, Skeleton } from '@gewuyou/gkit-ui'
 import { StateStepper } from './StateStepper'
 import { cn, formatElapsedSince, formatNumber, shortSha } from '@/lib/utils'
+import { enrollmentModeBadgeVariant, enrollmentModeLabel } from '@/lib/enrollmentMode'
 import { getMessages } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
@@ -289,13 +290,8 @@ export function LiveQueuePreviewCard({
                       {q.repo_full_name}
                     </div>
                     <div className="flex items-center flex-wrap gap-1.5 mt-1 text-xs text-[var(--app-fg-muted)]">
-                      <Badge
-                        variant={q.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}
-                        className="text-xs px-1.5 py-0"
-                      >
-                        {q.enrollment_mode === 'auto_ready'
-                          ? t.dashboard.enrollmentAutoReady
-                          : t.dashboard.enrollmentLabel}
+                      <Badge variant={enrollmentModeBadgeVariant(q.enrollment_mode)} className="text-xs px-1.5 py-0">
+                        {enrollmentModeLabel(q.enrollment_mode, t)}
                       </Badge>
                       {q.paused && (
                         <Badge variant="warning" className="text-xs px-1.5 py-0">

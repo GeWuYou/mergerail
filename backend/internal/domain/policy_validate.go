@@ -147,7 +147,7 @@ func validateEnrollmentMode(v string, allowEmpty bool) error {
 		return nil
 	}
 	switch v {
-	case "label", "auto_ready":
+	case "label", "auto_ready", "auto_merge":
 		return nil
 	default:
 		return fmt.Errorf("%w: invalid enrollment_mode %q", ErrInvalidPolicy, v)

@@ -1,7 +1,18 @@
 import { Link } from 'react-router-dom'
-import { ClipboardCheck, ExternalLink, History, Layers, MoreHorizontal, ScrollText, Tag, Unlink } from 'lucide-react'
+import {
+  ClipboardCheck,
+  ExternalLink,
+  History,
+  Layers,
+  MoreHorizontal,
+  ScrollText,
+  ShieldCheck,
+  Tag,
+  Unlink,
+} from 'lucide-react'
 import type { RepoDiagnostic } from '@/api/client'
 import {
+  type AdaptiveFilterField,
   Badge,
   Button,
   type DataTableColumn,
@@ -54,6 +65,25 @@ export function filterAndCountRepos(
   }
 }
 
+export function buildRepoPoolFilterFields(
+  repos: readonly RepoDiagnostic[],
+  poolFilter: string,
+  t: ReturnType<typeof getMessages>,
+): AdaptiveFilterField[] {
+  const names = Array.from(new Set(repos.map((r) => r.pool_name).filter((n): n is string => Boolean(n)))).sort()
+  if (names.length === 0) return []
+  return [
+    {
+      key: 'pool',
+      label: t.repos.pool,
+      control: 'select',
+      value: poolFilter,
+      defaultValue: '',
+      options: [{ value: '', label: t.repos.filterPoolAll }, ...names.map((name) => ({ value: name, label: name }))],
+    },
+  ]
+}
+
 export function exportRepoDiagnostics(format: 'csv' | 'json', subset: readonly RepoDiagnostic[]): void {
   if (format === 'json') {
     exportRowsAsJson('mergerail-repos.json', subset)
@@ -73,9 +103,11 @@ interface CreateRepoColumnsOptions {
   locale: Locale
   canWriteRepos: boolean
   canLinkRepos: boolean
+  canReadPolicies?: boolean
   syncPending: boolean
   enableBatchPending: boolean
   onOpenOnboarding: (fullName: string, trigger: HTMLButtonElement) => void
+  onInspectPolicy?: (fullName: string) => void
   onNavigateEvents: (fullName: string) => void
   onSyncLabels: (fullName: string) => void
   onEnableBatch: (fullName: string) => void
@@ -86,9 +118,11 @@ export function createRepoColumns({
   locale,
   canWriteRepos,
   canLinkRepos,
+  canReadPolicies = true,
   syncPending,
   enableBatchPending,
   onOpenOnboarding,
+  onInspectPolicy,
   onNavigateEvents,
   onSyncLabels,
   onEnableBatch,
@@ -183,6 +217,17 @@ export function createRepoColumns({
             <ClipboardCheck className="h-3.5 w-3.5" />
             {t.repos.onboarding.action}
           </Button>
+          {canReadPolicies && onInspectPolicy && (
+            <Button
+              size="sm"
+              variant="ghost"
+              data-testid={`repo-effective-policy-btn-${r.full_name}`}
+              onClick={() => onInspectPolicy(r.full_name)}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>{t.policies.effectivePolicy.triggerBtn}</span>
+            </Button>
+          )}
           <Button size="sm" variant="ghost" asChild>
             <Link to={`/queues?tab=history&repo=${encodeURIComponent(r.full_name)}`}>
               <History className="h-3.5 w-3.5" />

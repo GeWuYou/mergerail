@@ -158,6 +158,7 @@ export function RepoOverrideDrawer({
                   { value: '', label: t.policies.inheritGlobal },
                   { value: 'label', label: t.dashboard.enrollmentLabel },
                   { value: 'auto_ready', label: t.dashboard.enrollmentAutoReady },
+                  { value: 'auto_merge', label: t.policies.enrollmentModeAutoMerge },
                 ]}
               />
             </div>

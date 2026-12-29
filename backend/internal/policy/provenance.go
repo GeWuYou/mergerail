@@ -81,6 +81,50 @@ func (m *Manager) SimulateEffective(
 	return eff, provenance
 }
 
+// EffectiveWithProvenance resolves the 4-layer effective policy, field provenance, and whether
+// an in-repo policy file was found. When includeRepoFile is false, it skips outbound Forge
+// calls and resolves strictly from local global + repo override + pool state.
+func (m *Manager) EffectiveWithProvenance(
+	ctx context.Context,
+	owner, repo, baseBranch string,
+	includeRepoFile bool,
+) (domain.EffectivePolicy, []domain.PolicyFieldProvenance, bool) {
+	fullName := owner + "/" + repo
+	m.mu.RLock()
+	gp := m.global
+	dbOv, hasDBOv := m.overrides[strings.ToLower(fullName)]
+	m.mu.RUnlock()
+
+	ref := strings.TrimSpace(baseBranch)
+	if ref == "" {
+		ref = "main"
+	}
+	var tomlOv *domain.RepoOverride
+	if includeRepoFile && m.forge != nil {
+		tomlOv = m.repoCache.Fetch(ctx, m.forge, owner, repo, ref)
+	}
+
+	var dbOvPtr *domain.RepoOverride
+	if hasDBOv {
+		cp := dbOv
+		dbOvPtr = &cp
+	}
+
+	eff := domain.EffectivePolicy{GlobalPolicy: gp}
+	if pool := m.ResolvePool(fullName); pool != nil {
+		eff.PoolName = pool.Name
+	}
+	if tomlOv != nil {
+		eff = eff.ApplyOverride(tomlOv)
+	}
+	if dbOvPtr != nil {
+		eff = eff.ApplyOverride(dbOvPtr)
+	}
+
+	provenance := ComputePolicyProvenance(domain.DefaultGlobalPolicy(), gp, tomlOv, dbOvPtr, nil)
+	return eff, provenance, tomlOv != nil
+}
+
 // ComputePolicyProvenance computes deterministic field-by-field provenance across
 // defaults -> global -> repo_file -> repo_override -> optional draft layers.
 func ComputePolicyProvenance(
