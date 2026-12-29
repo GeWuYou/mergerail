@@ -73,6 +73,17 @@ export function useLiveQueueBulkTriage({
     })
   }, [])
 
+  const toggleSelectMany = useCallback((keys: readonly string[], checked: boolean) => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev)
+      for (const k of keys) {
+        if (checked) next.add(k)
+        else next.delete(k)
+      }
+      return [...next]
+    })
+  }, [])
+
   const clearSelection = useCallback(() => {
     setSelectedKeys([])
     setPendingAction(null)
@@ -135,6 +146,7 @@ export function useLiveQueueBulkTriage({
     selectedKeySet,
     selectedTargets,
     toggleSelect,
+    toggleSelectMany,
     clearSelection,
     pendingAction,
     requestAction: setPendingAction,

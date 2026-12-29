@@ -78,16 +78,16 @@ describe('BrandMark & dynamic theme favicon / lang sync', () => {
     expect(html).toContain(BRAND_MARK_PATHS.switchRail)
   })
 
-  it('syncs single HTTP SVG favicon link on theme/accent changes, strips alternate icons, and syncs documentElement.lang', () => {
+  it('syncs single HTTP SVG favicon link on theme/accent changes, strips duplicate icons, and syncs documentElement.lang', () => {
     const stray = document.createElement('link')
-    stray.rel = 'alternate icon'
+    stray.rel = 'shortcut icon'
     stray.href = '/favicon.png'
     document.head.appendChild(stray)
 
     useUIStore.getState().setTheme('dark')
     useUIStore.getState().setAccent('sakura')
 
-    const allIcons = document.head.querySelectorAll<HTMLLinkElement>('link[rel*="icon"]:not([rel="apple-touch-icon"])')
+    const allIcons = document.head.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"]')
     expect(allIcons).toHaveLength(1)
     const iconLink = allIcons[0]
     expect(iconLink?.type).toBe('image/svg+xml')

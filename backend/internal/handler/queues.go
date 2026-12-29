@@ -434,17 +434,36 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName, defaultBranch
 	if len(activeBatches) > 0 {
 		activeBatchesPtr = &activeBatches
 	}
+	redMainFailedSHA, redMainFailedURL := s.resolveRedMainFailureMeta(fullName, eff)
 	return generated.RepoQueueView{
-		RepoFullName:   fullName,
-		PoolName:       eff.PoolName,
-		Paused:         eff.Paused,
-		RedMainPaused:  boolPtr(eff.RedMainPaused),
-		DryRun:         eff.DryRun,
-		EnrollmentMode: generated.EnrollmentMode(eff.EffectiveEnrollmentMode()),
-		BatchEnabled:   boolPtr(eff.BatchEnabled),
-		ActiveBatch:    activeBatch,
-		ActiveBatches:  activeBatchesPtr,
-		ActiveHead:     activeHead,
-		Items:          outItems,
+		RepoFullName:     fullName,
+		PoolName:         eff.PoolName,
+		Paused:           eff.Paused,
+		RedMainPaused:    boolPtr(eff.RedMainPaused),
+		RedMainFailedSha: redMainFailedSHA,
+		RedMainFailedURL: redMainFailedURL,
+		DryRun:           eff.DryRun,
+		EnrollmentMode:   generated.EnrollmentMode(eff.EffectiveEnrollmentMode()),
+		BatchEnabled:     boolPtr(eff.BatchEnabled),
+		ActiveBatch:      activeBatch,
+		ActiveBatches:    activeBatchesPtr,
+		ActiveHead:       activeHead,
+		Items:            outItems,
 	}
+}
+
+func (s *Server) resolveRedMainFailureMeta(fullName string, eff domain.EffectivePolicy) (*string, *string) {
+	if !eff.RedMainPaused {
+		return nil, nil
+	}
+	sha := strings.TrimSpace(eff.RedMainFailedSHA)
+	if sha == "" {
+		return nil, nil
+	}
+	var commitURL *string
+	if base := strings.TrimRight(s.rewritePublicURL(s.forgeURL), "/"); base != "" {
+		u := fmt.Sprintf("%s/%s/commit/%s", base, fullName, sha)
+		commitURL = &u
+	}
+	return &sha, commitURL
 }

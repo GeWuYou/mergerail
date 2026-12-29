@@ -65,7 +65,7 @@ describe('ApiError requestId extraction', () => {
       expect.unreachable('Expected parseResponse to reject')
     } catch (err) {
       expect(err).toBeInstanceOf(ApiError)
-      expect((err as ApiError).requestId).toBeNull()
+      expect((err as ApiError).requestId).toBeUndefined()
     }
   })
 

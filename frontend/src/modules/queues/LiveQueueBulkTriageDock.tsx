@@ -29,6 +29,8 @@ export function LiveQueueBulkTriageDock({
   if (!canOperate) return null
 
   const count = selectedTargets.length
+  const hasUnheld = selectedTargets.some((target) => !target.held)
+  const hasHeld = selectedTargets.some((target) => Boolean(target.held))
   const bt = t.queues.bulkTriage
 
   const dialogConfig: Record<
@@ -74,6 +76,7 @@ export function LiveQueueBulkTriageDock({
         data-testid="live-queue-bulk-dock"
         primaryAction={{
           label: bt.holdAction,
+          disabled: !hasUnheld,
           loading: isPending && pendingAction === 'hold',
           onClick: () => onRequestAction('hold'),
         }}
@@ -81,6 +84,7 @@ export function LiveQueueBulkTriageDock({
           {
             key: 'bulk-unhold',
             label: bt.unholdAction,
+            disabled: !hasHeld,
             loading: isPending && pendingAction === 'unhold',
             onClick: () => onRequestAction('unhold'),
           },

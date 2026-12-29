@@ -261,6 +261,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
         canWritePolicies={canWritePolicies}
         isDirty={isGlobalDirty}
         saving={saveGlobalMut.isPending}
+        locale={locale}
         explicitChecksText={explicitChecksText}
         flakyJobPatternsText={flakyJobPatternsText}
         priorityWeights={priorityWeightsMap}

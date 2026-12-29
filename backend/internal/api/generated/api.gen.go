@@ -1112,6 +1112,30 @@ func (e SecurityAuditResult) Valid() bool {
 	}
 }
 
+// Defines values for SetPriorityRequestTier.
+const (
+	High   SetPriorityRequestTier = "high"
+	Low    SetPriorityRequestTier = "low"
+	Normal SetPriorityRequestTier = "normal"
+	Urgent SetPriorityRequestTier = "urgent"
+)
+
+// Valid indicates whether the value is a known member of the SetPriorityRequestTier enum.
+func (e SetPriorityRequestTier) Valid() bool {
+	switch e {
+	case High:
+		return true
+	case Low:
+		return true
+	case Normal:
+		return true
+	case Urgent:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for StorageDriver.
 const (
 	Postgres StorageDriver = "postgres"
@@ -1852,6 +1876,22 @@ type ChatOpsStatusResponse struct {
 	SupportedActions  []string `json:"supported_actions"`
 }
 
+// CheckRunSummary defines model for CheckRunSummary.
+type CheckRunSummary struct {
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
+
+	// Conclusion Final check outcome when completed (success, failure, neutral, cancelled, skipped, timed_out).
+	Conclusion  *string    `json:"conclusion,omitempty"`
+	Name        string     `json:"name"`
+	Quarantined *bool      `json:"quarantined,omitempty"`
+	RunnerName  *string    `json:"runner_name,omitempty"`
+	StartedAt   *time.Time `json:"started_at,omitempty"`
+
+	// Status Normalized check execution status (queued, in_progress, completed, pending).
+	Status string  `json:"status"`
+	URL    *string `json:"url,omitempty"`
+}
+
 // CreateAPITokenRequest defines model for CreateAPITokenRequest.
 type CreateAPITokenRequest struct {
 	AllowedRepos  *[]string `json:"allowed_repos,omitempty"`
@@ -2041,11 +2081,12 @@ type ErrorResponse struct {
 
 // FailedJobSummary defines model for FailedJobSummary.
 type FailedJobSummary struct {
-	Conclusion string  `json:"conclusion"`
-	ID         int64   `json:"id"`
-	LogTail    *string `json:"log_tail,omitempty"`
-	Name       string  `json:"name"`
-	URL        *string `json:"url,omitempty"`
+	Conclusion  string  `json:"conclusion"`
+	ID          int64   `json:"id"`
+	LogTail     *string `json:"log_tail,omitempty"`
+	Name        string  `json:"name"`
+	Quarantined *bool   `json:"quarantined,omitempty"`
+	URL         *string `json:"url,omitempty"`
 }
 
 // FlakyJobStat defines model for FlakyJobStat.
@@ -2928,9 +2969,10 @@ type QueueItem struct {
 // QueueItemDiagnostics defines model for QueueItemDiagnostics.
 type QueueItemDiagnostics struct {
 	// AttemptID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
-	AttemptID         ResourceID `json:"attempt_id"`
-	CandidatePrNumber *int       `json:"candidate_pr_number,omitempty"`
-	CandidateSha      *string    `json:"candidate_sha,omitempty"`
+	AttemptID         ResourceID         `json:"attempt_id"`
+	CandidatePrNumber *int               `json:"candidate_pr_number,omitempty"`
+	CandidateSha      *string            `json:"candidate_sha,omitempty"`
+	CheckRuns         *[]CheckRunSummary `json:"check_runs,omitempty"`
 
 	// Dependencies Dependencies recorded for this attempt. Some may already be merged.
 	Dependencies *[]int                    `json:"dependencies,omitempty"`
@@ -3070,6 +3112,25 @@ type RepoHealthScore struct {
 // RepoHealthScoreGrade defines model for RepoHealthScore.Grade.
 type RepoHealthScoreGrade string
 
+// RepoOpenPull defines model for RepoOpenPull.
+type RepoOpenPull struct {
+	AlreadyQueued bool    `json:"already_queued"`
+	Author        *string `json:"author,omitempty"`
+	BaseBranch    string  `json:"base_branch"`
+	Draft         bool    `json:"draft"`
+	HeadBranch    string  `json:"head_branch"`
+	HeadSha       string  `json:"head_sha"`
+	HTMLURL       *string `json:"html_url,omitempty"`
+	PrNumber      int     `json:"pr_number"`
+	Title         string  `json:"title"`
+}
+
+// RepoOpenPullsResponse defines model for RepoOpenPullsResponse.
+type RepoOpenPullsResponse struct {
+	Pulls        []RepoOpenPull `json:"pulls"`
+	RepoFullName string         `json:"repo_full_name"`
+}
+
 // RepoOverride defines model for RepoOverride.
 type RepoOverride struct {
 	AuthorPriorityWeights              *map[string]int      `json:"author_priority_weights"`
@@ -3135,17 +3196,19 @@ type RepoOverrideListResponse struct {
 
 // RepoQueueView defines model for RepoQueueView.
 type RepoQueueView struct {
-	ActiveBatch    *ActiveBatchView   `json:"active_batch,omitempty"`
-	ActiveBatches  *[]ActiveBatchView `json:"active_batches,omitempty"`
-	ActiveHead     *QueueItem         `json:"active_head,omitempty"`
-	BatchEnabled   *bool              `json:"batch_enabled,omitempty"`
-	DryRun         bool               `json:"dry_run"`
-	EnrollmentMode EnrollmentMode     `json:"enrollment_mode"`
-	Items          []QueueItem        `json:"items"`
-	Paused         bool               `json:"paused"`
-	PoolName       string             `json:"pool_name"`
-	RedMainPaused  *bool              `json:"red_main_paused,omitempty"`
-	RepoFullName   string             `json:"repo_full_name"`
+	ActiveBatch      *ActiveBatchView   `json:"active_batch,omitempty"`
+	ActiveBatches    *[]ActiveBatchView `json:"active_batches,omitempty"`
+	ActiveHead       *QueueItem         `json:"active_head,omitempty"`
+	BatchEnabled     *bool              `json:"batch_enabled,omitempty"`
+	DryRun           bool               `json:"dry_run"`
+	EnrollmentMode   EnrollmentMode     `json:"enrollment_mode"`
+	Items            []QueueItem        `json:"items"`
+	Paused           bool               `json:"paused"`
+	PoolName         string             `json:"pool_name"`
+	RedMainFailedSha *string            `json:"red_main_failed_sha,omitempty"`
+	RedMainFailedURL *string            `json:"red_main_failed_url,omitempty"`
+	RedMainPaused    *bool              `json:"red_main_paused,omitempty"`
+	RepoFullName     string             `json:"repo_full_name"`
 }
 
 // RepoWebhookEvidence Historical webhook acceptance observed by MergeRail. Check Forge delivery history for the current hook configuration and test delivery.
@@ -3286,6 +3349,18 @@ type SecurityAuditLog struct {
 
 // SecurityAuditResult defines model for SecurityAuditResult.
 type SecurityAuditResult string
+
+// SetPriorityRequest defines model for SetPriorityRequest.
+type SetPriorityRequest struct {
+	// Tier Optional named priority tier preset (urgent=0, high=10, normal=50, low=80).
+	Tier *SetPriorityRequestTier `json:"tier,omitempty"`
+
+	// Weight Explicit scheduling priority weight (lower number runs sooner, 0-1000).
+	Weight *int `json:"weight,omitempty"`
+}
+
+// SetPriorityRequestTier Optional named priority tier preset (urgent=0, high=10, normal=50, low=80).
+type SetPriorityRequestTier string
 
 // SetRolePermissionsRequest defines model for SetRolePermissionsRequest.
 type SetRolePermissionsRequest struct {
@@ -3794,6 +3869,9 @@ type EjectQueueItemJSONRequestBody = EjectRequest
 // LinkRepoJSONRequestBody defines body for LinkRepo for application/json ContentType.
 type LinkRepoJSONRequestBody = LinkRepoRequest
 
+// SetPullRequestPriorityJSONRequestBody defines body for SetPullRequestPriority for application/json ContentType.
+type SetPullRequestPriorityJSONRequestBody = SetPriorityRequest
+
 // CreateRepoRevertPRJSONRequestBody defines body for CreateRepoRevertPR for application/json ContentType.
 type CreateRepoRevertPRJSONRequestBody = CreateRepoRevertRequest
 
@@ -4051,6 +4129,15 @@ type ServerInterface interface {
 	// LinkRepo Link a Forge repository into the merge queue with optional bot collaborator grant, override, pool, and prerequisites
 	// (POST /api/v1/repos/{owner}/{repo}/link)
 	LinkRepo(c *gin.Context, owner OwnerParam, repo RepoParam)
+	// ListRepoOpenPulls List open pull requests from the forge for manual queue enrollment
+	// (GET /api/v1/repos/{owner}/{repo}/open-pulls)
+	ListRepoOpenPulls(c *gin.Context, owner OwnerParam, repo RepoParam)
+	// EnqueuePullRequest Manually enqueue an open pull request into the repository merge queue
+	// (POST /api/v1/repos/{owner}/{repo}/pulls/{pr}/enqueue)
+	EnqueuePullRequest(c *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam)
+	// SetPullRequestPriority Adjust the scheduling priority weight or tier of a queued pull request
+	// (PATCH /api/v1/repos/{owner}/{repo}/pulls/{pr}/priority)
+	SetPullRequestPriority(c *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam)
 	// CreateRepoRevertPR Create a revert branch and pull request reverting a merged commit on the default branch
 	// (POST /api/v1/repos/{owner}/{repo}/revert)
 	CreateRepoRevertPR(c *gin.Context, owner OwnerParam, repo RepoParam)
@@ -6196,6 +6283,126 @@ func (siw *ServerInterfaceWrapper) LinkRepo(c *gin.Context) {
 	siw.Handler.LinkRepo(c, owner, repo)
 }
 
+// ListRepoOpenPulls operation middleware
+func (siw *ServerInterfaceWrapper) ListRepoOpenPulls(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner OwnerParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", c.Param("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter owner: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo RepoParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", c.Param("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListRepoOpenPulls(c, owner, repo)
+}
+
+// EnqueuePullRequest operation middleware
+func (siw *ServerInterfaceWrapper) EnqueuePullRequest(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner OwnerParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", c.Param("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter owner: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo RepoParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", c.Param("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "pr" -------------
+	var pr PRParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pr", c.Param("pr"), &pr, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter pr: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.EnqueuePullRequest(c, owner, repo, pr)
+}
+
+// SetPullRequestPriority operation middleware
+func (siw *ServerInterfaceWrapper) SetPullRequestPriority(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner OwnerParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", c.Param("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter owner: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo RepoParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", c.Param("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "pr" -------------
+	var pr PRParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pr", c.Param("pr"), &pr, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter pr: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetPullRequestPriority(c, owner, repo, pr)
+}
+
 // CreateRepoRevertPR operation middleware
 func (siw *ServerInterfaceWrapper) CreateRepoRevertPR(c *gin.Context) {
 
@@ -6941,6 +7148,9 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/sync-labels", wrapper.SyncRepoLabels)
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/enable-batch-prerequisites", wrapper.EnableRepoBatchPrerequisites)
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/revert", wrapper.CreateRepoRevertPR)
+	router.GET(options.BaseURL+"/api/v1/repos/:owner/:repo/open-pulls", wrapper.ListRepoOpenPulls)
+	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/pulls/:pr/enqueue", wrapper.EnqueuePullRequest)
+	router.PATCH(options.BaseURL+"/api/v1/repos/:owner/:repo/pulls/:pr/priority", wrapper.SetPullRequestPriority)
 	router.GET(options.BaseURL+"/api/v1/events", wrapper.ListEvents)
 	router.GET(options.BaseURL+"/api/v1/audit-logs/export", wrapper.ExportSecurityAuditLogs)
 	router.GET(options.BaseURL+"/api/v1/audit-logs", wrapper.ListSecurityAuditLogs)
@@ -9546,6 +9756,148 @@ func (response LinkRepo200JSONResponse) VisitLinkRepoResponse(w http.ResponseWri
 	return err
 }
 
+type ListRepoOpenPullsRequestObject struct {
+	Owner OwnerParam `json:"owner"`
+	Repo  RepoParam  `json:"repo"`
+}
+
+type ListRepoOpenPullsResponseObject interface {
+	VisitListRepoOpenPullsResponse(w http.ResponseWriter) error
+}
+
+type ListRepoOpenPulls200JSONResponse RepoOpenPullsResponse
+
+func (response ListRepoOpenPulls200JSONResponse) VisitListRepoOpenPullsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRepoOpenPulls404JSONResponse ErrorResponse
+
+func (response ListRepoOpenPulls404JSONResponse) VisitListRepoOpenPullsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnqueuePullRequestRequestObject struct {
+	Owner OwnerParam `json:"owner"`
+	Repo  RepoParam  `json:"repo"`
+	Pr    PRParam    `json:"pr"`
+}
+
+type EnqueuePullRequestResponseObject interface {
+	VisitEnqueuePullRequestResponse(w http.ResponseWriter) error
+}
+
+type EnqueuePullRequest200JSONResponse ActionResult
+
+func (response EnqueuePullRequest200JSONResponse) VisitEnqueuePullRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnqueuePullRequest404JSONResponse ErrorResponse
+
+func (response EnqueuePullRequest404JSONResponse) VisitEnqueuePullRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnqueuePullRequest409JSONResponse ErrorResponse
+
+func (response EnqueuePullRequest409JSONResponse) VisitEnqueuePullRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPullRequestPriorityRequestObject struct {
+	Owner OwnerParam `json:"owner"`
+	Repo  RepoParam  `json:"repo"`
+	Pr    PRParam    `json:"pr"`
+	Body  *SetPullRequestPriorityJSONRequestBody
+}
+
+type SetPullRequestPriorityResponseObject interface {
+	VisitSetPullRequestPriorityResponse(w http.ResponseWriter) error
+}
+
+type SetPullRequestPriority200JSONResponse ActionResult
+
+func (response SetPullRequestPriority200JSONResponse) VisitSetPullRequestPriorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPullRequestPriority400JSONResponse ErrorResponse
+
+func (response SetPullRequestPriority400JSONResponse) VisitSetPullRequestPriorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPullRequestPriority404JSONResponse ErrorResponse
+
+func (response SetPullRequestPriority404JSONResponse) VisitSetPullRequestPriorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateRepoRevertPRRequestObject struct {
 	Owner OwnerParam `json:"owner"`
 	Repo  RepoParam  `json:"repo"`
@@ -11097,6 +11449,15 @@ type StrictServerInterface interface {
 	// LinkRepo Link a Forge repository into the merge queue with optional bot collaborator grant, override, pool, and prerequisites
 	// (POST /api/v1/repos/{owner}/{repo}/link)
 	LinkRepo(ctx context.Context, request LinkRepoRequestObject) (LinkRepoResponseObject, error)
+	// ListRepoOpenPulls List open pull requests from the forge for manual queue enrollment
+	// (GET /api/v1/repos/{owner}/{repo}/open-pulls)
+	ListRepoOpenPulls(ctx context.Context, request ListRepoOpenPullsRequestObject) (ListRepoOpenPullsResponseObject, error)
+	// EnqueuePullRequest Manually enqueue an open pull request into the repository merge queue
+	// (POST /api/v1/repos/{owner}/{repo}/pulls/{pr}/enqueue)
+	EnqueuePullRequest(ctx context.Context, request EnqueuePullRequestRequestObject) (EnqueuePullRequestResponseObject, error)
+	// SetPullRequestPriority Adjust the scheduling priority weight or tier of a queued pull request
+	// (PATCH /api/v1/repos/{owner}/{repo}/pulls/{pr}/priority)
+	SetPullRequestPriority(ctx context.Context, request SetPullRequestPriorityRequestObject) (SetPullRequestPriorityResponseObject, error)
 	// CreateRepoRevertPR Create a revert branch and pull request reverting a merged commit on the default branch
 	// (POST /api/v1/repos/{owner}/{repo}/revert)
 	CreateRepoRevertPR(ctx context.Context, request CreateRepoRevertPRRequestObject) (CreateRepoRevertPRResponseObject, error)
@@ -13604,6 +13965,107 @@ func (sh *strictHandler) LinkRepo(ctx *gin.Context, owner OwnerParam, repo RepoP
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(LinkRepoResponseObject); ok {
 		if err := validResponse.VisitLinkRepoResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRepoOpenPulls operation middleware
+func (sh *strictHandler) ListRepoOpenPulls(ctx *gin.Context, owner OwnerParam, repo RepoParam) {
+	var request ListRepoOpenPullsRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.ListRepoOpenPulls(ctx, request.(ListRepoOpenPullsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRepoOpenPulls")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListRepoOpenPullsResponseObject); ok {
+		if err := validResponse.VisitListRepoOpenPullsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EnqueuePullRequest operation middleware
+func (sh *strictHandler) EnqueuePullRequest(ctx *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam) {
+	var request EnqueuePullRequestRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+	request.Pr = pr
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.EnqueuePullRequest(ctx, request.(EnqueuePullRequestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EnqueuePullRequest")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(EnqueuePullRequestResponseObject); ok {
+		if err := validResponse.VisitEnqueuePullRequestResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPullRequestPriority operation middleware
+func (sh *strictHandler) SetPullRequestPriority(ctx *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam) {
+	var request SetPullRequestPriorityRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+	request.Pr = pr
+
+	var body SetPullRequestPriorityJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.SetPullRequestPriority(ctx, request.(SetPullRequestPriorityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPullRequestPriority")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(SetPullRequestPriorityResponseObject); ok {
+		if err := validResponse.VisitSetPullRequestPriorityResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

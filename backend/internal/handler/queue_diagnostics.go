@@ -73,7 +73,7 @@ func (s *Server) explainQueueItem(
 	}
 	switch {
 	case item.State.IsTerminal():
-		s.explainTerminal(item, &out)
+		s.explainTerminal(item, eff, &out)
 	case item.State == domain.StateMerging && item.MergeAttemptMethod != "",
 		batch != nil && batch.State == domain.BatchMerging && batch.LastError != "":
 		out.Reason = generated.QueueDiagnosticReasonMergeConfirmationPending
@@ -95,8 +95,9 @@ func (s *Server) explainQueueItem(
 	case item.State == domain.StateQueued && pool != nil && batch == nil:
 		explainRunnerCapacity(snapshot, eff, pool, pools, &out)
 	case item.State == domain.StateWaitingCI && eff.Enabled && !eff.Paused && !eff.DryRun && eff.IsRepoAllowed(item.RepoFullName):
-		s.explainCI(item, batch, snapshot.ObservedAt, eff.ReconcileActiveSec, &out)
+		s.explainCI(item, batch, eff, snapshot.ObservedAt, eff.ReconcileActiveSec, &out)
 	}
+	s.attachFallbackCheckRuns(item, batch, eff, &out)
 	if out.Reason == generated.QueueDiagnosticReasonUnknown {
 		out.Evidence = append(out.Evidence, queueEvidenceLocalized("queue", "The local scheduler snapshot does not establish a current blocker.", "diag.unknown_blocker", nil, snapshot.ObservedAt, ""))
 	}
@@ -106,7 +107,7 @@ func (s *Server) explainQueueItem(
 	return out
 }
 
-func (s *Server) explainTerminal(item domain.QueueItem, out *generated.QueueItemDiagnostics) {
+func (s *Server) explainTerminal(item domain.QueueItem, eff domain.EffectivePolicy, out *generated.QueueItemDiagnostics) {
 	out.Since = timePtrOrNil(item.CompletedAt)
 	if !item.CompletedAt.IsZero() {
 		out.ObservedAt = item.CompletedAt
@@ -137,13 +138,15 @@ func (s *Server) explainTerminal(item domain.QueueItem, out *generated.QueueItem
 				msgKey = obs.SummaryKey
 				msgParams = domain.CloneMessageParams(obs.SummaryParams)
 				link = s.diagnosticURL(obs.URL)
-				s.attachFailedJobs(obs.FailedJobs, out)
+				s.attachFailedJobs(obs.FailedJobs, eff, out)
+				s.attachCheckRuns(obs.CheckRuns, eff, out)
 			} else {
 				msg = "The recorded ejection was classified as " + string(item.EjectCategory) + "."
 				msgKey = "diag.ejection_classified"
 				msgParams = map[string]string{"eject_category": string(item.EjectCategory)}
-				if len(item.CIObservation.FailedJobs) > 0 && strings.EqualFold(item.CIObservation.HeadSHA, item.HeadSHA) {
-					s.attachFailedJobs(item.CIObservation.FailedJobs, out)
+				if strings.EqualFold(item.CIObservation.HeadSHA, item.HeadSHA) {
+					s.attachFailedJobs(item.CIObservation.FailedJobs, eff, out)
+					s.attachCheckRuns(item.CIObservation.CheckRuns, eff, out)
 				}
 			}
 		}
@@ -176,7 +179,7 @@ func explainRunnerCapacity(snapshot store.QueueDiagnosticSnapshot, eff domain.Ef
 }
 
 func (s *Server) explainCI(
-	item domain.QueueItem, batch *domain.QueueBatch, now time.Time, reconcileSec int, out *generated.QueueItemDiagnostics,
+	item domain.QueueItem, batch *domain.QueueBatch, eff domain.EffectivePolicy, now time.Time, reconcileSec int, out *generated.QueueItemDiagnostics,
 ) {
 	obs, headSHA, baseSHA, enteredAt := item.CIObservation, item.HeadSHA, item.BaseSHA, item.StateEnteredAt
 	if batch != nil {
@@ -203,26 +206,78 @@ func (s *Server) explainCI(
 			out.WaitingForRunner = boolPtr(true)
 			out.QueueWaitSec = intPtr(obs.QueueWaitSec)
 		}
-		s.attachFailedJobs(obs.FailedJobs, out)
+		s.attachFailedJobs(obs.FailedJobs, eff, out)
+		s.attachCheckRuns(obs.CheckRuns, eff, out)
 		out.Evidence = append(out.Evidence, queueEvidenceLocalized("ci", obs.Summary, obs.SummaryKey, obs.SummaryParams, obs.ObservedAt, s.diagnosticURL(obs.URL)))
 	}
 }
 
-func (s *Server) attachFailedJobs(jobs []domain.FailedJobSummary, out *generated.QueueItemDiagnostics) {
+func (s *Server) attachFailedJobs(jobs []domain.FailedJobSummary, eff domain.EffectivePolicy, out *generated.QueueItemDiagnostics) {
 	if len(jobs) == 0 {
 		return
 	}
+	now := time.Now().UTC()
 	res := make([]generated.FailedJobSummary, 0, len(jobs))
 	for _, j := range jobs {
-		res = append(res, generated.FailedJobSummary{
+		item := generated.FailedJobSummary{
 			ID:         j.ID,
 			Name:       j.Name,
 			Conclusion: j.Conclusion,
 			URL:        strPtrOrNil(s.diagnosticURL(j.URL)),
 			LogTail:    strPtrOrNil(j.LogTail),
-		})
+		}
+		if eff.IsCheckQuarantined(j.Name, now) {
+			item.Quarantined = boolPtr(true)
+		}
+		res = append(res, item)
 	}
 	out.FailedJobs = &res
+}
+
+func (s *Server) attachFallbackCheckRuns(
+	item domain.QueueItem,
+	batch *domain.QueueBatch,
+	eff domain.EffectivePolicy,
+	out *generated.QueueItemDiagnostics,
+) {
+	if out.CheckRuns != nil {
+		return
+	}
+	obs, targetSHA := item.CIObservation, item.HeadSHA
+	if batch != nil && item.BatchID == batch.ID {
+		obs, targetSHA = batch.CIObservation, batch.BatchHeadSHA
+	}
+	if len(obs.CheckRuns) > 0 && strings.EqualFold(obs.HeadSHA, targetSHA) {
+		s.attachCheckRuns(obs.CheckRuns, eff, out)
+	}
+}
+
+func (s *Server) attachCheckRuns(
+	runs []domain.CheckRunSummary,
+	eff domain.EffectivePolicy,
+	out *generated.QueueItemDiagnostics,
+) {
+	if len(runs) == 0 {
+		return
+	}
+	now := time.Now().UTC()
+	dtos := make([]generated.CheckRunSummary, 0, len(runs))
+	for _, r := range runs {
+		dto := generated.CheckRunSummary{
+			Name:        r.Name,
+			Status:      r.Status,
+			Conclusion:  strPtrOrNil(r.Conclusion),
+			URL:         strPtrOrNil(s.diagnosticURL(r.URL)),
+			StartedAt:   timePtrOrNil(r.StartedAt),
+			CompletedAt: timePtrOrNil(r.CompletedAt),
+			RunnerName:  strPtrOrNil(r.RunnerName),
+		}
+		if r.Quarantined || eff.IsCheckQuarantined(r.Name, now) {
+			dto.Quarantined = boolPtr(true)
+		}
+		dtos = append(dtos, dto)
+	}
+	out.CheckRuns = &dtos
 }
 
 func queueEvidenceLocalized(kind generated.QueueDiagnosticEvidenceKind, message, messageKey string, messageParams map[string]string, observedAt time.Time, link string) generated.QueueDiagnosticEvidence {

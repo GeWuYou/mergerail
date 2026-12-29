@@ -119,7 +119,7 @@
       "type": "governance-validator",
       "path": "frontend/gkit.checks.json",
       "owner": "frontend",
-      "purpose": "Declarative @gewuyou/gkit-ui v0.8.0 gkit-check configuration enforcing pre-build (scrollbar, select-layout, skeleton, UI hygiene, theme tokens, WCAG AA contrast, AST a11y, design tokens, module boundaries, file size, i18n, mock exclusion, interaction, button-layout, dialog-feedback) and post-build (mock exclusion, bundle budgets) presets.",
+      "purpose": "Declarative @gewuyou/gkit-ui v0.10.0 gkit-check configuration enforcing pre-build (scrollbar, select-layout, skeleton, UI hygiene, theme tokens, WCAG AA contrast, AST a11y, design tokens, module boundaries, file size, i18n with zh Latin + presentation parity + unused keys, identifiers, browser-capability, native-overlay, utility-extraction, mock exclusion, interaction, button-layout, dialog-feedback) and post-build (mock exclusion, bundle budgets) presets.",
       "use_when": [
         "Validating frontend governance invariants via bun --cwd frontend run gkit:check:pre or just check-frontend"
       ],

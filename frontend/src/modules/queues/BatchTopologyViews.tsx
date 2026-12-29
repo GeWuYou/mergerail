@@ -1,11 +1,14 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AppHorizontalScroll, Badge, Button, Skeleton } from '@gewuyou/gkit-ui'
-import { ArrowRight, ExternalLink, GitBranch, GitFork, Layers } from 'lucide-react'
+import { ArrowRight, ChevronDown, ExternalLink, GitBranch, GitFork, Layers, Loader2, XCircle } from 'lucide-react'
 import { api, type ActiveBatchView, type QueueItem } from '@/api/client'
 import { formatCandidateRef, formatShortCandidateRef } from '@/lib/refs'
 import { cn, shortSha, splitRepoPath } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
+import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
+import { StateStepper } from '@/modules/dashboard/StateStepper'
+import { LaneBadge, StageElapsedFooter } from './RepoQueueWaitingList'
 
 function batchStateTone(state: ActiveBatchView['state']): 'primary' | 'success' | 'warning' | 'danger' | 'info' {
   switch (state) {
@@ -25,12 +28,20 @@ function batchStateTone(state: ActiveBatchView['state']): 'primary' | 'success' 
 export function SpeculativeTrainGraph({
   repo,
   batches,
+  nowMs = Date.now(),
   locale,
+  canOperate = false,
+  abortPending = false,
+  onAbortBatch,
   onInspectPR,
 }: {
   repo: string
   batches: readonly ActiveBatchView[]
+  nowMs?: number
   locale: Locale
+  canOperate?: boolean
+  abortPending?: boolean
+  onAbortBatch?: (repo: string) => void
   onInspectPR: (repo: string, pr: number) => void
 }) {
   const t = getMessages(locale)
@@ -41,84 +52,173 @@ export function SpeculativeTrainGraph({
         .sort((a, b) => (a.train_position ?? 0) - (b.train_position ?? 0)),
     [batches],
   )
+  const [expandedBatchId, setExpandedBatchId] = useState<string | null>(null)
 
   if (trainBatches.length === 0) return null
+
+  const activeExpandedId =
+    expandedBatchId && trainBatches.some((b) => b.id === expandedBatchId)
+      ? expandedBatchId
+      : trainBatches.length === 1
+        ? trainBatches[0].id
+        : null
+  const expandedBatch = activeExpandedId ? (trainBatches.find((b) => b.id === activeExpandedId) ?? null) : null
 
   return (
     <div
       data-testid="speculative-train-graph"
-      className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-3 space-y-2.5"
+      className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-surface)] p-3 space-y-3 shadow-2xs"
     >
-      <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--app-fg-muted)]">
-        <Layers className="h-3.5 w-3.5 text-[var(--app-primary)]" aria-hidden="true" />
-        <span>{t.p1.queues.trainGraphTitle}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--app-fg-muted)]">
+          <Layers className="h-3.5 w-3.5 text-[var(--app-primary)]" aria-hidden="true" />
+          <span>{t.p1.queues.trainGraphTitle}</span>
+          <Badge variant="primary" className="tabular-nums">
+            {trainBatches.length}
+          </Badge>
+        </div>
+        {canOperate && onAbortBatch && (
+          <Button
+            size="sm"
+            variant="danger"
+            disabled={abortPending}
+            data-testid={`abort-batch-btn-${repo}`}
+            onClick={() => onAbortBatch(repo)}
+          >
+            {abortPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
+            <span>{t.queues.batchAbort}</span>
+          </Button>
+        )}
       </div>
+
       <AppHorizontalScroll>
         <div className="flex items-stretch gap-2 pb-1">
-          {trainBatches.map((batch, idx) => (
-            <div key={batch.id} className="flex items-center gap-2 shrink-0">
-              {idx > 0 && <ArrowRight className="h-4 w-4 text-[var(--app-fg-faint)] shrink-0" aria-hidden="true" />}
-              <div className="w-56 rounded-lg border border-[var(--app-primary-border)] bg-[var(--app-surface-muted)]/40 p-2.5 space-y-2">
-                <div className="flex items-center justify-between gap-1.5 min-w-0">
-                  <Badge variant={batchStateTone(batch.state)} className="font-mono text-xs shrink-0">
-                    {t.p1.queues.trainSlot.replace('{pos}', String(batch.train_position ?? idx))}
-                  </Badge>
-                  <span
-                    className="font-mono text-xs text-[var(--app-fg-faint)] min-w-0 truncate"
-                    title={formatCandidateRef(batch.id)}
-                  >
-                    {formatShortCandidateRef(batch.id)}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1 text-xs">
-                  <Badge variant="neutral" className="text-xs">
-                    {t.queues.batchStateLabels[batch.state] ?? batch.state}
-                  </Badge>
-                  {batch.lane && (
-                    <Badge variant="info" className="font-mono text-xs">
-                      {batch.lane}
+          {trainBatches.map((batch, idx) => {
+            const isExpanded = activeExpandedId === batch.id
+            return (
+              <div key={batch.id} className="flex items-center gap-2 shrink-0">
+                {idx > 0 && <ArrowRight className="h-4 w-4 text-[var(--app-fg-faint)] shrink-0" aria-hidden="true" />}
+                <div
+                  className={cn(
+                    'w-64 rounded-lg border p-2.5 space-y-2 transition-colors',
+                    isExpanded
+                      ? 'border-[var(--app-primary-border)] bg-[var(--app-primary-soft)]/25'
+                      : 'border-[var(--app-border)] bg-[var(--app-surface-muted)]/35',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-1.5 min-w-0">
+                    <Badge variant={batchStateTone(batch.state)} className="font-mono text-xs shrink-0">
+                      {t.p1.queues.trainSlot.replace('{pos}', String(batch.train_position ?? idx))}
                     </Badge>
-                  )}
-                  <span className="font-mono text-xs text-[var(--app-fg-faint)]">{shortSha(batch.batch_head_sha)}</span>
-                </div>
-                {batch.parent_batch_id && (
-                  <div
-                    className="text-xs font-mono text-[var(--app-fg-muted)] truncate"
-                    title={formatCandidateRef(batch.parent_batch_id)}
-                  >
-                    {t.p1.queues.trainParent.replace('{ref}', formatShortCandidateRef(batch.parent_batch_id))}
-                  </div>
-                )}
-                <div className="flex flex-wrap gap-1 pt-0.5">
-                  {batch.member_prs.map((pr) => (
+                    <span
+                      className="font-mono text-xs text-[var(--app-fg-faint)] min-w-0 truncate"
+                      title={formatCandidateRef(batch.id)}
+                    >
+                      {formatShortCandidateRef(batch.id)}
+                    </span>
                     <Button
-                      key={pr}
                       type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-6 px-1.5 font-mono text-xs"
-                      onClick={() => onInspectPR(repo, pr)}
+                      size="iconSm"
+                      variant="ghost"
+                      aria-expanded={isExpanded}
+                      aria-label={t.wave3.trainStrip.toggleDetailAria.replace(
+                        '{ref}',
+                        formatShortCandidateRef(batch.id),
+                      )}
+                      data-testid={`train-slot-toggle-${batch.id}`}
+                      onClick={() => setExpandedBatchId((prev) => (prev === batch.id ? null : batch.id))}
+                      className="h-6 w-6 shrink-0"
                     >
-                      #{pr}
+                      <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', isExpanded && 'rotate-180')} />
                     </Button>
-                  ))}
-                  {batch.batch_pr_url && (
-                    <a
-                      href={batch.batch_pr_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label={t.queues.batchPRLink.replace('{pr}', String(batch.batch_pr_number))}
-                      className="inline-flex h-6 items-center gap-0.5 rounded-md px-1 text-xs text-[var(--app-primary-text)] hover:underline"
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1 text-xs">
+                    <Badge variant="neutral" className="text-xs">
+                      {t.queues.batchStateLabels[batch.state] ?? batch.state}
+                    </Badge>
+                    <LaneBadge lane={batch.lane} template={t.queues.laneBadge} />
+                    <span className="font-mono text-xs text-[var(--app-fg-faint)]">
+                      {shortSha(batch.batch_head_sha)}
+                    </span>
+                  </div>
+                  <StateStepper state={batch.state} variant="batch" />
+                  {batch.parent_batch_id && (
+                    <div
+                      className="text-xs font-mono text-[var(--app-fg-muted)] truncate"
+                      title={formatCandidateRef(batch.parent_batch_id)}
                     >
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
+                      {t.p1.queues.trainParent.replace('{ref}', formatShortCandidateRef(batch.parent_batch_id))}
+                    </div>
                   )}
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {batch.member_prs.map((pr) => (
+                      <Button
+                        key={pr}
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-6 px-1.5 font-mono text-xs"
+                        onClick={() => onInspectPR(repo, pr)}
+                      >
+                        #{pr}
+                      </Button>
+                    ))}
+                    {batch.batch_pr_url && (
+                      <a
+                        href={batch.batch_pr_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={t.queues.batchPRLink.replace('{pr}', String(batch.batch_pr_number))}
+                        className="inline-flex h-6 items-center gap-0.5 rounded-md px-1 text-xs text-[var(--app-primary-text)] hover:underline"
+                      >
+                        <span>#{batch.batch_pr_number}</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       </AppHorizontalScroll>
+
+      {expandedBatch && (
+        <div
+          data-testid={`train-slot-detail-${expandedBatch.id}`}
+          className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]/25 p-3 space-y-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-mono text-[var(--app-fg-muted)] break-all">
+              {expandedBatch.batch_branch} → {expandedBatch.base_branch}
+            </span>
+            {expandedBatch.batch_pr_url && (
+              <a
+                href={expandedBatch.batch_pr_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-[var(--app-primary-text)] hover:underline"
+              >
+                <span>{t.queues.batchPRLink.replace('{pr}', String(expandedBatch.batch_pr_number))}</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
+          </div>
+          <StageElapsedFooter
+            summary={resolveLocalizedMessage(
+              expandedBatch.last_ci_summary_key,
+              expandedBatch.last_ci_summary_params,
+              expandedBatch.last_ci_summary || expandedBatch.batch_branch,
+              locale,
+            )}
+            stateEnteredAt={expandedBatch.state_entered_at}
+            ciTimeoutMin={expandedBatch.ci_timeout_min}
+            ciUrl={expandedBatch.last_ci_url}
+            nowMs={nowMs}
+            locale={locale}
+          />
+        </div>
+      )}
     </div>
   )
 }

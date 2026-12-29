@@ -51,13 +51,21 @@ export function WorkspaceTabBar({ allowedRouteIds, liveQueueCount }: WorkspaceTa
     [confirmNavigation, hasUnsavedChanges],
   )
 
-  const { tabs, openTab, closeTab, closeOtherTabs, closeRightTabs, closeAllClosableTabs, reconcileTabs } =
-    useWorkbenchTabs({
-      homeTab: HOME_TAB,
-      storageKey: STORAGE_KEY,
-      storage: typeof window !== 'undefined' ? window.sessionStorage : null,
-      pinnedFirst: true,
-    })
+  const {
+    tabs,
+    getCloseImpact,
+    openTab,
+    closeTab,
+    closeOtherTabs,
+    closeRightTabs,
+    closeAllClosableTabs,
+    reconcileTabs,
+  } = useWorkbenchTabs({
+    homeTab: HOME_TAB,
+    storageKey: STORAGE_KEY,
+    storage: typeof window !== 'undefined' ? window.sessionStorage : null,
+    pinnedFirst: true,
+  })
 
   const matchedRoute = matchConsoleRoute(location.pathname)
   const activeRouteId = matchedRoute?.id ?? null
@@ -92,58 +100,56 @@ export function WorkspaceTabBar({ allowedRouteIds, liveQueueCount }: WorkspaceTa
 
   const handleCloseTab = useCallback(
     (id: string) => {
-      const idx = tabs.findIndex((tab) => tab.id === id)
-      if (idx === -1 || tabs[idx].pinned) return
-      const remaining = tabs.filter((tab) => tab.id !== id)
-      const fallback = remaining[Math.min(idx, remaining.length - 1)] ?? remaining[0] ?? HOME_TAB
-      const leaving = activeRouteId === id
+      const impact = getCloseImpact({ type: 'close', id })
+      if (impact.closedTabs.length === 0) return
+      const leaving = Boolean(activeRouteId && impact.closedTabs.some((tab) => tab.id === activeRouteId))
+      const fallback = impact.nextActiveTab ?? HOME_TAB
       runGuarded(leaving, () => {
         closeTab(id)
         if (leaving) navigate(tabUrl(fallback))
       })
     },
-    [activeRouteId, closeTab, navigate, runGuarded, tabs],
+    [activeRouteId, closeTab, getCloseImpact, navigate, runGuarded],
   )
 
   const handleCloseOthers = useCallback(
     (id: string) => {
-      const remaining = tabs.filter((tab) => tab.pinned || tab.id === id)
-      const leaving = Boolean(activeRouteId && !remaining.some((tab) => tab.id === activeRouteId))
+      const impact = getCloseImpact({ type: 'closeOthers', id })
+      if (impact.closedTabs.length === 0) return
+      const leaving = Boolean(activeRouteId && impact.closedTabs.some((tab) => tab.id === activeRouteId))
+      const fallback = impact.nextActiveTab ?? HOME_TAB
       runGuarded(leaving, () => {
         closeOtherTabs(id)
-        if (leaving) {
-          const target = remaining.find((tab) => tab.id === id) ?? remaining[0]
-          if (target) navigate(tabUrl(target))
-        }
+        if (leaving) navigate(tabUrl(fallback))
       })
     },
-    [activeRouteId, closeOtherTabs, navigate, runGuarded, tabs],
+    [activeRouteId, closeOtherTabs, getCloseImpact, navigate, runGuarded],
   )
 
   const handleCloseRight = useCallback(
     (id: string) => {
-      const idx = tabs.findIndex((tab) => tab.id === id)
-      const remaining = idx === -1 ? tabs : tabs.filter((tab, i) => tab.pinned || i <= idx)
-      const leaving = Boolean(activeRouteId && !remaining.some((tab) => tab.id === activeRouteId))
+      const impact = getCloseImpact({ type: 'closeRight', id })
+      if (impact.closedTabs.length === 0) return
+      const leaving = Boolean(activeRouteId && impact.closedTabs.some((tab) => tab.id === activeRouteId))
+      const fallback = impact.nextActiveTab ?? HOME_TAB
       runGuarded(leaving, () => {
         closeRightTabs(id)
-        if (leaving) {
-          const target = remaining.find((tab) => tab.id === id) ?? remaining[remaining.length - 1]
-          if (target) navigate(tabUrl(target))
-        }
+        if (leaving) navigate(tabUrl(fallback))
       })
     },
-    [activeRouteId, closeRightTabs, navigate, runGuarded, tabs],
+    [activeRouteId, closeRightTabs, getCloseImpact, navigate, runGuarded],
   )
 
   const handleCloseAll = useCallback(() => {
-    const home = tabs.find((tab) => tab.pinned) ?? HOME_TAB
-    const leaving = Boolean(activeRouteId && activeRouteId !== home.id)
+    const impact = getCloseImpact({ type: 'closeAll' })
+    if (impact.closedTabs.length === 0) return
+    const leaving = Boolean(activeRouteId && impact.closedTabs.some((tab) => tab.id === activeRouteId))
+    const fallback = impact.nextActiveTab ?? HOME_TAB
     runGuarded(leaving, () => {
       closeAllClosableTabs()
-      if (leaving) navigate(tabUrl(home))
+      if (leaving) navigate(tabUrl(fallback))
     })
-  }, [activeRouteId, closeAllClosableTabs, navigate, runGuarded, tabs])
+  }, [activeRouteId, closeAllClosableTabs, getCloseImpact, navigate, runGuarded])
 
   const tabItems = useMemo<WorkbenchTabItem[]>(
     () =>

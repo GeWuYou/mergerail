@@ -44,6 +44,10 @@ func runQueues(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		return runQueuesDequeue(ctx, cli, opts, args[1:], stdout, stderr)
 	case "eject":
 		return runQueuesEject(ctx, cli, opts, args[1:], stdout, stderr)
+	case "enqueue":
+		return runQueuesEnqueue(ctx, cli, opts, args[1:], stdout, stderr)
+	case "set-priority":
+		return runQueuesSetPriority(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
 		return fmt.Errorf("unknown queues subcommand %q", args[0])
 	}

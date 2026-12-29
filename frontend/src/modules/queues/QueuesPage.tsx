@@ -31,9 +31,11 @@ import { QueueSavedViewsBar, useQueueSavedViewsState } from './QueueSavedViewsBa
 import {
   countBuiltInViewMatches,
   filterQueuesBySavedView,
+  filterQueuesBySearch,
   isItemLevelQueueView,
   type QueueStatusFilter,
 } from './queueSavedViews'
+import type { PriorityAdjustTarget } from './PriorityWeightDialog'
 import { QueuesPageOverlays } from './QueuesPageOverlays'
 import { getActiveBatches, isRepoQueueActive, RepoQueueCard } from './RepoQueueCard'
 import { collectQueueInspectTargets, findLiveQueueItem } from './RepoQueueWaitingList'
@@ -49,9 +51,10 @@ export function QueuesPage() {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const qc = useQueryClient()
-  const { can } = useAuthCapabilities()
+  const { can, user } = useAuthCapabilities()
   const canOperate = can('queues.operate')
   const canReadQueues = can('queues.read')
+  const currentUsername = user?.username ?? null
   const [searchParams, setSearchParams] = useSearchParams()
 
   const activeTab = searchParams.get('tab') === 'history' ? 'history' : 'live'
@@ -71,7 +74,11 @@ export function QueuesPage() {
   )
   const [ejectTarget, setEjectTarget] = useState<{ full: string; pr: number } | null>(null)
   const [abortBatchTarget, setAbortBatchTarget] = useState<string | null>(null)
-  const [revertRepoTarget, setRevertRepoTarget] = useState<{ repo: string; pr?: number } | null>(null)
+  const [revertRepoTarget, setRevertRepoTarget] = useState<{ repo: string; pr?: number; commitSha?: string } | null>(
+    null,
+  )
+  const [enqueueRepoTarget, setEnqueueRepoTarget] = useState<string | null>(null)
+  const [priorityTarget, setPriorityTarget] = useState<PriorityAdjustTarget | null>(null)
   const [createdRevert, setCreatedRevert] = useState<CreateRepoRevertResponse | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
@@ -110,16 +117,16 @@ export function QueuesPage() {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [hasAnyActive])
-
-  const avgLeadByRepo = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const r of analytics?.repos ?? []) {
-      if (r.avg_lead_time_sec && r.avg_lead_time_sec > 0) m.set(r.repo_full_name.toLowerCase(), r.avg_lead_time_sec)
-    }
-    return m
-  }, [analytics?.repos])
-
-  const updateUrlParams = (patch: Record<string, string | null>) => {
+  const avgLeadByRepo = useMemo(
+    () =>
+      new Map(
+        (analytics?.repos ?? [])
+          .filter((r) => (r.avg_lead_time_sec ?? 0) > 0)
+          .map((r) => [r.repo_full_name.toLowerCase(), r.avg_lead_time_sec!]),
+      ),
+    [analytics?.repos],
+  )
+  const updateUrlParams = (patch: Record<string, string | null>) =>
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev)
@@ -131,8 +138,6 @@ export function QueuesPage() {
       },
       { replace: true },
     )
-  }
-
   const savedViews = useQueueSavedViewsState({
     urlView,
     statusFilter,
@@ -141,35 +146,32 @@ export function QueuesPage() {
     onSetQuery: setQuery,
     onUpdateUrlParams: updateUrlParams,
   })
+  const searchMatchedQueues = useMemo(() => filterQueuesBySearch(queues, query), [queues, query])
+  const statusCounts = useMemo(
+    () => ({
+      all: searchMatchedQueues.length,
+      active: searchMatchedQueues.filter(isRepoQueueActive).length,
+      paused: searchMatchedQueues.filter((item) => item.paused).length,
+    }),
+    [searchMatchedQueues],
+  )
+  const statusMatchedQueues = useMemo(
+    () =>
+      statusFilter === 'active'
+        ? searchMatchedQueues.filter(isRepoQueueActive)
+        : statusFilter === 'paused'
+          ? searchMatchedQueues.filter((item) => item.paused)
+          : searchMatchedQueues,
+    [searchMatchedQueues, statusFilter],
+  )
 
-  const searchMatchedQueues = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return queues
-    return queues.filter(
-      (item) => item.repo_full_name.toLowerCase().includes(q) || (item.pool_name || '').toLowerCase().includes(q),
-    )
-  }, [queues, query])
-
-  const statusCounts = useMemo(() => {
-    let active = 0
-    let paused = 0
-    for (const item of searchMatchedQueues) {
-      if (isRepoQueueActive(item)) active += 1
-      if (item.paused) paused += 1
-    }
-    return { all: searchMatchedQueues.length, active, paused }
-  }, [searchMatchedQueues])
-
-  const statusMatchedQueues = useMemo(() => {
-    if (statusFilter === 'active') return searchMatchedQueues.filter(isRepoQueueActive)
-    if (statusFilter === 'paused') return searchMatchedQueues.filter((item) => item.paused)
-    return searchMatchedQueues
-  }, [searchMatchedQueues, statusFilter])
-
-  const savedViewCounts = useMemo(() => countBuiltInViewMatches(statusMatchedQueues), [statusMatchedQueues])
+  const savedViewCounts = useMemo(
+    () => countBuiltInViewMatches(statusMatchedQueues, currentUsername),
+    [statusMatchedQueues, currentUsername],
+  )
   const filteredQueues = useMemo(
-    () => filterQueuesBySavedView(statusMatchedQueues, savedViews.effectiveBuiltInView),
-    [statusMatchedQueues, savedViews.effectiveBuiltInView],
+    () => filterQueuesBySavedView(statusMatchedQueues, savedViews.effectiveBuiltInView, currentUsername),
+    [statusMatchedQueues, savedViews.effectiveBuiltInView, currentUsername],
   )
 
   const allInspectTargets = useMemo<QueueInspectTarget[]>(
@@ -377,7 +379,10 @@ export function QueuesPage() {
                     isFilteredView={isItemLevelQueueView(savedViews.effectiveBuiltInView)}
                     selectedWaitingKeys={bulkTriage.selectedKeySet}
                     onToggleWaitingSelect={bulkTriage.toggleSelect}
-                    onRevertCommit={(repo) => setRevertRepoTarget({ repo })}
+                    onToggleWaitingSelectMany={bulkTriage.toggleSelectMany}
+                    onEnqueuePr={(repo) => setEnqueueRepoTarget(repo)}
+                    onAdjustPriority={setPriorityTarget}
+                    onRevertCommit={(repo, commitSha) => setRevertRepoTarget({ repo, commitSha })}
                     onInspectItem={(repo, pr, item) => handleSelectInspectTarget({ repo, pr, item })}
                     onReconcile={(full) => reconcileMut.mutate(full)}
                     onTogglePause={(full, paused) => pauseToggleMut.mutate({ full, paused })}
@@ -424,6 +429,10 @@ export function QueuesPage() {
         revertRepoTarget={revertRepoTarget}
         onCloseRevertRepo={() => setRevertRepoTarget(null)}
         onCreatedRevert={setCreatedRevert}
+        enqueueRepoTarget={enqueueRepoTarget}
+        onCloseEnqueueRepo={() => setEnqueueRepoTarget(null)}
+        priorityTarget={priorityTarget}
+        onClosePriority={() => setPriorityTarget(null)}
         onOpenRevertPr={(repo, pr) => {
           handleSelectInspectTarget(null)
           setRevertRepoTarget({ repo, pr })

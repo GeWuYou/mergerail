@@ -120,7 +120,9 @@ describe('AuthGate Forge OAuth2 return_to preservation & glass stage', () => {
     expect(formatWebAuthnError(unauthorizedErr, zh.auth, zh.apiErrors)).toBe(zh.auth.passkeyFailed)
     expect(formatWebAuthnError(unauthorizedErr, en.auth, en.apiErrors)).toBe(en.auth.passkeyFailed)
 
-    const rateLimitedErr = new ApiError(429, 'rate_limited', 'too many login attempts', null, 'error.rate_limited')
+    const rateLimitedErr = new ApiError(429, 'rate_limited', 'too many login attempts', {
+      messageKey: 'error.rate_limited',
+    })
     expect(formatWebAuthnError(rateLimitedErr, zh.auth, zh.apiErrors)).toBe(zh.apiErrors['error.rate_limited'])
 
     expect(formatWebAuthnError(new DOMException('cancelled', 'NotAllowedError'), zh.auth, zh.apiErrors)).toBe(

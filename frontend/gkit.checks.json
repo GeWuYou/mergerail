@@ -79,11 +79,81 @@
     "includeExtensions": [".ts", ".tsx"],
     "exemptPrefixes": ["src/api/generated/", "src/locales/"]
   },
+  "identifiers": {
+    "validatorOwnerFiles": ["src/platform/businessId.ts", "src/platform/diagnosticId.ts"],
+    "acceptanceDirs": ["../tests/e2e"]
+  },
+  "browserCapability": {
+    "checkNotifications": true,
+    "approvedAdapters": {
+      "src/platform/browser.ts": ["window-ui"]
+    }
+  },
+  "nativeOverlay": {},
+  "utilityExtraction": {
+    "checkDynamicConcat": true
+  },
   "i18n": {
     "checkPlaceholderParity": true,
+    "checkValueLocaleParity": true,
+    "checkZhUntranslatedLatin": true,
+    "latinAllowlist": [
+      "MergeRail",
+      "Gitea",
+      "Forgejo",
+      "GitHub",
+      "GitLab",
+      "Gitea OAuth",
+      "Gitea OAuth2",
+      "Forgejo OAuth",
+      "Forgejo OAuth2",
+      "GitHub OAuth",
+      "GitLab OAuth",
+      "GitHub OAuth2",
+      "GitLab OAuth2",
+      "OIDC OAuth",
+      "MCP OAuth2",
+      "MCP OAuth 2.1 (PKCE)",
+      "Bearer Header",
+      "Prometheus YAML",
+      "API Token",
+      "Request ID",
+      "SIEM CSV",
+      "SIEM JSONL",
+      "Microsoft Teams",
+      "Conventional Commits",
+      "MergeRail Default",
+      "Fast-Forward Only",
+      "Merge Commit",
+      "Dry-Run",
+      ".mergerail.toml",
+      "Loopback",
+      "Device Flow",
+      "Claude Code",
+      "Codex",
+      "Cursor",
+      "VS Code",
+      "Prometheus",
+      "Bearer",
+      "Docker Compose",
+      "GitHub Releases",
+      "macOS / Linux",
+      "Windows",
+      "MERGERAIL_ADMIN_TOKEN"
+    ],
     "forbidInlineLocaleMap": true,
     "forbidRawApiErrorToast": true,
-    "checkUnusedKeys": false
+    "forbidHardcodedJsxCopy": false,
+    "checkUnusedKeys": false,
+    "presentationParity": {
+      "snapshotPath": "checks/backend-presentation.json",
+      "surfaces": [
+        { "label": "apiErrorCodes", "catalogKey": "apiErrors", "backendPrefix": "error." },
+        { "label": "userSources", "catalogKey": "userSources" },
+        { "label": "webhookOutcomes", "catalogKey": "webhookOutcomes" },
+        { "label": "batchIncompatibilityCodes", "catalogKey": "batchIncompatibility" }
+      ]
+    }
   },
   "performanceBudget": {
     "requireDist": true,

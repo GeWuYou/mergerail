@@ -36,6 +36,7 @@ type CheckEvaluation struct {
 	QueueWaitSec       int
 	ExecStartedAt      time.Time
 	FailedJobs         []domain.FailedJobSummary
+	CheckRuns          []domain.CheckRunSummary
 	EarlyFailFast      bool
 	AwaitingAppearance bool
 	EvidenceIncomplete bool
@@ -74,14 +75,16 @@ func EvaluateChecks(
 
 	// If explicit/branch-protection required contexts exist, verify every one of them strictly
 	// without failing or blocking on optional/non-required workflows.
+	var eval CheckEvaluation
 	if len(requiredContexts) > 0 {
-		return evaluateRequiredContextChecks(requiredContexts, statusByCtx, prRuns, headObservedAt, eff, now), nil
+		eval = evaluateRequiredContextChecks(requiredContexts, statusByCtx, prRuns, headObservedAt, eff, now)
+	} else if failEval, failed := findFailedActionRun(prRuns, eff, now); failed {
+		eval = failEval
+	} else {
+		eval = evaluateFallbackChecks(statusByCtx, prRuns, headSHA, headObservedAt, actionsErr, eff, now)
 	}
-	// Fallback mode: fail-fast on any failing or cancelled latest Actions run for this SHA.
-	if failEval, failed := findFailedActionRun(prRuns, eff, now); failed {
-		return failEval, nil
-	}
-	return evaluateFallbackChecks(statusByCtx, prRuns, headSHA, headObservedAt, actionsErr, eff, now), nil
+	eval.CheckRuns = buildCheckRunsSnapshot(ctx, client, owner, repo, combined.Statuses, prRuns, eff, now)
+	return eval, nil
 }
 
 func resolveRequiredCheckContexts(

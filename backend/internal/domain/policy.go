@@ -178,10 +178,11 @@ type RepoOverride struct {
 // EffectivePolicy is the resolved policy for a specific repository after 3-layer merge.
 type EffectivePolicy struct {
 	GlobalPolicy
-	Paused        bool
-	RedMainPaused bool
-	PoolName      string
-	Lanes         []QueueLane
+	Paused           bool
+	RedMainPaused    bool
+	RedMainFailedSHA string
+	PoolName         string
+	Lanes            []QueueLane
 }
 
 // DefaultGlobalPolicy returns safe, personal-runner-friendly defaults.

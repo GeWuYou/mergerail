@@ -1,5 +1,6 @@
 import { buildQuery, request, requestBlob } from './authSession'
 import type {
+  ActionResult,
   ChatOpsStatusResponse,
   CreateRepoRevertRequest,
   CreateRepoRevertResponse,
@@ -9,8 +10,10 @@ import type {
   OffsiteBackupRestoreResponse,
   PolicyRulesEvalRequest,
   PolicyRulesEvalResponse,
+  RepoOpenPullsResponse,
   SecurityAuditCategory,
   SecurityAuditResult,
+  SetPriorityRequest,
 } from './types'
 
 export interface AuditSiemExportParams {
@@ -49,6 +52,24 @@ export const p2Api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+
+  listRepoOpenPulls: (owner: string, repo: string) =>
+    request<RepoOpenPullsResponse>(`/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/open-pulls`),
+
+  enqueuePullRequest: (owner: string, repo: string, pr: number) =>
+    request<ActionResult>(
+      `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${pr}/enqueue`,
+      { method: 'POST' },
+    ),
+
+  setPullRequestPriority: (owner: string, repo: string, pr: number, body: SetPriorityRequest) =>
+    request<ActionResult>(
+      `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${pr}/priority`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+    ),
 
   exportSecurityAuditLogs: async (params: AuditSiemExportParams): Promise<{ blob: Blob; filename: string }> => {
     const query = buildQuery({

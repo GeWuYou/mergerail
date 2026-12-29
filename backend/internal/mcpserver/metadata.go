@@ -80,6 +80,9 @@ var toolMetadataRegistry = map[string]toolMeta{
 	"mq_hold_pr":              meta([]auth.Capability{auth.CapQueuesOperate}, ann(false, false, true, true)),
 	"mq_unhold_pr":            meta([]auth.Capability{auth.CapQueuesOperate}, ann(false, false, true, true)),
 	"mq_dequeue_pr":           meta([]auth.Capability{auth.CapQueuesOperate}, ann(false, false, true, true)),
+	"mq_list_open_pulls":      meta([]auth.Capability{auth.CapQueuesRead}, ann(true, false, true, true)),
+	"mq_enqueue_pr":           meta([]auth.Capability{auth.CapQueuesOperate}, ann(false, false, true, true)),
+	"mq_set_pr_priority":      meta([]auth.Capability{auth.CapQueuesOperate}, ann(false, false, true, false)),
 
 	// Policies, simulator & runner pools
 	"mq_get_policy":             meta([]auth.Capability{auth.CapPoliciesRead}, ann(true, false, true, false)),
