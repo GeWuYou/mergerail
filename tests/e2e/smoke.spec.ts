@@ -496,4 +496,72 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
       await context.close()
     }
   })
+
+  test('10. History table UUIDv7 batch badge never overlaps duration column and missing static assets return 404', async ({
+    page,
+  }) => {
+    await signInAsAdmin(page, env.baseURL, env.adminToken)
+    await page.setViewportSize({ width: 1280, height: 900 })
+
+    // Verify SPA caching headers & strict 404 on missing hashed chunks (never 200 text/html).
+    const htmlRes = await page.request.get(`${env.baseURL}/queues?tab=history`)
+    expect(htmlRes.status()).toBe(200)
+    expect(htmlRes.headers()['cache-control']).toBe('no-cache')
+    expect(htmlRes.headers()['etag']).toBeTruthy()
+
+    const missingAssetRes = await page.request.get(`${env.baseURL}/assets/stale-deleted-chunk.js`)
+    expect(missingAssetRes.status()).toBe(404)
+    expect(missingAssetRes.headers()['cache-control']).toBe('no-store')
+
+    // Mock a queue history row carrying a full 36-char UUIDv7 batch_id to verify zero column bleed.
+    const longBatchId = '01a2c107-d00d-705c-b4a7-085caa4c75bf'
+    await page.route('**/api/v1/queues/history**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          total: 1,
+          items: [
+            {
+              id: 'hist-uuidv7-1',
+              repo_full_name: 'acme/long-repository-service',
+              pr_number: 961,
+              title: 'fix(demo,balance,docs): harden batch badge column clipping regression check',
+              author: 'developer',
+              head_sha: '655af2c1234567890',
+              state: 'MERGED',
+              merged_by_queue: true,
+              batch_id: longBatchId,
+              lead_time_sec: 915,
+              wait_time_sec: 380,
+              ci_time_sec: 534,
+              branch_update_count: 0,
+              completed_at: new Date().toISOString(),
+            },
+          ],
+        }),
+      })
+    })
+
+    await navigateSpa(page, '/queues?tab=history')
+    await waitForUiSettled(page, '/queues')
+
+    const badge = page.getByTestId('history-batch-badge-961')
+    await expect(badge).toBeVisible()
+    await expect(badge).toContainText('B-01a2c107…75bf')
+    await expect(badge).toHaveAttribute('title', `B-${longBatchId}`)
+
+    const resultCell = badge.locator('xpath=ancestor::td[1]')
+    const durationCell = resultCell.locator('xpath=following-sibling::td[1]')
+    const [badgeBox, resultBox, durationBox] = await Promise.all([
+      badge.boundingBox(),
+      resultCell.boundingBox(),
+      durationCell.boundingBox(),
+    ])
+    expect(badgeBox).not.toBeNull()
+    expect(resultBox).not.toBeNull()
+    expect(durationBox).not.toBeNull()
+    expect(badgeBox!.x + badgeBox!.width).toBeLessThanOrEqual(resultBox!.x + resultBox!.width + 1)
+    expect(badgeBox!.x + badgeBox!.width).toBeLessThanOrEqual(durationBox!.x + 1)
+  })
 })

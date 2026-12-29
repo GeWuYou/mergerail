@@ -28,35 +28,35 @@ export function buildQueueHistoryColumns({
       label: t.queues.historyColPR,
       pinned: true,
       sortable: true,
-      cellClassName: 'max-w-[340px]',
       render: (item) => (
-        <>
+        <div className="min-w-0 max-w-[340px] overflow-hidden">
           <div className="flex items-center gap-2 min-w-0">
-            <Badge variant="neutral">#{item.pr_number}</Badge>
+            <Badge variant="neutral" className="shrink-0">
+              #{item.pr_number}
+            </Badge>
             <PrTitleLink url={item.html_url} title={item.title} className="font-medium text-[var(--app-fg)] truncate" />
           </div>
-          <div className="mt-1 flex items-center flex-wrap gap-2 text-xs text-[var(--app-fg-faint)] font-mono">
-            <span>{item.repo_full_name}</span>
-            <span>· {shortSha(item.head_sha)}</span>
-            {item.author && <span>· @{item.author}</span>}
+          <div className="mt-1 flex items-center flex-wrap gap-2 text-xs text-[var(--app-fg-faint)] font-mono min-w-0">
+            <span className="truncate max-w-full">{item.repo_full_name}</span>
+            <span className="shrink-0">· {shortSha(item.head_sha)}</span>
+            {item.author && <span className="truncate max-w-full">· @{item.author}</span>}
           </div>
-        </>
+        </div>
       ),
     },
     {
       key: 'result',
       label: t.queues.historyColResult,
       sortable: true,
-      cellClassName: 'max-w-[260px]',
       render: (item) => (
-        <>
+        <div className="min-w-0 max-w-[260px] overflow-hidden">
           {renderOutcomeBadges(item)}
           {item.last_error && (
             <p className="text-xs text-[var(--app-fg-muted)] mt-1 line-clamp-2 break-words">
               {resolveLocalizedMessage(item.last_error_key, item.last_error_params, item.last_error, locale)}
             </p>
           )}
-        </>
+        </div>
       ),
     },
     {

@@ -1,8 +1,17 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { ChevronDown, Fingerprint, GitBranch, Lock } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import { BrandMark } from '@/components/branding/BrandMark'
-import { AppCollapsible, AppScrollArea, Button, CardContent, Input, Label } from '@gewuyou/gkit-ui'
+import {
+  AppCollapsible,
+  AppErrorBoundary,
+  AppScrollArea,
+  Button,
+  CardContent,
+  Input,
+  Label,
+  lazyWithChunkRecovery,
+} from '@gewuyou/gkit-ui'
 import { AppearanceMenu } from './AppearanceMenu'
 import { LocaleMenu } from './LocaleMenu'
 import { cn } from '@/lib/utils'
@@ -10,7 +19,7 @@ import { formatWebAuthnError, getPasskeyAssertion, isPasskeySupported } from '@/
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
-const AuthParticleStage = lazy(() => import('./AuthParticleStage'))
+const AuthParticleStage = lazyWithChunkRecovery(() => import('./AuthParticleStage'), { storageKey: 'mq_chunk_reload' })
 
 interface AuthGateProps {
   oauthForgeEnabled?: boolean
@@ -124,9 +133,11 @@ export function AuthGate({
 
   return (
     <div className="h-dvh w-full app-canvas-bg relative overflow-hidden">
-      <Suspense fallback={null}>
-        <AuthParticleStage cardRef={cardRef} pulseNonce={pulseNonce} />
-      </Suspense>
+      <AppErrorBoundary fallback={null}>
+        <Suspense fallback={null}>
+          <AuthParticleStage cardRef={cardRef} pulseNonce={pulseNonce} />
+        </Suspense>
+      </AppErrorBoundary>
 
       <AppScrollArea className="h-full w-full relative z-10">
         <div className="min-h-dvh flex flex-col p-4 sm:p-5">

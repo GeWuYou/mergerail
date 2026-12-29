@@ -18,6 +18,12 @@ export function getTokenRoleBadgeVariant(role: UserRole): 'primary' | 'info' | '
   return role === 'admin' ? 'primary' : role === 'operator' ? 'info' : 'neutral'
 }
 
+export function getTokenExpiryTextClass(status: TokenHealthStatus): string {
+  if (status === 'expired') return 'text-[var(--app-danger)] font-medium'
+  if (status === 'expiring') return 'text-[var(--app-warning)] font-medium'
+  return 'text-[var(--app-fg-muted)]'
+}
+
 export function exportApiTokensRows(format: 'csv' | 'json', tokens: readonly APITokenView[]): void {
   if (format === 'json') {
     exportRowsAsJson('mergerail-api-tokens.json', tokens)

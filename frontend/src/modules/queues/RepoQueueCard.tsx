@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import type { QueueItem, RepoQueueView } from '@/api/client'
 import { Badge, Button } from '@gewuyou/gkit-ui'
-import { formatCandidateRef } from '@/lib/refs'
+import { formatCandidateRef, formatShortCandidateRef } from '@/lib/refs'
 import { cn, shortSha } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
@@ -271,9 +271,9 @@ export function RepoQueueCard({
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
-                <Badge variant="primary">
-                  <Layers className="h-3 w-3" />
-                  {t.queues.batchTitle.replace('{ref}', formatCandidateRef(batch.id))}
+                <Badge variant="primary" truncate className="max-w-full font-mono" title={formatCandidateRef(batch.id)}>
+                  <Layers className="h-3 w-3 shrink-0" />
+                  {t.queues.batchTitle.replace('{ref}', formatShortCandidateRef(batch.id))}
                 </Badge>
                 <LaneBadge lane={batch.lane} template={t.queues.laneBadge} />
                 {(list.length > 1 || (batch.train_position ?? 0) > 0) && (

@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 import { ExternalLink, RotateCcw, Undo2 } from 'lucide-react'
 import type { QueueHistoryItem } from '@/api/client'
-import { Badge, Button, ConfirmDialog } from '@gewuyou/gkit-ui'
+import { Badge, Button, ConfirmDialog, Tooltip } from '@gewuyou/gkit-ui'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
-import { formatCandidateRef } from '@/lib/refs'
+import { formatCandidateRef, formatShortCandidateRef } from '@/lib/refs'
 import { exportRowsAsCsv, exportRowsAsJson } from '@/lib/tableExport'
 import { cn, formatDateTime, formatDuration, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
@@ -14,7 +14,7 @@ export function QueueHistoryOutcomeBadges({ item, locale }: { item: QueueHistory
   const t = getMessages(locale)
   const catMeta = item.state === 'EJECTED' ? getEjectCategoryMeta(item.eject_category, locale) : null
   return (
-    <div className="flex items-center flex-wrap gap-1.5">
+    <div className="flex min-w-0 items-center flex-wrap gap-1.5">
       {item.state === 'MERGED' ? (
         <Badge variant={item.merged_by_queue ? 'success' : 'neutral'}>
           {item.merged_by_queue ? t.queues.historyMergedQueue : t.queues.historyMergedExt}
@@ -28,9 +28,17 @@ export function QueueHistoryOutcomeBadges({ item, locale }: { item: QueueHistory
         <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
       )}
       {item.batch_id && (
-        <Badge variant="primary">
-          {t.queues.batchHistoryBadge.replace('{ref}', formatCandidateRef(item.batch_id))}
-        </Badge>
+        <Tooltip content={formatCandidateRef(item.batch_id)} side="top">
+          <Badge
+            variant="primary"
+            truncate
+            data-testid={`history-batch-badge-${item.pr_number}`}
+            className="max-w-full font-mono"
+            title={formatCandidateRef(item.batch_id)}
+          >
+            {t.queues.batchHistoryBadge.replace('{ref}', formatShortCandidateRef(item.batch_id))}
+          </Badge>
+        </Tooltip>
       )}
     </div>
   )

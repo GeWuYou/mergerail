@@ -16,6 +16,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/requestid"
 	"github.com/GeWuYou/mergerail/internal/telemetry"
 	"github.com/GeWuYou/mergerail/internal/webhook"
+	"github.com/GeWuYou/mergerail/internal/webui"
 	"github.com/gin-gonic/gin"
 )
 
@@ -42,13 +43,17 @@ func New(
 	if err := engine.SetTrustedProxies(opts.TrustedProxies); err != nil {
 		_ = engine.SetTrustedProxies(nil)
 	}
+	var cspHashes []string
+	if opts.WebEnabled {
+		cspHashes = webui.InlineScriptCSPHashes()
+	}
 	engine.Use(
 		requestid.MiddlewareWithErrorHandler(func(c *gin.Context, err error) {
 			diagnostics.Log(c.Request.Context(), "request_id_generate", err)
 			errorWriter.WriteError(c, http.StatusInternalServerError, "internal_error", "internal server error")
 		}),
 		telemetry.GinMiddleware(opts.Tracer),
-		securityHeadersMiddleware(),
+		securityHeadersMiddleware(buildContentSecurityPolicy(cspHashes)),
 		errorWriter.RequestLog(),
 		errorWriter.Recovery(),
 	)
@@ -119,14 +124,29 @@ func New(
 
 const defaultContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
 
-func securityHeadersMiddleware() gin.HandlerFunc {
+func buildContentSecurityPolicy(inlineScriptHashes []string) string {
+	if len(inlineScriptHashes) == 0 {
+		return defaultContentSecurityPolicy
+	}
+	return strings.Replace(
+		defaultContentSecurityPolicy,
+		"script-src 'self'",
+		"script-src 'self' "+strings.Join(inlineScriptHashes, " "),
+		1,
+	)
+}
+
+func securityHeadersMiddleware(csp string) gin.HandlerFunc {
+	if csp == "" {
+		csp = defaultContentSecurityPolicy
+	}
 	return func(c *gin.Context) {
 		h := c.Writer.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		h.Set("Content-Security-Policy", defaultContentSecurityPolicy)
+		h.Set("Content-Security-Policy", csp)
 		if auth.IsRequestHTTPS(c.Request) {
 			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}

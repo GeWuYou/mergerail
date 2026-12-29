@@ -37,7 +37,7 @@ export function StateStepper({ state, variant = 'serial' }: { state: StepperStat
           <div key={step.key} className="flex items-center gap-1 sm:gap-1.5">
             <div
               className={cn(
-                'inline-flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-xs sm: font-medium border transition-colors whitespace-nowrap',
+                'inline-flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-xs font-medium border transition-colors whitespace-nowrap',
                 current &&
                   'border-[var(--app-primary-border)] bg-[var(--app-primary-soft)] text-[var(--app-primary-text)]',
                 done && 'border-[var(--app-success-border)] bg-[var(--app-success-soft)] text-[var(--app-success)]',
