@@ -1,47 +1,80 @@
-import { useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderCog, Save } from 'lucide-react'
+import {
+  AppDataTable,
+  AppFloatingBatchBar,
+  AppListFilterToolbar,
+  AppListPanel,
+  AppTableColumnSettings,
+  Badge,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  type AppDataTableSort,
+  type DataTableColumn,
+} from '@gewuyou/gkit-ui'
+import { FolderCog, Pencil, Plus, Trash2 } from 'lucide-react'
 import { api, type RepoOverride } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { DomainCard } from '@/components/ui/card'
-import { AppSelect, ConfirmDialog, EmptyState, Input, Label, Skeleton, Switch } from '@/components/ui/controls'
 import { resolveApiErrorMessage } from '@/api/clientError'
+import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
+import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
+import { exportRowsAsCsv, exportRowsAsJson, sortRowsByAccessor } from '@/lib/tableExport'
+import { formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-import { RepoOverrideCIResilienceFields } from './RepoOverrideCIResilienceFields'
-import { RepoOverrideHygieneFields } from './RepoOverrideHygieneFields'
-import { RepoOverrideNamingFields } from './RepoOverrideNamingFields'
+import { PolicySimulatorDialog } from './PolicySimulatorDialog'
+import { RepoOverrideDrawer } from './RepoOverrideDrawer'
 import { RepoOverrideRow } from './RepoOverrideRow'
-import { type TriSelectValue, useRepoOverrideForm } from './useRepoOverrideForm'
+import { useRepoOverrideForm } from './useRepoOverrideForm'
+
+function splitRepo(full: string): [string, string] {
+  const idx = full.indexOf('/')
+  return idx > 0 ? [full.slice(0, idx), full.slice(idx + 1)] : [full, '']
+}
 
 export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boolean }) {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
-
   const {
     data: overridesData,
     isLoading,
     isError,
     refetch,
-  } = useQuery({ queryKey: ['policy-repos'], queryFn: api.listRepoOverrides })
+  } = useQuery({
+    queryKey: ['policy-repos'],
+    queryFn: api.listRepoOverrides,
+  })
   const draft = useRepoOverrideForm()
-  const formCardRef = useRef<HTMLDivElement | null>(null)
-  const repoInputRef = useRef<HTMLInputElement | null>(null)
+  const [search, setSearch] = useState('')
+  const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'repo', direction: 'asc' })
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const [selectedKeys, setSelectedKeys] = useState<(string | number)[]>([])
+  const [selectedRows, setSelectedRows] = useState<readonly RepoOverride[]>([])
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const [editingRepoName, setEditingRepoName] = useState<string | null>(null)
   const [deleteOvTarget, setDeleteOvTarget] = useState<{ owner: string; repo: string } | null>(null)
+  const [simState, setSimState] = useState<{ open: boolean; repo: string; draftOverride?: RepoOverride }>({
+    open: false,
+    repo: '',
+  })
+
+  const invalidateAll = () => {
+    void qc.invalidateQueries({ queryKey: ['policy-repos'] })
+    void qc.invalidateQueries({ queryKey: ['queues'] })
+    void qc.invalidateQueries({ queryKey: ['naming-catalog'] })
+  }
 
   const saveOverrideMut = useMutation({
     mutationFn: ({ owner, repo, ov }: { owner: string; repo: string; ov: RepoOverride }) =>
       api.upsertRepoOverride(owner, repo, ov),
     onSuccess: () => {
       showToast('success', t.policies.saved)
+      setDrawerOpen(false)
       setEditingRepoName(null)
       draft.reset()
-      void qc.invalidateQueries({ queryKey: ['policy-repos'] })
-      void qc.invalidateQueries({ queryKey: ['queues'] })
-      void qc.invalidateQueries({ queryKey: ['naming-catalog'] })
+      invalidateAll()
     },
     onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
@@ -50,358 +83,349 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
     mutationFn: ({ owner, repo }: { owner: string; repo: string }) => api.deleteRepoOverride(owner, repo),
     onSuccess: () => {
       setDeleteOvTarget(null)
-      void qc.invalidateQueries({ queryKey: ['policy-repos'] })
-      void qc.invalidateQueries({ queryKey: ['queues'] })
-      void qc.invalidateQueries({ queryKey: ['naming-catalog'] })
+      invalidateAll()
     },
     onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
-  function handleSaveOverride(e: React.FormEvent) {
-    e.preventDefault()
+  const bulkPauseMut = useMutation({
+    mutationFn: async ({ rows, paused }: { rows: readonly RepoOverride[]; paused: boolean }) => {
+      for (const ov of rows) {
+        const [owner, repo] = splitRepo(ov.repo_full_name)
+        await api.upsertRepoOverride(owner, repo, { ...ov, paused })
+      }
+      return rows.length
+    },
+    onSuccess: (count) => {
+      setSelectedKeys([])
+      showToast('success', t.p1.bulkOverridesUpdated.replace('{count}', String(count)))
+      invalidateAll()
+    },
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
+  })
+
+  const overrides = useMemo(() => overridesData?.overrides ?? [], [overridesData?.overrides])
+  const filteredOverrides = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const matched = q ? overrides.filter((ov) => ov.repo_full_name.toLowerCase().includes(q)) : overrides
+    return sortRowsByAccessor(matched, sort, {
+      repo: (ov) => ov.repo_full_name,
+      status: (ov) => (ov.paused ? 1 : 0),
+      lanes: (ov) => (ov.lanes?.length ?? 0) + (ov.freeze_windows?.length ?? 0),
+      updated: (ov) => ov.updated_at ?? '',
+    })
+  }, [overrides, search, sort])
+
+  const openCreateDrawer = useCallback(() => {
+    setEditingRepoName(null)
+    draft.reset()
+    setDrawerOpen(true)
+  }, [draft])
+
+  const openEditDrawer = useCallback(
+    (ov: RepoOverride) => {
+      setEditingRepoName(ov.repo_full_name)
+      draft.populate(ov)
+      setDrawerOpen(true)
+    },
+    [draft],
+  )
+
+  function buildValidatedPayload(): { owner: string; repo: string; payload: RepoOverride } | null {
     const parts = draft.repo.trim().split('/')
     const owner = parts[0]?.trim()
     const repo = parts[1]?.trim()
     if (parts.length !== 2 || !owner || !repo) {
       showToast('error', t.policies.invalidRepoFormat)
-      return
+      return null
     }
     const fullName = `${owner}/${repo}`
-    const existing = (overridesData?.overrides ?? []).find(
-      (item) => item.repo_full_name.toLowerCase() === fullName.toLowerCase(),
-    )
+    const existing = overrides.find((item) => item.repo_full_name.toLowerCase() === fullName.toLowerCase())
     const built = draft.buildPayload(fullName, existing)
     if (!built.ok) {
       showToast('error', t.policies.authorPriorityWeightsInvalid)
-      return
+      return null
     }
-    saveOverrideMut.mutate({ owner, repo, ov: built.payload })
+    return { owner, repo, payload: built.payload }
   }
 
+  function saveCurrentOverride() {
+    const built = buildValidatedPayload()
+    if (!built) return
+    saveOverrideMut.mutate({ owner: built.owner, repo: built.repo, ov: built.payload })
+  }
+
+  function handleSaveOverride(e: React.FormEvent) {
+    e.preventDefault()
+    saveCurrentOverride()
+  }
+
+  function handleSimulateDraft() {
+    const built = buildValidatedPayload()
+    if (!built) return
+    setSimState({ open: true, repo: `${built.owner}/${built.repo}`, draftOverride: built.payload })
+  }
+
+  const exportOverrides = useCallback(
+    (format: 'csv' | 'json', subset: readonly RepoOverride[]) => {
+      if (subset.length === 0) return
+      if (format === 'json') {
+        exportRowsAsJson('mergerail-repo-overrides.json', subset)
+      } else {
+        exportRowsAsCsv('mergerail-repo-overrides.csv', subset, [
+          { key: 'repo', header: 'Repository', value: (r) => r.repo_full_name },
+          { key: 'paused', header: 'Paused', value: (r) => r.paused },
+          { key: 'enrollment', header: 'Enrollment', value: (r) => r.enrollment_mode ?? '' },
+          { key: 'merge_method', header: 'Merge Method', value: (r) => r.merge_method ?? '' },
+          { key: 'lanes', header: 'Lanes', value: (r) => r.lanes?.length ?? 0 },
+          { key: 'freezes', header: 'Freeze Windows', value: (r) => r.freeze_windows?.length ?? 0 },
+        ])
+      }
+      showToast('success', t.p1.exportedToast.replace('{count}', String(subset.length)))
+    },
+    [showToast, t.p1.exportedToast],
+  )
+
+  const columns = useMemo<DataTableColumn<RepoOverride>[]>(
+    () => [
+      {
+        key: 'repo',
+        label: t.p1.policies.overrideColRepo,
+        pinned: true,
+        sortable: true,
+        cellClassName: 'font-mono text-xs font-semibold text-[var(--app-fg)]',
+        render: (ov) => ov.repo_full_name,
+      },
+      {
+        key: 'status',
+        label: t.p1.policies.overrideColStatus,
+        sortable: true,
+        render: (ov) => (
+          <div className="flex flex-wrap gap-1.5">
+            {ov.paused ? (
+              <Badge variant="warning" dot>
+                {t.status.paused}
+              </Badge>
+            ) : (
+              <Badge variant="success" dot>
+                {t.status.live}
+              </Badge>
+            )}
+            {ov.dry_run === true && <Badge variant="warning">{t.status.dryRun}</Badge>}
+            {ov.batch_enabled === true && <Badge variant="primary">{t.queues.batchBadge}</Badge>}
+          </div>
+        ),
+      },
+      {
+        key: 'summary',
+        label: t.p1.policies.overrideColSummary,
+        render: (ov) => (
+          <div className="flex flex-wrap gap-1 text-xs">
+            {ov.enrollment_mode && <Badge variant="info">{ov.enrollment_mode}</Badge>}
+            {ov.merge_method && <Badge variant="neutral">{ov.merge_method}</Badge>}
+            {ov.ci_timeout_min != null && <Badge variant="neutral">{ov.ci_timeout_min}m</Badge>}
+          </div>
+        ),
+      },
+      {
+        key: 'lanes',
+        label: t.p1.policies.overrideColLanes,
+        sortable: true,
+        render: (ov) => (
+          <div className="flex flex-wrap gap-1 text-xs">
+            {(ov.lanes?.length ?? 0) > 0 && (
+              <Badge variant="info" className="font-mono">
+                {ov.lanes!.length} lane(s)
+              </Badge>
+            )}
+            {(ov.freeze_windows?.length ?? 0) > 0 && (
+              <Badge variant="warning" className="font-mono">
+                {ov.freeze_windows!.length} freeze(s)
+              </Badge>
+            )}
+            {!(ov.lanes?.length || ov.freeze_windows?.length) && <span className="text-[var(--app-fg-faint)]">—</span>}
+          </div>
+        ),
+      },
+      {
+        key: 'updated',
+        label: t.p1.policies.overrideColUpdated,
+        sortable: true,
+        cellClassName: 'whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums',
+        render: (ov) => (ov.updated_at ? formatRelativeTime(ov.updated_at, locale) : '—'),
+      },
+      {
+        key: 'actions',
+        label: t.p1.policies.overrideColActions,
+        pinned: true,
+        align: 'right',
+        render: (ov) =>
+          canWritePolicies ? (
+            <div className="inline-flex items-center gap-1.5">
+              <Button type="button" size="sm" variant="outline" onClick={() => openEditDrawer(ov)}>
+                <Pencil className="h-3.5 w-3.5" />
+                <span>{t.policies.edit}</span>
+              </Button>
+              <Button
+                type="button"
+                size="iconSm"
+                variant="ghost"
+                aria-label={`${t.policies.delete} ${ov.repo_full_name}`}
+                onClick={() => {
+                  const [owner, repo] = splitRepo(ov.repo_full_name)
+                  setDeleteOvTarget({ owner, repo })
+                }}
+              >
+                <Trash2 className="h-4 w-4 text-[var(--app-danger)]" />
+              </Button>
+            </div>
+          ) : (
+            <span className="text-xs text-[var(--app-fg-faint)]">—</span>
+          ),
+      },
+    ],
+    [canWritePolicies, locale, openEditDrawer, t],
+  )
+
+  const columnSettings = useTableColumnSettings('policy-repo-overrides', columns)
+
   return (
-    <div className="space-y-4 sm:space-y-5">
-      {canWritePolicies && (
-        <div ref={formCardRef}>
-          <DomainCard
-            title={t.policies.reposTab}
-            icon={FolderCog}
-            actions={
-              editingRepoName ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="primary">{t.policies.editingBanner.replace('{name}', editingRepoName)}</Badge>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      setEditingRepoName(null)
-                      draft.reset()
-                    }}
-                  >
-                    {t.policies.cancelEdit}
+    <div className="space-y-4">
+      <AppListPanel
+        toolbar={
+          <AppListFilterToolbar
+            searchValue={search}
+            onSearchChange={(val) => {
+              setSearch(val)
+              setPage(1)
+            }}
+            searchPlaceholder={t.repos.searchPlaceholder}
+            countBadge={`${filteredOverrides.length} / ${overrides.length}`}
+            trailing={
+              <div className="flex flex-wrap items-center gap-1.5">
+                <ExportMenuButton
+                  locale={locale}
+                  disabled={filteredOverrides.length === 0}
+                  onExportCsv={() => exportOverrides('csv', filteredOverrides)}
+                  onExportJson={() => exportOverrides('json', filteredOverrides)}
+                />
+                <AppTableColumnSettings controller={columnSettings} hideBelow="lg" />
+                {canWritePolicies && (
+                  <Button type="button" size="sm" data-testid="add-repo-override-btn" onClick={openCreateDrawer}>
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{t.p1.policies.addOverride}</span>
                   </Button>
-                </div>
-              ) : undefined
+                )}
+              </div>
             }
-          >
-            <form onSubmit={handleSaveOverride} className="space-y-5 min-w-0">
-              <div className="space-y-3 min-w-0">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)]">
-                  {t.policies.sectionMerge}
-                </h3>
-                <div className="grid grid-cols-1 @md/card:grid-cols-2 @3xl/card:grid-cols-3 @5xl/card:grid-cols-4 gap-4 items-end min-w-0">
-                  <div className="space-y-1.5 min-w-0 @md/card:col-span-2">
-                    <Label htmlFor="ov-repo-input">{t.policies.repoName}</Label>
-                    <Input
-                      ref={repoInputRef}
-                      id="ov-repo-input"
-                      value={draft.repo}
-                      onChange={(e) => draft.setRepo(e.target.value)}
-                      placeholder="acme/core-engine"
-                      required
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>{t.policies.enrollmentMode}</Label>
-                    <AppSelect
-                      layout="field"
-                      value={draft.enrollmentMode}
-                      ariaLabel={t.policies.enrollmentMode}
-                      onValueChange={draft.setEnrollmentMode}
-                      options={[
-                        { value: '', label: t.policies.inheritGlobal },
-                        { value: 'label', label: t.dashboard.enrollmentLabel },
-                        { value: 'auto_ready', label: t.dashboard.enrollmentAutoReady },
-                      ]}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>{t.policies.mergeMethod}</Label>
-                    <AppSelect
-                      layout="field"
-                      value={draft.mergeMethod}
-                      ariaLabel={t.policies.mergeMethod}
-                      onValueChange={draft.setMergeMethod}
-                      options={[
-                        { value: '', label: t.policies.inheritGlobal },
-                        { value: 'auto', label: t.policies.mergeMethodAuto },
-                        { value: 'merge', label: t.policies.mergeMethodMerge },
-                        { value: 'squash', label: t.policies.mergeMethodSquash },
-                        { value: 'rebase', label: t.policies.mergeMethodRebase },
-                        { value: 'rebase-merge', label: t.policies.mergeMethodRebaseMerge },
-                        { value: 'fast-forward-only', label: t.policies.mergeMethodFastForward },
-                      ]}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>{t.policies.overrideDryRunLabel}</Label>
-                    <AppSelect
-                      layout="field"
-                      value={draft.dryRun}
-                      ariaLabel={t.policies.overrideDryRunLabel}
-                      onValueChange={(v) => draft.setDryRun(v as TriSelectValue)}
-                      options={[
-                        { value: 'inherit', label: t.policies.inheritGlobal },
-                        { value: 'false', label: t.policies.overrideDryRunLive },
-                        { value: 'true', label: t.policies.overrideDryRunEnabled },
-                      ]}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>{t.policies.overrideUpdateStyle}</Label>
-                    <AppSelect
-                      layout="field"
-                      value={draft.updateStyle}
-                      ariaLabel={t.policies.overrideUpdateStyle}
-                      onValueChange={draft.setUpdateStyle}
-                      options={[
-                        { value: '', label: t.policies.inheritGlobal },
-                        { value: 'merge', label: t.policies.updateStyleMerge },
-                        { value: 'rebase', label: t.policies.updateStyleRebase },
-                      ]}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>{t.policies.overrideDeleteBranch}</Label>
-                    <AppSelect
-                      layout="field"
-                      value={draft.deleteBranch}
-                      ariaLabel={t.policies.overrideDeleteBranch}
-                      onValueChange={draft.setDeleteBranch}
-                      options={[
-                        { value: '', label: t.policies.inheritGlobal },
-                        { value: 'repo_default', label: t.policies.deleteBranchRepoDefault },
-                        { value: 'true', label: t.policies.deleteBranchTrue },
-                        { value: 'false', label: t.policies.deleteBranchFalse },
-                      ]}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>{t.policies.overridePRStatusComment}</Label>
-                    <AppSelect
-                      layout="field"
-                      value={draft.prStatusComment}
-                      ariaLabel={t.policies.overridePRStatusComment}
-                      onValueChange={(v) => draft.setPRStatusComment(v as TriSelectValue)}
-                      options={[
-                        { value: 'inherit', label: t.policies.inheritGlobal },
-                        { value: 'true', label: t.policies.optionTrue },
-                        { value: 'false', label: t.policies.optionFalse },
-                      ]}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-3 pt-4 border-t border-[var(--app-border)] min-w-0">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)]">
-                  {t.policies.sectionBatch}
-                </h3>
-                <div className="grid grid-cols-1 @md/card:grid-cols-2 @3xl/card:grid-cols-3 @5xl/card:grid-cols-4 gap-4 items-end min-w-0">
-                  {(
-                    [
-                      {
-                        key: 'batch-enabled',
-                        label: t.policies.overrideBatchLabel,
-                        value: draft.batchEnabled,
-                        onChange: draft.setBatchEnabled,
-                      },
-                      {
-                        key: 'cancel-main',
-                        label: t.policies.overrideCancelMainLabel,
-                        value: draft.cancelMain,
-                        onChange: draft.setCancelMain,
-                      },
-                      {
-                        key: 'cancel-queued',
-                        label: t.policies.overrideCancelQueuedLabel,
-                        value: draft.cancelQueued,
-                        onChange: draft.setCancelQueued,
-                      },
-                      {
-                        key: 'preempt-on-urgent',
-                        label: t.policies.overridePreemptOnUrgent,
-                        value: draft.preemptOnUrgent,
-                        onChange: draft.setPreemptOnUrgent,
-                      },
-                    ] as const
-                  ).map((field) => (
-                    <div key={field.key} className="space-y-1.5">
-                      <Label>{field.label}</Label>
-                      <AppSelect
-                        layout="field"
-                        value={field.value}
-                        ariaLabel={field.label}
-                        onValueChange={(v) => field.onChange(v as TriSelectValue)}
-                        options={[
-                          { value: 'inherit', label: t.policies.inheritGlobal },
-                          { value: 'true', label: t.policies.optionTrue },
-                          { value: 'false', label: t.policies.optionFalse },
-                        ]}
-                      />
-                    </div>
-                  ))}
-                  <div className="space-y-1.5">
-                    <Label htmlFor="ov-ci-timeout">{t.policies.overrideCiTimeout}</Label>
-                    <Input
-                      id="ov-ci-timeout"
-                      type="number"
-                      min={1}
-                      max={360}
-                      value={draft.ciTimeoutMin}
-                      placeholder={t.policies.inheritGlobalPlaceholder}
-                      onChange={(e) => draft.setCiTimeoutMin(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="ov-batch-max">{t.policies.overrideBatchMaxSize}</Label>
-                    <Input
-                      id="ov-batch-max"
-                      type="number"
-                      min={2}
-                      max={10}
-                      value={draft.batchMaxSize}
-                      placeholder={t.policies.inheritGlobalPlaceholder}
-                      onChange={(e) => draft.setBatchMaxSize(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="ov-speculative-depth">{t.policies.overrideSpeculativeDepth}</Label>
-                    <Input
-                      id="ov-speculative-depth"
-                      type="number"
-                      min={1}
-                      max={4}
-                      value={draft.speculativeDepth}
-                      placeholder={t.policies.inheritGlobalPlaceholder}
-                      onChange={(e) => draft.setSpeculativeDepth(e.target.value)}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-3 pt-4 border-t border-[var(--app-border)] min-w-0">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)]">
-                  {t.policies.sectionAdvanced}
-                </h3>
-                <div className="grid grid-cols-1 @md/card:grid-cols-2 @3xl/card:grid-cols-3 @5xl/card:grid-cols-4 gap-4 items-end min-w-0">
-                  <RepoOverrideCIResilienceFields
-                    ciQueueWaitTimeoutMin={draft.ciQueueWaitMin}
-                    ciEarlyFailFast={draft.ciEarlyFailFast}
-                    ciFlakyRetryMax={draft.ciFlakyRetryMax}
-                    ciFlakyRetryMaxFailedJobs={draft.ciFlakyMaxJobs}
-                    ciFlakyRetryJobPatterns={draft.ciFlakyPatterns}
-                    runnerBackpressureEnabled={draft.runnerBPEnabled}
-                    runnerBackpressureThreshold={draft.runnerBPThreshold}
-                    t={t}
-                    onChangeQueueWaitTimeoutMin={draft.setCiQueueWaitMin}
-                    onChangeEarlyFailFast={draft.setCiEarlyFailFast}
-                    onChangeFlakyRetryMax={draft.setCiFlakyRetryMax}
-                    onChangeFlakyRetryMaxFailedJobs={draft.setCiFlakyMaxJobs}
-                    onChangeFlakyRetryJobPatterns={draft.setCiFlakyPatterns}
-                    onChangeRunnerBackpressureEnabled={draft.setRunnerBPEnabled}
-                    onChangeRunnerBackpressureThreshold={draft.setRunnerBPThreshold}
-                  />
-                  <RepoOverrideHygieneFields
-                    autoReadySkipFailedCI={draft.autoReadySkipFailedCI}
-                    prCommandsEnabled={draft.prCommandsEnabled}
-                    botAuthors={draft.botAuthors}
-                    authorPriorityWeights={draft.authorPriorityWeights}
-                    t={t}
-                    onChangeAutoReadySkipFailedCI={draft.setAutoReadySkipFailedCI}
-                    onChangePRCommandsEnabled={draft.setPRCommandsEnabled}
-                    onChangeBotAuthors={draft.setBotAuthors}
-                    onChangeAuthorPriorityWeights={draft.setAuthorPriorityWeights}
-                  />
-                </div>
-              </div>
-
-              <RepoOverrideNamingFields
-                repo={draft.repo}
-                value={draft.naming}
-                canWrite={canWritePolicies}
-                t={t}
-                locale={locale}
-                onChange={draft.setNaming}
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <label className="inline-flex items-center gap-2.5 text-sm text-[var(--app-fg-muted)] cursor-pointer">
-                  <Switch
-                    checked={draft.paused}
-                    disabled={!canWritePolicies}
-                    aria-label={t.status.paused}
-                    onCheckedChange={draft.setPaused}
-                  />
-                  <span>{t.status.paused}</span>
-                </label>
-                <Button type="submit" disabled={saveOverrideMut.isPending}>
-                  <Save className="h-4 w-4" />
-                  <span>{t.policies.saveOverride}</span>
-                </Button>
-              </div>
-            </form>
-          </DomainCard>
-        </div>
-      )}
-
-      {isError && !overridesData ? (
-        <div
-          role="alert"
-          className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] p-4 flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--app-danger)]"
-        >
-          <span>{t.status.loadFailed}</span>
-          <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
-            {t.status.retry}
-          </Button>
-        </div>
-      ) : isLoading && !overridesData ? (
-        <div className="space-y-3">
-          <Skeleton className="h-20 w-full rounded-xl" />
-          <Skeleton className="h-20 w-full rounded-xl" />
-        </div>
-      ) : (overridesData?.overrides ?? []).length === 0 ? (
-        <EmptyState icon={FolderCog} title={t.policies.noOverrides} />
-      ) : (
-        <div className="space-y-3">
-          {(overridesData?.overrides ?? []).map((ov) => (
+          />
+        }
+      >
+        <AppDataTable
+          columns={columns}
+          columnSettings={columnSettings}
+          rows={filteredOverrides}
+          rowKey={(ov) => ov.repo_full_name}
+          sort={sort ?? undefined}
+          onSortChange={(key, direction) => setSort({ key, direction })}
+          selection={
+            canWritePolicies
+              ? {
+                  selectedKeys,
+                  onSelectionChange: setSelectedKeys,
+                  onSelectedRowsChange: setSelectedRows,
+                  preserveOffPage: true,
+                }
+              : undefined
+          }
+          loading={isLoading && !overridesData}
+          responsiveBreakpoint="md"
+          error={isError && !overridesData ? t.status.loadFailed : undefined}
+          onRetry={() => void refetch()}
+          empty={
+            <EmptyState
+              icon={FolderCog}
+              title={t.policies.noOverrides}
+              action={
+                canWritePolicies ? (
+                  <Button type="button" size="sm" onClick={openCreateDrawer}>
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{t.p1.policies.addOverride}</span>
+                  </Button>
+                ) : undefined
+              }
+            />
+          }
+          mobileCardsTestId="repo-overrides-mobile-cards"
+          renderMobileCard={(ov) => (
             <RepoOverrideRow
-              key={ov.repo_full_name}
               override={ov}
               canWritePolicies={canWritePolicies}
               t={t}
-              onEdit={(item) => {
-                setEditingRepoName(item.repo_full_name)
-                draft.populate(item)
-                formCardRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-                repoInputRef.current?.focus({ preventScroll: true })
-              }}
+              onEdit={openEditDrawer}
               onDelete={setDeleteOvTarget}
             />
-          ))}
-        </div>
-      )}
+          )}
+          pagination={{
+            mode: 'client',
+            page,
+            pageSize,
+            onPageChange: setPage,
+            onPageSizeChange: (nextSize) => {
+              setPageSize(nextSize)
+              setPage(1)
+            },
+          }}
+        />
+      </AppListPanel>
 
+      <AppFloatingBatchBar
+        visible={canWritePolicies && selectedKeys.length > 0}
+        selectionLabel={t.p1.bulkSelected.replace('{count}', String(selectedKeys.length))}
+        onClear={() => setSelectedKeys([])}
+        clearLabel={t.p1.bulkClear}
+        primaryAction={{
+          label: t.p1.bulkPauseOverrides,
+          loading: bulkPauseMut.isPending,
+          onClick: () => bulkPauseMut.mutate({ rows: selectedRows, paused: true }),
+        }}
+        secondaryActions={[
+          {
+            key: 'bulk-resume',
+            label: t.p1.bulkResumeOverrides,
+            loading: bulkPauseMut.isPending,
+            onClick: () => bulkPauseMut.mutate({ rows: selectedRows, paused: false }),
+          },
+          {
+            key: 'bulk-export',
+            label: t.p1.bulkExportSelected,
+            onClick: () => exportOverrides('json', selectedRows),
+          },
+        ]}
+      />
+
+      <RepoOverrideDrawer
+        open={drawerOpen}
+        onOpenChange={(nextOpen) => {
+          setDrawerOpen(nextOpen)
+          if (!nextOpen) setEditingRepoName(null)
+        }}
+        editingRepoName={editingRepoName}
+        draft={draft}
+        canWritePolicies={canWritePolicies}
+        saving={saveOverrideMut.isPending}
+        locale={locale}
+        existingOverrides={overrides}
+        onSubmit={handleSaveOverride}
+        onSave={saveCurrentOverride}
+        onSimulateDraft={handleSimulateDraft}
+      />
+      <PolicySimulatorDialog
+        open={simState.open}
+        onOpenChange={(open) => setSimState((prev) => ({ ...prev, open }))}
+        initialRepo={simState.repo}
+        initialDraftOverride={simState.draftOverride}
+      />
       <ConfirmDialog
         open={Boolean(deleteOvTarget)}
         onOpenChange={(open) => !open && setDeleteOvTarget(null)}
@@ -415,9 +439,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
         cancelLabel={t.status.cancel}
         danger
         loading={deleteOverrideMut.isPending}
-        onConfirm={() => {
-          if (deleteOvTarget) deleteOverrideMut.mutate(deleteOvTarget)
-        }}
+        onConfirm={() => deleteOvTarget && deleteOverrideMut.mutate(deleteOvTarget)}
       />
     </div>
   )

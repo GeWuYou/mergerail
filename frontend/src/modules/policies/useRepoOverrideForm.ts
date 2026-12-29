@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { RepoOverride } from '@/api/client'
+import type { FreezeWindow, QueueLane, RepoOverride } from '@/api/client'
 import type { NamingTemplates } from '@/api/naming'
 import {
   buildRepoOverridePayload,
@@ -39,6 +39,9 @@ export function useRepoOverrideForm() {
   const [authorPriorityWeights, setAuthorPriorityWeights] = useState('')
   const [paused, setPaused] = useState(false)
   const [naming, setNaming] = useState<NamingTemplates | undefined>(undefined)
+  const [laneCarryGreen, setLaneCarryGreen] = useState<TriSelectValue>('inherit')
+  const [lanes, setLanes] = useState<QueueLane[]>([])
+  const [freezeWindows, setFreezeWindows] = useState<FreezeWindow[]>([])
 
   function reset() {
     setRepo('')
@@ -68,6 +71,9 @@ export function useRepoOverrideForm() {
     setAuthorPriorityWeights('')
     setPaused(false)
     setNaming(undefined)
+    setLaneCarryGreen('inherit')
+    setLanes([])
+    setFreezeWindows([])
   }
 
   function populate(ov: RepoOverride) {
@@ -99,6 +105,9 @@ export function useRepoOverrideForm() {
     setAuthorPriorityWeights(formatPriorityWeights(ov.author_priority_weights ?? undefined))
     setPaused(Boolean(ov.paused))
     setNaming(normalizeNamingTemplates(ov.naming))
+    setLaneCarryGreen(triBoolToSelect(ov.lane_carry_green_on_disjoint_base))
+    setLanes(ov.lanes ? ov.lanes.map((l) => ({ name: l.name, paths: [...l.paths] })) : [])
+    setFreezeWindows(ov.freeze_windows ? ov.freeze_windows.map((w) => ({ ...w })) : [])
   }
 
   function buildPayload(
@@ -140,6 +149,9 @@ export function useRepoOverrideForm() {
         botAuthors,
         authorPriorityWeights: parsedAuthorWeights.value,
         naming,
+        laneCarryGreen,
+        lanes: lanes.filter((l) => l.name.trim().length > 0),
+        freezeWindows,
       }),
     }
   }
@@ -199,6 +211,12 @@ export function useRepoOverrideForm() {
     setPaused,
     naming,
     setNaming,
+    laneCarryGreen,
+    setLaneCarryGreen,
+    lanes,
+    setLanes,
+    freezeWindows,
+    setFreezeWindows,
     reset,
     populate,
     buildPayload,

@@ -3,11 +3,17 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, HelpCircle, Tag } from 'lucide-react'
 import type { GlobalPolicy } from '@/api/client'
 import { namingApi, type NamingSlot, type NamingTemplates } from '@/api/naming'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { DomainCard } from '@/components/ui/card'
-import { AppCollapsible } from '@/components/ui/collapsible'
-import { AppHoverPopover, AppSelect, Label, Skeleton, Tooltip } from '@/components/ui/controls'
+import {
+  AppCollapsible,
+  AppHoverPopover,
+  AppSelect,
+  Badge,
+  Button,
+  DomainCard,
+  Label,
+  Skeleton,
+  Tooltip,
+} from '@gewuyou/gkit-ui'
 import { cn } from '@/lib/utils'
 import type { getMessages, Locale } from '@/locales'
 import {

@@ -1,7 +1,5 @@
-import { AppSegmentedControl } from '@gewuyou/gkit-ui'
+import { AppScrollArea, AppSegmentedControl, Button } from '@gewuyou/gkit-ui'
 import { Check, Copy } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { AppScrollArea } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import type { ClientSnippetTab } from './cliMcpQuickstartBuilders'
 

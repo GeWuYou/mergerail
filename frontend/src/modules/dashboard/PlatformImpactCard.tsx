@@ -1,9 +1,6 @@
 import { Activity, Clock, GitBranch, GitMerge, Info, LayoutGrid, ShieldAlert, Sparkles, Timer, Zap } from 'lucide-react'
 import type { AnalyticsResponse, OverviewResponse } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { DomainCard } from '@/components/ui/card'
-import { AppHoverPopover, Skeleton } from '@/components/ui/controls'
-import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
+import { AppErrorFeedback, AppHoverPopover, Badge, DomainCard, Skeleton } from '@gewuyou/gkit-ui'
 import { cn, formatDateOnly, formatDuration, formatNumber, formatPercent, formatTimeOnly } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -200,7 +197,7 @@ export function PlatformImpactCard({
       actions={<Badge variant="primary">{windowLabel}</Badge>}
     >
       {isError && !analytics ? (
-        <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
+        <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
       ) : isLoading && !analytics ? (
         <div className="grid grid-cols-2 @2xl/card:grid-cols-4 gap-2.5 sm:gap-3.5">
           {Array.from({ length: 8 }).map((_, i) => (

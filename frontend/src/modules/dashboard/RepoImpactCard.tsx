@@ -1,11 +1,18 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { FolderGit2, X } from 'lucide-react'
-import type { RepoAnalytics, RepoHealthScore } from '@/api/client'
-import { AppDataTable, AppTableColumnSettings, useTableColumnSettings, type DataTableColumn } from '@/components/data'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { DomainCard } from '@/components/ui/card'
-import { EmptyState } from '@/components/ui/controls'
+import type { RepoAnalytics, RepoHealthScore, WebhookTelemetry } from '@/api/client'
+import {
+  AppDataTable,
+  AppTableColumnSettings,
+  Badge,
+  Button,
+  type AppDataTableSort,
+  type DataTableColumn,
+  DomainCard,
+  EmptyState,
+} from '@gewuyou/gkit-ui'
+import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
+import { sortRowsByAccessor } from '@/lib/tableExport'
 import { cn, formatDuration, formatNumber, formatPercent } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -24,6 +31,7 @@ function formatHealthTooltip(health: RepoHealthScore, perfectLabel: string): str
 
 interface RepoImpactCardProps {
   repos: RepoAnalytics[]
+  webhook?: WebhookTelemetry
   selectedRepo: string
   onSelectRepo: (repo: string) => void
   isLoading: boolean
@@ -33,6 +41,7 @@ interface RepoImpactCardProps {
 
 export function RepoImpactCard({
   repos,
+  webhook,
   selectedRepo,
   onSelectRepo,
   isLoading,
@@ -41,6 +50,22 @@ export function RepoImpactCard({
 }: RepoImpactCardProps) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
+  const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'merged', direction: 'desc' })
+
+  const sortedRepos = useMemo(
+    () =>
+      sortRowsByAccessor(repos, sort, {
+        repo: (r) => r.repo_full_name,
+        health: (r) => r.health_score?.score ?? -1,
+        merged: (r) => r.merged_by_queue,
+        updates: (r) => r.branch_updates,
+        ejected: (r) => r.ejected,
+        saved_ci: (r) => r.cancelled_main_ci,
+        pass_rate: (r) => r.success_rate ?? -1,
+        avg_lead: (r) => r.avg_lead_time_sec ?? -1,
+      }),
+    [repos, sort],
+  )
 
   const columns = useMemo<DataTableColumn<RepoAnalytics>[]>(
     () => [
@@ -48,35 +73,54 @@ export function RepoImpactCard({
         key: 'repo',
         label: t.dashboard.repoColRepo,
         pinned: true,
-        render: (r) => (
-          <div className="space-y-1 min-w-0">
-            <div className="font-mono text-xs font-semibold text-[var(--app-fg)] whitespace-nowrap">
-              {r.repo_full_name}
-            </div>
-            <div className="flex items-center flex-wrap gap-1.5">
-              {r.pool_name && (
-                <Badge variant="neutral" className="text-[10px] px-1.5 py-0 font-mono">
-                  {r.pool_name}
+        sortable: true,
+        render: (r) => {
+          const isLastHookRepo =
+            webhook?.last_repo && webhook.last_repo.toLowerCase() === r.repo_full_name.toLowerCase()
+          const hookBad =
+            isLastHookRepo && (webhook?.last_outcome === 'invalid_signature' || webhook?.last_outcome === 'failed')
+          const hookOk = isLastHookRepo && webhook?.last_outcome === 'accepted'
+          return (
+            <div className="space-y-1 min-w-0">
+              <div className="font-mono text-xs font-semibold text-[var(--app-fg)] whitespace-nowrap">
+                {r.repo_full_name}
+              </div>
+              <div className="flex items-center flex-wrap gap-1.5">
+                {r.pool_name && (
+                  <Badge variant="neutral" className="text-[10px] px-1.5 py-0 font-mono">
+                    {r.pool_name}
+                  </Badge>
+                )}
+                <Badge
+                  variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}
+                  className="text-[10px] px-1.5 py-0"
+                >
+                  {r.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel}
                 </Badge>
-              )}
-              <Badge
-                variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}
-                className="text-[10px] px-1.5 py-0"
-              >
-                {r.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel}
-              </Badge>
-              {r.paused && (
-                <Badge variant="warning" className="text-[10px] px-1.5 py-0">
-                  {t.status.paused}
-                </Badge>
-              )}
+                {hookOk && (
+                  <Badge variant="success" className="text-[10px] px-1.5 py-0">
+                    {t.p1.dashboard.webhookHealthOk}
+                  </Badge>
+                )}
+                {hookBad && (
+                  <Badge variant="danger" className="text-[10px] px-1.5 py-0">
+                    {t.p1.dashboard.webhookHealthWarn}
+                  </Badge>
+                )}
+                {r.paused && (
+                  <Badge variant="warning" className="text-[10px] px-1.5 py-0">
+                    {t.status.paused}
+                  </Badge>
+                )}
+              </div>
             </div>
-          </div>
-        ),
+          )
+        },
       },
       {
         key: 'health',
         label: t.dashboard.repoColHealth,
+        sortable: true,
         align: 'center',
         cellClassName: 'whitespace-nowrap',
         render: (r) => {
@@ -99,6 +143,7 @@ export function RepoImpactCard({
       {
         key: 'merged',
         label: t.dashboard.repoColMerged,
+        sortable: true,
         align: 'right',
         cellClassName: 'font-semibold tabular-nums whitespace-nowrap text-[var(--app-success)]',
         render: (r) => formatNumber(r.merged_by_queue, locale),
@@ -106,6 +151,7 @@ export function RepoImpactCard({
       {
         key: 'updates',
         label: t.dashboard.repoColUpdates,
+        sortable: true,
         align: 'right',
         cellClassName: 'tabular-nums whitespace-nowrap text-[var(--app-chart-updates)]',
         render: (r) => formatNumber(r.branch_updates, locale),
@@ -113,6 +159,7 @@ export function RepoImpactCard({
       {
         key: 'ejected',
         label: t.dashboard.repoColEjected,
+        sortable: true,
         align: 'right',
         cellClassName: 'tabular-nums whitespace-nowrap',
         render: (r) => (
@@ -124,6 +171,7 @@ export function RepoImpactCard({
       {
         key: 'saved_ci',
         label: t.dashboard.repoColSavedCI,
+        sortable: true,
         align: 'right',
         cellClassName: 'tabular-nums whitespace-nowrap text-[var(--app-warning)]',
         render: (r) => formatNumber(r.cancelled_main_ci, locale),
@@ -131,6 +179,7 @@ export function RepoImpactCard({
       {
         key: 'pass_rate',
         label: t.dashboard.repoColPassRate,
+        sortable: true,
         cellClassName: 'min-w-[116px] whitespace-nowrap',
         render: (r) => {
           const passPct = r.success_rate ?? null
@@ -162,12 +211,13 @@ export function RepoImpactCard({
       {
         key: 'avg_lead',
         label: t.dashboard.repoColAvgLead,
+        sortable: true,
         align: 'right',
         cellClassName: 'text-xs tabular-nums whitespace-nowrap text-[var(--app-fg-muted)]',
         render: (r) => formatDuration(r.avg_lead_time_sec),
       },
     ],
-    [locale, t.dashboard, t.status.paused],
+    [locale, t.dashboard, t.p1.dashboard, t.status.paused, webhook],
   )
 
   const columnSettings = useTableColumnSettings('dashboard-repo-impact', columns)
@@ -193,8 +243,10 @@ export function RepoImpactCard({
       <AppDataTable
         columns={columns}
         columnSettings={columnSettings}
-        rows={repos}
+        rows={sortedRepos}
         rowKey={(r) => r.repo_full_name}
+        sort={sort ?? undefined}
+        onSortChange={(key, direction) => setSort({ key, direction })}
         loading={isLoading && repos.length === 0}
         error={isError && repos.length === 0 ? t.status.loadFailed : undefined}
         onRetry={onRetry}

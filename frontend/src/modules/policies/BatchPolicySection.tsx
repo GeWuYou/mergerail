@@ -1,8 +1,6 @@
 import { Layers } from 'lucide-react'
 import type { GlobalPolicy } from '@/api/client'
-import { DomainCard } from '@/components/ui/card'
-import { AppSelect, Input, Label } from '@/components/ui/controls'
-import { SettingSwitchList } from '@/components/ui/SettingSwitchList'
+import { AppSelect, DomainCard, Input, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
 import type { getMessages } from '@/locales'
 
 interface BatchPolicySectionProps {

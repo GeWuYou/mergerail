@@ -1,0 +1,135 @@
+import { AppSelect, Badge, Switch } from '@gewuyou/gkit-ui'
+import type { RoleRecord, UserProfile } from '@/api/client'
+import { exportRowsAsCsv, exportRowsAsJson } from '@/lib/tableExport'
+import { cn, formatRelativeTime } from '@/lib/utils'
+import { getMessages, type Locale } from '@/locales'
+import { formatUserSource } from '@/locales/runtimeMessages'
+import { getRoleBadgeVariant, getRoleDescription, getRoleDisplayName } from './rbacCatalog'
+
+export function exportUsersRows(format: 'csv' | 'json', rows: readonly UserProfile[]): void {
+  if (format === 'json') {
+    exportRowsAsJson('mergerail-users.json', rows)
+    return
+  }
+  exportRowsAsCsv('mergerail-users.csv', rows, [
+    { key: 'username', header: 'Username', value: (u) => u.username },
+    { key: 'display_name', header: 'Display Name', value: (u) => u.display_name },
+    { key: 'source', header: 'Source', value: (u) => u.source },
+    { key: 'role', header: 'Role', value: (u) => u.role },
+    { key: 'disabled', header: 'Disabled', value: (u) => u.disabled },
+    { key: 'last_login_at', header: 'Last Login', value: (u) => u.last_login_at ?? '' },
+  ])
+}
+
+export interface RoleOption {
+  value: string
+  label: string
+}
+
+export function AccessRoleFilterGrid({
+  roles,
+  roleFilter,
+  locale,
+  onToggleRole,
+}: {
+  roles: readonly RoleRecord[]
+  roleFilter: string
+  locale: Locale
+  onToggleRole: (slug: string) => void
+}) {
+  const t = getMessages(locale)
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      {roles.map((role) => {
+        const active = roleFilter === role.slug
+        const label = getRoleDisplayName(role, t.access)
+        const hint = getRoleDescription(role, t.access)
+        return (
+          <button
+            key={role.id}
+            type="button"
+            data-testid={`role-filter-card-${role.slug}`}
+            aria-pressed={active}
+            onClick={() => onToggleRole(role.slug)}
+            className={cn(
+              'app-surface-card p-3.5 space-y-1.5 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
+              active
+                ? 'border-[var(--app-primary)] bg-[var(--app-primary-soft)]/45 shadow-xs'
+                : 'hover:border-[var(--app-border-strong)]',
+            )}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge variant={getRoleBadgeVariant(role.slug)}>{label}</Badge>
+                {!role.is_system && (
+                  <Badge variant="neutral" className="text-[10px] px-1.5 py-0">
+                    {t.access.roleCustomBadge}
+                  </Badge>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                {active && (
+                  <Badge variant="primary" className="text-[10px] px-1.5 py-0">
+                    {t.access.roleFilterActive}
+                  </Badge>
+                )}
+                <Badge variant="neutral" className="tabular-nums">
+                  {t.access.roleMemberCount.replace('{count}', String(role.user_count))}
+                </Badge>
+              </div>
+            </div>
+            {hint && <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{hint}</p>}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+export function AccessUserMobileCard({
+  user: u,
+  locale,
+  roleOptions,
+  onChangeRole,
+  onToggleStatus,
+}: {
+  user: UserProfile
+  locale: Locale
+  roleOptions: readonly RoleOption[]
+  onChangeRole: (user: UserProfile, nextRole: string) => void
+  onToggleStatus: (user: UserProfile, nextDisabled: boolean) => void
+}) {
+  const t = getMessages(locale)
+  return (
+    <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="font-mono text-sm font-semibold text-[var(--app-fg)] truncate">{u.username}</div>
+          <div className="text-xs text-[var(--app-fg-muted)] truncate">{u.display_name}</div>
+        </div>
+        <Badge variant="neutral">{formatUserSource(u.source, t)}</Badge>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <AppSelect
+          layout="inline"
+          value={u.role}
+          ariaLabel={`${t.access.colRole}: ${u.username}`}
+          onValueChange={(nextRole) => onChangeRole(u, nextRole)}
+          options={[...roleOptions]}
+          className="h-9 text-xs"
+        />
+        <label className="inline-flex items-center gap-2 text-xs text-[var(--app-fg-muted)] cursor-pointer shrink-0">
+          <Switch
+            checked={!u.disabled}
+            aria-label={`${t.access.colStatus}: ${u.username}`}
+            onCheckedChange={(enabled) => onToggleStatus(u, !enabled)}
+          />
+          <span>{u.disabled ? t.access.disabled : t.access.enabled}</span>
+        </label>
+      </div>
+      <div className="text-[11px] text-[var(--app-fg-faint)] tabular-nums">
+        {t.access.colLastLogin}: {u.last_login_at ? formatRelativeTime(u.last_login_at, locale) : '—'}
+      </div>
+    </article>
+  )
+}

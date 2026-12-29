@@ -8,10 +8,7 @@ import {
   type UpdateInfoResponse,
   type WebhookTelemetry,
 } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { DomainCard } from '@/components/ui/card'
-import { ConfirmDialog } from '@/components/ui/controls'
+import { Badge, Button, ConfirmDialog, DomainCard } from '@gewuyou/gkit-ui'
 import { formatDuration, formatNumber, formatRelativeTime } from '@/lib/utils'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { resolveApiErrorMessage } from '@/api/clientError'

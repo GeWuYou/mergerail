@@ -1,10 +1,13 @@
 import { useRef, useState } from 'react'
-import { AppSegmentedControl, useCopyWithFeedback } from '@gewuyou/gkit-ui'
+import {
+  AppCollapsible,
+  AppScrollArea,
+  AppSegmentedControl,
+  Badge,
+  Button,
+  useCopyWithFeedback,
+} from '@gewuyou/gkit-ui'
 import { Check, ChevronDown, Copy, ExternalLink, Laptop, Terminal } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { AppCollapsible } from '@/components/ui/collapsible'
-import { AppScrollArea } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'

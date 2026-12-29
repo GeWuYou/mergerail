@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { api } from '@/api/client'
 import { AppShell } from '@/components/layout/AppShell'
-import { TooltipProvider } from '@/components/ui/controls'
+import { TooltipProvider, WorkbenchUiProvider } from '@gewuyou/gkit-ui'
 import { RunnerPoolsTab } from '@/modules/policies/RunnerPoolsTab'
 import { useUIStore } from '@/stores/uiStore'
 import { AccessSessionsTab } from './AccessSessionsTab'
@@ -178,15 +178,17 @@ describe('Access, Pools, and AppShell P0 hotfixes', () => {
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
-      <MemoryRouter initialEntries={['/']}>
-        <QueryClientProvider client={client}>
-          <Routes>
-            <Route element={<AppShell authRequired />}>
-              <Route path="/" element={<div>Viewer Home</div>} />
-            </Route>
-          </Routes>
-        </QueryClientProvider>
-      </MemoryRouter>,
+      <WorkbenchUiProvider locale="en">
+        <MemoryRouter initialEntries={['/']}>
+          <QueryClientProvider client={client}>
+            <Routes>
+              <Route element={<AppShell authRequired />}>
+                <Route path="/" element={<div>Viewer Home</div>} />
+              </Route>
+            </Routes>
+          </QueryClientProvider>
+        </MemoryRouter>
+      </WorkbenchUiProvider>,
     )
 
     expect(await screen.findByTestId('viewer-readonly-banner')).toHaveTextContent(

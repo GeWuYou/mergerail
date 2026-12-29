@@ -13,11 +13,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import type { RepoAnalytics, RepoQueueView } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { DomainCard } from '@/components/ui/card'
-import { EmptyState, Skeleton } from '@/components/ui/controls'
-import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
+import { AppErrorFeedback, Badge, Button, DomainCard, EmptyState, Skeleton } from '@gewuyou/gkit-ui'
 import { StateStepper } from './StateStepper'
 import { cn, formatElapsedSince, formatNumber, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -87,7 +83,7 @@ export function LiveQueuePreviewCard({
       }
     >
       {isError && queues.length === 0 ? (
-        <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
+        <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
       ) : isLoading ? (
         <div className="space-y-3">
           <Skeleton className="h-24 w-full rounded-xl" />

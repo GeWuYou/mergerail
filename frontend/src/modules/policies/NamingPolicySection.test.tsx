@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { GlobalPolicy } from '@/api/client'
 import { namingApi, type NamingCatalogResponse } from '@/api/naming'
-import { TooltipProvider } from '@/components/ui/controls'
+import { TooltipProvider } from '@gewuyou/gkit-ui'
 import { getMessages, type Locale } from '@/locales'
 import { NamingPolicySection } from './NamingPolicySection'
 

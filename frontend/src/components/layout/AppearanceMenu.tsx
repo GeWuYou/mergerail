@@ -1,9 +1,6 @@
-import { ACCENT_SWATCHES, AppAppearanceMenu } from '@gewuyou/gkit-ui'
-import { Switch } from '@/components/ui/controls'
+import { AppAppearanceMenu, Switch } from '@gewuyou/gkit-ui'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-
-export { ACCENT_SWATCHES }
 
 export interface AppearanceMenuProps {
   triggerClassName?: string
@@ -21,10 +18,12 @@ export function AppearanceMenu({ triggerClassName, align = 'end', showWorkspaceO
       onThemeChange={setTheme}
       accent={accent}
       onAccentChange={setAccent}
+      allowSystemTheme
       title={t.appearance.title}
       modeLabel={t.appearance.mode}
       lightLabel={t.appearance.light}
       darkLabel={t.appearance.dark}
+      systemLabel={t.appearance.system}
       accentLabel={t.appearance.accent}
       presetLabels={t.appearance.presets}
       triggerClassName={triggerClassName}

@@ -1,29 +1,38 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AppSegmentedControl } from '@gewuyou/gkit-ui'
+import {
+  AppErrorFeedback,
+  AppSegmentedControl,
+  AppSelect,
+  Badge,
+  Button,
+  DomainCard,
+  EmptyState,
+  PageHeader,
+} from '@gewuyou/gkit-ui'
 import { AlertTriangle, ArrowRight, Cpu, RefreshCw, Sliders } from 'lucide-react'
 import { api } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { DomainCard } from '@/components/ui/card'
-import { AppSelect, EmptyState, PageHeader } from '@/components/ui/controls'
 import { EjectConfirmDialog } from '@/components/ui/EjectConfirmDialog'
-import { EjectionBreakdownCard } from './EjectionBreakdownCard'
-import { EnginePulseCard } from './EnginePulseCard'
-import { FlakyJobsCard } from './FlakyJobsCard'
-import { LiveQueuePreviewCard } from './LiveQueuePreviewCard'
-import { PlatformImpactCard } from './PlatformImpactCard'
-import { RecentActivityCard } from './RecentActivityCard'
-import { RepoImpactCard } from './RepoImpactCard'
-import { RunnerPulseCard } from './RunnerPulseCard'
-import { ThroughputTrendCard } from './ThroughputTrendCard'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useQueueControlMutations } from '@/lib/useQueueControlMutations'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+import { EjectionBreakdownCard } from './EjectionBreakdownCard'
+import { EnginePulseCard } from './EnginePulseCard'
+import { FlakyJobsCard } from './FlakyJobsCard'
+import { LatencyTrendCard } from './LatencyTrendCard'
+import { LiveQueuePreviewCard } from './LiveQueuePreviewCard'
+import { OnboardingWizardCard } from './OnboardingWizardCard'
+import { PlatformImpactCard } from './PlatformImpactCard'
+import { RecentActivityCard } from './RecentActivityCard'
+import { RecommendationsCard } from './RecommendationsCard'
+import { RepoImpactCard } from './RepoImpactCard'
+import { RunnerPulseCard } from './RunnerPulseCard'
+import { RunnerTopologyDrawer } from './RunnerTopologyDrawer'
+import { ThroughputTrendCard } from './ThroughputTrendCard'
 
 type TimeWindow = '24h' | '7d' | '30d' | 'all'
 
@@ -39,6 +48,7 @@ export function DashboardPage() {
   const [timeWindow, setTimeWindow] = useState<TimeWindow>('7d')
   const [selectedRepo, setSelectedRepo] = useState<string>('')
   const [ejectTarget, setEjectTarget] = useState<{ full: string; pr: number } | null>(null)
+  const [topologyOpen, setTopologyOpen] = useState(false)
 
   const tzOffsetMin = useMemo(() => -new Date().getTimezoneOffset(), [])
   const fastPollMs = useAdaptiveRefetchInterval(5000)
@@ -63,6 +73,12 @@ export function DashboardPage() {
     queryKey: ['analytics', timeWindow, selectedRepo, tzOffsetMin],
     queryFn: () => api.getAnalytics({ window: timeWindow, repo: selectedRepo || undefined, tzOffsetMin }),
     refetchInterval: analyticsPollMs,
+  })
+  const { data: brief, isLoading: loadingBrief } = useQuery({
+    queryKey: ['diagnostic-brief', timeWindow, selectedRepo],
+    queryFn: () => api.getDiagnosticBrief({ window: timeWindow, repo: selectedRepo || undefined }),
+    staleTime: 30_000,
+    retry: false,
   })
   const {
     data: queuesData,
@@ -103,7 +119,15 @@ export function DashboardPage() {
   })
 
   const refreshAll = () => {
-    for (const key of ['overview', 'analytics', 'flaky-jobs', 'queues', 'runners', 'dashboard-recent-events']) {
+    for (const key of [
+      'overview',
+      'analytics',
+      'diagnostic-brief',
+      'flaky-jobs',
+      'queues',
+      'runners',
+      'dashboard-recent-events',
+    ]) {
       void qc.invalidateQueries({ queryKey: [key] })
     }
   }
@@ -200,7 +224,6 @@ export function DashboardPage() {
         }
       />
 
-      {/* Responsive Filter Toolbar: equal 4-col segmented control + full-width repo select on mobile */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 min-w-0">
         <AppSegmentedControl
           value={timeWindow}
@@ -223,18 +246,11 @@ export function DashboardPage() {
       </div>
 
       {hasCoreError && (
-        <div
-          role="alert"
-          className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--app-danger)]"
-        >
-          <span>{t.status.loadFailed}</span>
-          <Button variant="outline" size="sm" className="h-8 text-xs bg-[var(--app-surface)]" onClick={refreshAll}>
-            {t.status.retry}
-          </Button>
-        </div>
+        <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={refreshAll} />
       )}
 
-      {/* Actionable Health Banners (Aruhaia System Monitor Pattern) */}
+      <OnboardingWizardCard overview={overview} analytics={analytics} />
+
       {alerts.length > 0 && (
         <div className="space-y-2">
           {alerts.map((al) => (
@@ -268,7 +284,8 @@ export function DashboardPage() {
         </div>
       )}
 
-      {/* Top Full-Width Platform Impact Card (Aruhaia AdminPlatformStatsCard pattern) */}
+      <RecommendationsCard recommendations={brief?.recommendations ?? []} isLoading={loadingBrief} />
+
       <PlatformImpactCard
         analytics={analytics}
         overview={overview}
@@ -282,9 +299,7 @@ export function DashboardPage() {
         windowLabel={activeWindowLabel}
       />
 
-      {/* Main 12-Column Responsive Domain Grid (8 : 4) */}
       <div className="grid grid-cols-1 @5xl/main:grid-cols-12 gap-4 sm:gap-6 items-start">
-        {/* Left Primary Analytics & Live Operations Column (8 cols) */}
         <div className="@5xl/main:col-span-8 space-y-4 sm:space-y-6 min-w-0">
           <ThroughputTrendCard
             trends={analytics?.trends ?? []}
@@ -292,6 +307,8 @@ export function DashboardPage() {
             isError={analyticsError && !analytics}
             onRetry={() => void refetchAnalytics()}
           />
+
+          <LatencyTrendCard summary={analytics?.summary} isLoading={loadingAnalytics} />
 
           <LiveQueuePreviewCard
             queues={filteredQueues}
@@ -308,6 +325,7 @@ export function DashboardPage() {
 
           <RepoImpactCard
             repos={analytics?.repos ?? []}
+            webhook={analytics?.webhook}
             selectedRepo={selectedRepo}
             onSelectRepo={setSelectedRepo}
             isLoading={loadingAnalytics}
@@ -318,7 +336,6 @@ export function DashboardPage() {
           <FlakyJobsCard timeWindow={timeWindow} selectedRepo={selectedRepo} refetchInterval={analyticsPollMs} />
         </div>
 
-        {/* Right Breakdown, Pools, Engine Pulse & Activity Column (4 cols) */}
         <div className="@5xl/main:col-span-4 grid grid-cols-1 md:grid-cols-2 @5xl/main:grid-cols-1 gap-4 sm:gap-6 items-start min-w-0">
           <div className="md:col-span-2 @5xl/main:col-span-1 min-w-0">
             <EjectionBreakdownCard
@@ -330,7 +347,6 @@ export function DashboardPage() {
             />
           </div>
 
-          {/* Runner Pools */}
           <DomainCard
             title={t.dashboard.runnerPools}
             description={t.dashboard.runnerPoolsDesc}
@@ -354,7 +370,7 @@ export function DashboardPage() {
                   return (
                     <div
                       key={pool.name}
-                      className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 space-y-2.5"
+                      className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 space-y-2"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-semibold font-mono text-[var(--app-fg)]">{pool.name}</span>
@@ -371,22 +387,10 @@ export function DashboardPage() {
                           style={{ width: `${Math.max(pct, pool.active_count > 0 ? 8 : 0)}%` }}
                         />
                       </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--app-fg-muted)]">
-                        <div className="flex flex-wrap gap-1 min-w-0">
-                          {(pool.repo_patterns.length ? pool.repo_patterns : ['*']).slice(0, 3).map((pat) => (
-                            <span
-                              key={pat}
-                              className="inline-block rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-1.5 py-0.5 font-mono text-[11px] truncate max-w-[140px]"
-                            >
-                              {pat}
-                            </span>
-                          ))}
-                          {pool.repo_patterns.length > 3 && (
-                            <span className="inline-block rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--app-fg-faint)]">
-                              +{pool.repo_patterns.length - 3}
-                            </span>
-                          )}
-                        </div>
+                      <div className="flex items-center justify-between gap-2 text-xs text-[var(--app-fg-muted)]">
+                        <span className="font-mono text-[11px] truncate">
+                          {(pool.repo_patterns.length ? pool.repo_patterns : ['*']).slice(0, 3).join(', ')}
+                        </span>
                         <span className="tabular-nums shrink-0">
                           {pool.queued_count} {t.dashboard.waiting}
                         </span>
@@ -403,6 +407,7 @@ export function DashboardPage() {
             isLoading={loadingRunners}
             isError={runnersError && !runnersData}
             onRetry={() => void refetchRunners()}
+            onOpenTopology={() => setTopologyOpen(true)}
           />
 
           <EnginePulseCard
@@ -412,7 +417,6 @@ export function DashboardPage() {
             updateInfo={updateInfo}
           />
 
-          {/* Humanized Recent Activity Feed */}
           <div className="md:col-span-2 @5xl/main:col-span-1 min-w-0">
             <RecentActivityCard
               events={recentEvents}
@@ -426,7 +430,8 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {/* Safe Eject Confirmation Dialog */}
+      <RunnerTopologyDrawer open={topologyOpen} onOpenChange={setTopologyOpen} topology={runnersData} pools={pools} />
+
       <EjectConfirmDialog
         target={ejectTarget}
         loading={ejectMut.isPending}

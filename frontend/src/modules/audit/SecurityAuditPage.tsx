@@ -1,19 +1,25 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useCopyWithFeedback } from '@gewuyou/gkit-ui'
-import { Check, Copy, Lock, ShieldCheck } from 'lucide-react'
-import { api, type SecurityAuditCategory, type SecurityAuditLog, type SecurityAuditResult } from '@/api/client'
 import {
+  AppAdaptiveFilterToolbar,
   AppDataTable,
-  AppListFilterToolbar,
   AppListPanel,
   AppTableColumnSettings,
-  useTableColumnSettings,
-  type AppliedFilterChip,
+  Badge,
+  EmptyState,
+  PageHeader,
+  Tooltip,
+  useCopyWithFeedback,
+  useDeferredPending,
+  type AdaptiveFilterField,
+  type AppDataTableSort,
   type DataTableColumn,
-} from '@/components/data'
-import { Badge } from '@/components/ui/badge'
-import { AppSelect, EmptyState, PageHeader, Tooltip } from '@/components/ui/controls'
+} from '@gewuyou/gkit-ui'
+import { Check, Copy, Lock, ShieldCheck } from 'lucide-react'
+import { api, type SecurityAuditCategory, type SecurityAuditLog, type SecurityAuditResult } from '@/api/client'
+import { createDateRangeFilterField, ExportBatchBar, ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
+import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
+import { RealtimePauseBanner } from '@/components/layout/AppShellParts'
 import {
   ALL_AUDIT_ACTIONS,
   ALL_AUDIT_CATEGORIES,
@@ -23,8 +29,8 @@ import {
   getAuditCategoryMeta,
   getAuditResultMeta,
 } from '@/lib/auditMeta'
+import { sortRowsByAccessor, useDebouncedValue, useTableSelection } from '@/lib/tableExport'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
-import { useDeferredPending } from '@/lib/useDeferredPending'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { useServerPageBounds, useUrlPagination } from '@/lib/useUrlPagination'
 import { cn, formatDateTime, formatRelativeTime } from '@/lib/utils'
@@ -32,6 +38,7 @@ import { getMessages } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
 import { AuditMetadataCell } from './AuditMetadataCell'
+import { exportSecurityAuditRows, SecurityAuditMobileCard } from './SecurityAuditMobileCard'
 
 const PAGE_SIZES = [10, 20, 50, 100] as const
 const DEFAULT_PAGE_SIZE = 50
@@ -60,6 +67,8 @@ export function SecurityAuditPage() {
   })
 
   const queryFilter = searchParams.get('q') ?? ''
+  const [queryInput, setQueryInput] = useState(queryFilter)
+  const debouncedQuery = useDebouncedValue(queryInput, 200)
   const categoryRaw = searchParams.get('category') ?? ''
   const categoryFilter = (ALL_AUDIT_CATEGORIES as readonly string[]).includes(categoryRaw)
     ? (categoryRaw as SecurityAuditCategory)
@@ -69,16 +78,33 @@ export function SecurityAuditPage() {
   const resultFilter = (ALL_AUDIT_RESULTS as readonly string[]).includes(resultRaw)
     ? (resultRaw as SecurityAuditResult)
     : ''
+  const sinceParam = searchParams.get('since') ?? ''
+  const untilParam = searchParams.get('until') ?? ''
+
+  const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'time', direction: 'desc' })
+  const { selectedKeys, selectedRows, clearSelection, tableSelection } = useTableSelection<SecurityAuditLog>()
 
   const pollMs = useAdaptiveRefetchInterval(10_000)
   const { data, isLoading, isFetching, isPlaceholderData, isError, refetch } = useQuery({
-    queryKey: ['security-audit-logs', categoryFilter, actionFilter, resultFilter, queryFilter, page, pageSize],
+    queryKey: [
+      'security-audit-logs',
+      categoryFilter,
+      actionFilter,
+      resultFilter,
+      debouncedQuery,
+      sinceParam,
+      untilParam,
+      page,
+      pageSize,
+    ],
     queryFn: () =>
       api.getSecurityAuditLogs({
         category: categoryFilter || undefined,
         action: actionFilter || undefined,
         result: resultFilter || undefined,
-        q: queryFilter.trim() || undefined,
+        q: debouncedQuery.trim() || undefined,
+        since: sinceParam || undefined,
+        until: untilParam || undefined,
         limit: pageSize,
         offset: (page - 1) * pageSize,
       }),
@@ -89,23 +115,34 @@ export function SecurityAuditPage() {
 
   const showPending = useDeferredPending(isFetching && isPlaceholderData)
   useServerPageBounds(page, pageSize, data?.total, setPage, isPlaceholderData)
-  const items = data?.items ?? []
+  const items = useMemo(
+    () =>
+      sortRowsByAccessor(data?.items ?? [], sort, {
+        time: (r) => r.created_at,
+        category: (r) => r.category,
+        action: (r) => r.action,
+        result: (r) => r.result,
+        actor: (r) => r.actor_name ?? r.actor_type,
+      }),
+    [data?.items, sort],
+  )
   const total = data?.total ?? items.length
 
-  const copyRequestId = useCallback(
-    async (reqId: string) => {
-      await copy(reqId, reqId)
+  const copyRequestId = useCallback(async (reqId: string) => void copy(reqId, reqId), [copy])
+
+  const exportAudit = useCallback(
+    (format: 'csv' | 'json', subset: readonly SecurityAuditLog[]) => {
+      if (subset.length === 0) return
+      exportSecurityAuditRows(format, subset)
+      showToast('success', t.p1.exportedToast.replace('{count}', String(subset.length)))
     },
-    [copy],
+    [showToast, t.p1.exportedToast],
   )
 
   const categoryOptions = useMemo(
     () => [
       { value: '', label: t.audit.filterCategory },
-      ...ALL_AUDIT_CATEGORIES.map((c) => ({
-        value: c,
-        label: getAuditCategoryMeta(c, locale).label,
-      })),
+      ...ALL_AUDIT_CATEGORIES.map((c) => ({ value: c, label: getAuditCategoryMeta(c, locale).label })),
     ],
     [locale, t.audit.filterCategory],
   )
@@ -116,60 +153,65 @@ export function SecurityAuditPage() {
       : ALL_AUDIT_ACTIONS
     return [
       { value: '', label: t.audit.filterAction },
-      ...filtered.map((a) => ({
-        value: a,
-        label: getAuditActionMeta(a, locale).label,
-      })),
+      ...filtered.map((a) => ({ value: a, label: getAuditActionMeta(a, locale).label })),
     ]
   }, [categoryFilter, locale, t.audit.filterAction])
 
   const resultOptions = useMemo(
     () => [
       { value: '', label: t.audit.filterResult },
-      ...ALL_AUDIT_RESULTS.map((r) => ({
-        value: r,
-        label: getAuditResultMeta(r, locale).label,
-      })),
+      ...ALL_AUDIT_RESULTS.map((r) => ({ value: r, label: getAuditResultMeta(r, locale).label })),
     ],
     [locale, t.audit.filterResult],
   )
 
-  const appliedFilters = useMemo<AppliedFilterChip[]>(() => {
-    const chips: AppliedFilterChip[] = []
-    if (categoryFilter) {
-      chips.push({
+  const filterFields = useMemo<AdaptiveFilterField[]>(
+    () => [
+      {
         key: 'category',
-        label: t.audit.category,
-        value: getAuditCategoryMeta(categoryFilter, locale).label,
-        onRemove: () => updateParams({ category: null, action: null, page: null }),
-      })
-    }
-    if (actionFilter) {
-      chips.push({
+        label: t.audit.filterCategory,
+        control: 'select',
+        value: categoryFilter,
+        defaultValue: '',
+        options: categoryOptions,
+      },
+      {
         key: 'action',
-        label: t.audit.action,
-        value: getAuditActionMeta(actionFilter, locale).label,
-        onRemove: () => updateParams({ action: null, page: null }),
-      })
-    }
-    if (resultFilter) {
-      chips.push({
+        label: t.audit.filterAction,
+        control: 'select',
+        value: actionFilter,
+        defaultValue: '',
+        options: actionOptions,
+      },
+      {
         key: 'result',
-        label: t.audit.result,
-        value: getAuditResultMeta(resultFilter, locale).label,
-        onRemove: () => updateParams({ result: null, page: null }),
-      })
-    }
-    if (queryFilter.trim()) {
-      chips.push({
-        key: 'q',
-        label: t.audit.summary,
-        value: queryFilter.trim(),
-        onRemove: () => updateParams({ q: null, page: null }),
-      })
-    }
-    return chips
-  }, [actionFilter, categoryFilter, locale, queryFilter, resultFilter, t.audit, updateParams])
+        label: t.audit.filterResult,
+        control: 'select',
+        value: resultFilter,
+        defaultValue: '',
+        options: resultOptions,
+      },
+      createDateRangeFilterField({
+        sinceIso: sinceParam,
+        untilIso: untilParam,
+        locale,
+        onChange: ({ since, until }) => updateParams({ since, until, page: null }),
+      }),
+    ],
+    [
+      actionFilter,
+      actionOptions,
+      categoryFilter,
+      categoryOptions,
+      locale,
+      resultFilter,
+      resultOptions,
+      sinceParam,
+      t.audit,
+      untilParam,
+      updateParams,
+    ],
+  )
 
   const columns = useMemo<DataTableColumn<SecurityAuditLog>[]>(
     () => [
@@ -177,6 +219,7 @@ export function SecurityAuditPage() {
         key: 'time',
         label: t.audit.time,
         pinned: true,
+        sortable: true,
         cellClassName: 'whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums',
         render: (rec) => (
           <time dateTime={rec.created_at} title={formatDateTime(rec.created_at, locale)}>
@@ -187,6 +230,7 @@ export function SecurityAuditPage() {
       {
         key: 'category',
         label: t.audit.category,
+        sortable: true,
         cellClassName: 'whitespace-nowrap',
         render: (rec) => {
           const meta = getAuditCategoryMeta(rec.category, locale)
@@ -196,6 +240,7 @@ export function SecurityAuditPage() {
       {
         key: 'action',
         label: t.audit.action,
+        sortable: true,
         cellClassName: 'whitespace-nowrap',
         render: (rec) => {
           const meta = getAuditActionMeta(rec.action, locale)
@@ -209,6 +254,7 @@ export function SecurityAuditPage() {
       {
         key: 'result',
         label: t.audit.result,
+        sortable: true,
         cellClassName: 'whitespace-nowrap',
         render: (rec) => {
           const meta = getAuditResultMeta(rec.result, locale)
@@ -222,6 +268,7 @@ export function SecurityAuditPage() {
       {
         key: 'actor',
         label: t.audit.actor,
+        sortable: true,
         cellClassName: 'whitespace-nowrap',
         render: (rec) => {
           const typeLabel = getAuditActorTypeLabel(rec.actor_type, locale)
@@ -265,7 +312,7 @@ export function SecurityAuditPage() {
                 type="button"
                 onClick={() => void copyRequestId(rec.request_id!)}
                 aria-label={`${t.audit.copyRequestId} ${rec.request_id}`}
-                className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2 py-0.5 font-mono text-[11px] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2 py-0.5 font-mono text-[11px] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors"
               >
                 <span>{shortRequestId(rec.request_id)}</span>
                 {copied ? <Check className="h-3 w-3 text-[var(--app-success)]" /> : <Copy className="h-3 w-3" />}
@@ -306,43 +353,55 @@ export function SecurityAuditPage() {
       <PageHeader
         title={t.audit.title}
         description={t.audit.subtitle}
-        actions={<Badge variant="neutral">{t.audit.totalCount.replace('{count}', String(total))}</Badge>}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <RealtimePauseBanner />
+            <Badge variant="neutral">{t.audit.totalCount.replace('{count}', String(total))}</Badge>
+          </div>
+        }
       />
 
       <AppListPanel
         toolbar={
-          <AppListFilterToolbar
-            searchValue={queryFilter}
-            onSearchChange={(val) => updateParams({ q: val, page: null })}
+          <AppAdaptiveFilterToolbar
+            label={t.audit.filterCategory}
+            fields={filterFields}
+            onFieldChange={(key, val) => {
+              const s = typeof val === 'string' ? val : ''
+              if (key === 'category') updateParams({ category: s || null, action: null, page: null })
+              else if (key === 'action') updateParams({ action: s || null, page: null })
+              else if (key === 'result') updateParams({ result: s || null, page: null })
+              else if (key === 'dateRange' && !s) updateParams({ since: null, until: null, page: null })
+            }}
+            searchValue={queryInput}
+            onSearchChange={(val) => {
+              setQueryInput(val)
+              updateParams({ q: val || null, page: null })
+            }}
             searchPlaceholder={t.audit.searchPlaceholder}
-            filters={
-              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 w-full lg:w-auto min-w-0">
-                <AppSelect
-                  layout="compact"
-                  value={categoryFilter}
-                  onValueChange={(v) => updateParams({ category: v || null, action: null, page: null })}
-                  ariaLabel={t.audit.filterCategory}
-                  options={categoryOptions}
+            trailing={
+              <div className="flex items-center gap-1.5">
+                <ExportMenuButton
+                  locale={locale}
+                  disabled={items.length === 0}
+                  onExportCsv={() => exportAudit('csv', items)}
+                  onExportJson={() => exportAudit('json', items)}
                 />
-                <AppSelect
-                  layout="compact"
-                  value={actionFilter}
-                  onValueChange={(v) => updateParams({ action: v || null, page: null })}
-                  ariaLabel={t.audit.filterAction}
-                  options={actionOptions}
-                />
-                <AppSelect
-                  layout="compact"
-                  value={resultFilter}
-                  onValueChange={(v) => updateParams({ result: v || null, page: null })}
-                  ariaLabel={t.audit.filterResult}
-                  options={resultOptions}
-                />
+                <AppTableColumnSettings controller={columnSettings} hideBelow="lg" />
               </div>
             }
-            trailing={<AppTableColumnSettings controller={columnSettings} hideBelow="lg" />}
-            appliedFilters={appliedFilters}
-            onResetAll={() => updateParams({ q: null, category: null, action: null, result: null, page: null })}
+            onResetAll={() => {
+              setQueryInput('')
+              updateParams({
+                q: null,
+                category: null,
+                action: null,
+                result: null,
+                since: null,
+                until: null,
+                page: null,
+              })
+            }}
           />
         }
       >
@@ -352,81 +411,30 @@ export function SecurityAuditPage() {
             columnSettings={columnSettings}
             rows={items}
             rowKey={(rec) => rec.id}
+            sort={sort ?? undefined}
+            onSortChange={(key, direction) => setSort({ key, direction })}
+            selection={tableSelection}
             loading={isLoading || !authResolved}
             error={isError ? t.dataTable.errorTitle : undefined}
             onRetry={() => void refetch()}
             empty={<EmptyState icon={ShieldCheck} title={t.audit.empty} />}
+            responsiveBreakpoint="md"
             mobileCardsTestId="security-audit-mobile-cards"
-            renderMobileCard={(rec) => {
-              const catMeta = getAuditCategoryMeta(rec.category, locale)
-              const actMeta = getAuditActionMeta(rec.action, locale)
-              const resMeta = getAuditResultMeta(rec.result, locale)
-              const actorTypeLabel = getAuditActorTypeLabel(rec.actor_type, locale)
-              return (
-                <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center flex-wrap gap-1.5 min-w-0">
-                      <Badge variant={actMeta.tone}>{actMeta.label}</Badge>
-                      <Badge variant={catMeta.tone}>{catMeta.label}</Badge>
-                      <Badge variant={resMeta.tone} dot>
-                        {resMeta.label}
-                      </Badge>
-                    </div>
-                    <time
-                      dateTime={rec.created_at}
-                      className="text-[11px] text-[var(--app-fg-faint)] tabular-nums shrink-0"
-                      title={formatDateTime(rec.created_at, locale)}
-                    >
-                      {formatRelativeTime(rec.created_at, locale)}
-                    </time>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[var(--app-fg-muted)]">
-                    {rec.actor_type === 'system' && !rec.actor_name ? (
-                      <Badge variant="neutral" className="text-[10px]">
-                        {actorTypeLabel}
-                      </Badge>
-                    ) : (
-                      <>
-                        <span className="font-semibold text-[var(--app-fg)]">
-                          {rec.actor_name ? `@${rec.actor_name}` : actorTypeLabel}
-                        </span>
-                        <Badge variant="neutral" className="text-[10px]">
-                          {actorTypeLabel}
-                        </Badge>
-                      </>
-                    )}
-                    {(rec.target_type || rec.target_id) && <span className="break-all">{formatTarget(rec)}</span>}
-                    {rec.ip_address && <span className="tabular-nums">{rec.ip_address}</span>}
-                    {rec.request_id && (
-                      <Tooltip content={`${t.audit.copyRequestId}: ${rec.request_id}`} side="top">
-                        <button
-                          type="button"
-                          onClick={() => void copyRequestId(rec.request_id!)}
-                          aria-label={`${t.audit.copyRequestId} ${rec.request_id}`}
-                          className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
-                        >
-                          <span>{shortRequestId(rec.request_id)}</span>
-                          {copiedReqId === rec.request_id ? (
-                            <Check className="h-3 w-3 text-[var(--app-success)]" />
-                          ) : (
-                            <Copy className="h-3 w-3" />
-                          )}
-                        </button>
-                      </Tooltip>
-                    )}
-                  </div>
-                  <AuditMetadataCell
-                    id={rec.id}
-                    summary={resolveLocalizedMessage(rec.summary_key, rec.summary_params, rec.summary, locale)}
-                    metadataJson={rec.metadata_json}
-                  />
-                </article>
-              )
-            }}
+            renderMobileCard={(rec) => (
+              <SecurityAuditMobileCard record={rec} locale={locale} formatTarget={formatTarget} />
+            )}
             pagination={buildPagination(total)}
           />
         </div>
       </AppListPanel>
+
+      <ExportBatchBar
+        selectedCount={selectedKeys.length}
+        locale={locale}
+        onClear={clearSelection}
+        onExportJson={() => exportAudit('json', selectedRows.length > 0 ? selectedRows : items)}
+        onExportCsv={() => exportAudit('csv', selectedRows.length > 0 ? selectedRows : items)}
+      />
     </div>
   )
 }

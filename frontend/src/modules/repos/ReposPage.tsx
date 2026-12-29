@@ -1,34 +1,37 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ClipboardCheck, FolderGit2, Link2, RefreshCw } from 'lucide-react'
-import { api, type RepoDiagnostic } from '@/api/client'
 import {
+  AppAdaptiveFilterToolbar,
   AppDataTable,
-  AppListFilterToolbar,
+  AppFloatingBatchBar,
   AppListPanel,
   AppTableColumnSettings,
-  useTableColumnSettings,
-  type AppliedFilterChip,
-} from '@/components/data'
-import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { AppSelect, ConfirmDialog, EmptyState, PageHeader, Tooltip } from '@/components/ui/controls'
+  Button,
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  PageHeader,
+  Tooltip,
+  type AdaptiveFilterField,
+  type AppDataTableSort,
+} from '@gewuyou/gkit-ui'
+import { ClipboardCheck, FolderGit2, Link2, RefreshCw } from 'lucide-react'
+import { api, type RepoDiagnostic } from '@/api/client'
+import { resolveApiErrorMessage } from '@/api/clientError'
+import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
+import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
+import { sortRowsByAccessor, useDebouncedValue } from '@/lib/tableExport'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn, formatDateTime } from '@/lib/utils'
-import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { LinkRepoDialog } from './LinkRepoDialog'
-import { createRepoColumns } from './repoColumns'
+import { createRepoColumns, exportRepoDiagnostics, filterAndCountRepos, isRepoUnprotected } from './repoColumns'
 import { RepoMobileCard, RepoSummaryCards } from './RepoDiagnosticsWidgets'
 import { RepoOnboardingDialog } from './RepoOnboardingDialog'
 
 type RepoStatusFilter = 'all' | 'managed' | 'unprotected' | 'batch_pending'
-
-function isRepoUnprotected(r: RepoDiagnostic): boolean {
-  return !(r.has_branch_protection && r.status_check_enabled && r.block_on_outdated_branch)
-}
 
 export function ReposPage() {
   const { locale, showToast } = useUIStore()
@@ -38,17 +41,39 @@ export function ReposPage() {
   const { can } = useAuthCapabilities()
   const canWriteRepos = can('repos.write')
   const canLinkRepos = can('repos.write') && can('policies.write')
-
-  const [query, setQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState<RepoStatusFilter>('all')
-  const [poolFilter, setPoolFilter] = useState('')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [queryInput, setQueryInput] = useState(() => searchParams.get('q') ?? '')
+  const debouncedQuery = useDebouncedValue(queryInput, 200)
+  const statusFilter = (searchParams.get('status') as RepoStatusFilter) || 'all'
+  const poolFilter = searchParams.get('pool') ?? ''
+  const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'repo', direction: 'asc' })
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
+  const [selectedKeys, setSelectedKeys] = useState<(string | number)[]>([])
+  const [selectedRows, setSelectedRows] = useState<readonly RepoDiagnostic[]>([])
   const [linkOpen, setLinkOpen] = useState(false)
   const [unlinkTarget, setUnlinkTarget] = useState<string | null>(null)
   const [onboardingTarget, setOnboardingTarget] = useState<string | null>(null)
   const [recentlyLinked, setRecentlyLinked] = useState<string | null>(null)
   const onboardingTrigger = useRef<HTMLButtonElement | null>(null)
+
+  const updateFilterParams = useCallback(
+    (patch: Record<string, string | null>) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          for (const [k, v] of Object.entries(patch)) {
+            if (!v || (k === 'status' && v === 'all')) next.delete(k)
+            else next.set(k, v)
+          }
+          return next
+        },
+        { replace: true },
+      )
+      setPage(1)
+    },
+    [setSearchParams],
+  )
 
   const { data, dataUpdatedAt, isLoading, isFetching, isPlaceholderData, isError, refetch } = useQuery({
     queryKey: ['repos'],
@@ -88,6 +113,24 @@ export function ReposPage() {
     onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
+  const runBulkRepoAction = useMutation({
+    mutationFn: async ({ mode, targets }: { mode: 'sync' | 'batch'; targets: readonly RepoDiagnostic[] }) => {
+      for (const r of targets) {
+        const [owner, repo] = r.full_name.split('/')
+        if (mode === 'sync') await api.syncRepoLabels(owner, repo)
+        else await api.enableRepoBatchPrerequisites(owner, repo)
+      }
+      return { mode, count: targets.length }
+    },
+    onSuccess: ({ mode, count }) => {
+      setSelectedKeys([])
+      const msg = mode === 'sync' ? t.p1.bulkSyncLabelsDone : t.p1.bulkEnableBatchDone
+      showToast('success', msg.replace('{count}', String(count)))
+      void qc.invalidateQueries({ queryKey: ['repos'] })
+    },
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
+  })
+
   const unlinkMut = useMutation({
     mutationFn: (fullName: string) => {
       const [owner, repo] = fullName.split('/')
@@ -113,33 +156,23 @@ export function ReposPage() {
     return [{ value: '', label: t.repos.filterPoolAll }, ...names.map((name) => ({ value: name, label: name }))]
   }, [repos, t.repos.filterPoolAll])
 
-  const searchAndPoolMatched = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return repos.filter((r) => {
-      if (poolFilter && (r.pool_name || '') !== poolFilter) return false
-      if (!q) return true
-      return r.full_name.toLowerCase().includes(q) || (r.pool_name || '').toLowerCase().includes(q)
-    })
-  }, [repos, query, poolFilter])
+  const { filtered: statusFiltered, counts: filterCounts } = useMemo(
+    () => filterAndCountRepos(repos, debouncedQuery, poolFilter, statusFilter),
+    [repos, debouncedQuery, poolFilter, statusFilter],
+  )
 
-  const filterCounts = useMemo(() => {
-    let managed = 0
-    let unprotected = 0
-    let batchPending = 0
-    for (const r of searchAndPoolMatched) {
-      if (r.managed) managed += 1
-      if (isRepoUnprotected(r)) unprotected += 1
-      if (!r.batch_compatible) batchPending += 1
-    }
-    return { all: searchAndPoolMatched.length, managed, unprotected, batch_pending: batchPending }
-  }, [searchAndPoolMatched])
-
-  const filtered = useMemo(() => {
-    if (statusFilter === 'managed') return searchAndPoolMatched.filter((r) => r.managed)
-    if (statusFilter === 'unprotected') return searchAndPoolMatched.filter(isRepoUnprotected)
-    if (statusFilter === 'batch_pending') return searchAndPoolMatched.filter((r) => !r.batch_compatible)
-    return searchAndPoolMatched
-  }, [searchAndPoolMatched, statusFilter])
+  const filtered = useMemo(
+    () =>
+      sortRowsByAccessor(statusFiltered, sort, {
+        repo: (r) => r.full_name,
+        enrollment: (r) => (r.managed ? 1 : 0),
+        branch: (r) => r.default_branch,
+        pool: (r) => r.pool_name ?? '',
+        protection: (r) => (isRepoUnprotected(r) ? 0 : 1),
+        approvals: (r) => r.required_approvals ?? 0,
+      }),
+    [statusFiltered, sort],
+  )
 
   const statusChips = useMemo(
     () => [
@@ -159,44 +192,31 @@ export function ReposPage() {
     setOnboardingTarget(fullName)
   }, [])
 
-  const appliedFilters = useMemo<AppliedFilterChip[]>(() => {
-    const chips: AppliedFilterChip[] = []
-    if (query.trim()) {
-      chips.push({
-        key: 'query',
-        label: t.repos.repo,
-        value: query.trim(),
-        onRemove: () => {
-          setQuery('')
-          setPage(1)
-        },
-      })
-    }
-    if (poolFilter) {
-      chips.push({
-        key: 'pool',
-        label: t.repos.pool,
-        value: poolFilter,
-        onRemove: () => {
-          setPoolFilter('')
-          setPage(1)
-        },
-      })
-    }
-    if (statusFilter !== 'all') {
-      const match = statusChips.find((c) => c.id === statusFilter)
-      chips.push({
-        key: 'status',
-        label: t.repos.colEnrollmentStatus,
-        value: match ? match.label : statusFilter,
-        onRemove: () => {
-          setStatusFilter('all')
-          setPage(1)
-        },
-      })
-    }
-    return chips
-  }, [poolFilter, query, statusChips, statusFilter, t.repos.colEnrollmentStatus, t.repos.pool, t.repos.repo])
+  const exportRepos = useCallback(
+    (format: 'csv' | 'json', subset: readonly RepoDiagnostic[]) => {
+      if (subset.length === 0) return
+      exportRepoDiagnostics(format, subset)
+      showToast('success', t.p1.exportedToast.replace('{count}', String(subset.length)))
+    },
+    [showToast, t.p1.exportedToast],
+  )
+
+  const filterFields = useMemo<AdaptiveFilterField[]>(
+    () =>
+      poolFilterOptions.length > 1
+        ? [
+            {
+              key: 'pool',
+              label: t.repos.pool,
+              control: 'select',
+              value: poolFilter,
+              defaultValue: '',
+              options: poolFilterOptions,
+            },
+          ]
+        : [],
+    [poolFilter, poolFilterOptions, t.repos.pool],
+  )
 
   const columns = useMemo(
     () =>
@@ -278,42 +298,36 @@ export function ReposPage() {
 
       <AppListPanel
         toolbar={
-          <AppListFilterToolbar
-            searchValue={query}
+          <AppAdaptiveFilterToolbar
+            label={t.repos.filterLabel}
+            fields={filterFields}
+            onFieldChange={(key, val) => {
+              if (key === 'pool') updateFilterParams({ pool: typeof val === 'string' ? val : null })
+            }}
+            searchValue={queryInput}
             onSearchChange={(val) => {
-              setQuery(val)
-              setPage(1)
+              setQueryInput(val)
+              updateFilterParams({ q: val || null })
             }}
             searchPlaceholder={t.repos.searchPlaceholder}
-            filters={
-              poolFilterOptions.length > 1 ? (
-                <AppSelect
-                  layout="compact"
-                  value={poolFilter}
-                  onValueChange={(v) => {
-                    setPoolFilter(v)
-                    setPage(1)
-                  }}
-                  options={poolFilterOptions}
-                  ariaLabel={t.repos.pool}
-                />
-              ) : undefined
-            }
             quickFilters={statusChips}
             activeQuickFilter={statusFilter}
-            onQuickFilterChange={(id) => {
-              setStatusFilter(id as RepoStatusFilter)
-              setPage(1)
-            }}
+            onQuickFilterChange={(id) => updateFilterParams({ status: id })}
             quickFilterAriaLabel={t.repos.filterLabel}
-            countBadge={data ? `${filtered.length} / ${repos.length}` : undefined}
-            trailing={<AppTableColumnSettings controller={columnSettings} hideBelow="lg" />}
-            appliedFilters={appliedFilters}
+            trailing={
+              <div className="flex items-center gap-1.5">
+                <ExportMenuButton
+                  locale={locale}
+                  disabled={filtered.length === 0}
+                  onExportCsv={() => exportRepos('csv', filtered)}
+                  onExportJson={() => exportRepos('json', filtered)}
+                />
+                <AppTableColumnSettings controller={columnSettings} hideBelow="lg" />
+              </div>
+            }
             onResetAll={() => {
-              setQuery('')
-              setPoolFilter('')
-              setStatusFilter('all')
-              setPage(1)
+              setQueryInput('')
+              updateFilterParams({ q: null, pool: null, status: null })
             }}
           />
         }
@@ -324,10 +338,19 @@ export function ReposPage() {
             columnSettings={columnSettings}
             rows={filtered}
             rowKey={(r) => r.full_name}
+            sort={sort ?? undefined}
+            onSortChange={(key, direction) => setSort({ key, direction })}
+            selection={{
+              selectedKeys,
+              onSelectionChange: setSelectedKeys,
+              onSelectedRowsChange: setSelectedRows,
+              preserveOffPage: true,
+            }}
             loading={isLoading}
             error={isError && !data ? t.repos.snapshotLoadFailed : undefined}
             onRetry={() => void refetch()}
             empty={<EmptyState icon={FolderGit2} title={t.repos.empty} />}
+            responsiveBreakpoint="md"
             mobileCardsTestId="repos-mobile-cards"
             renderMobileCard={(r) => (
               <RepoMobileCard
@@ -357,6 +380,39 @@ export function ReposPage() {
           />
         </div>
       </AppListPanel>
+
+      <AppFloatingBatchBar
+        visible={selectedKeys.length > 0}
+        selectionLabel={t.p1.bulkSelected.replace('{count}', String(selectedKeys.length))}
+        onClear={() => setSelectedKeys([])}
+        clearLabel={t.p1.bulkClear}
+        primaryAction={
+          canWriteRepos
+            ? {
+                label: t.p1.bulkSyncLabels.replace('{count}', String(selectedRows.length)),
+                loading: runBulkRepoAction.isPending,
+                onClick: () => runBulkRepoAction.mutate({ mode: 'sync', targets: selectedRows }),
+              }
+            : undefined
+        }
+        secondaryActions={[
+          ...(canWriteRepos
+            ? [
+                {
+                  key: 'bulk-batch',
+                  label: t.p1.bulkEnableBatch,
+                  loading: runBulkRepoAction.isPending,
+                  onClick: () => runBulkRepoAction.mutate({ mode: 'batch', targets: selectedRows }),
+                },
+              ]
+            : []),
+          {
+            key: 'bulk-export',
+            label: t.p1.bulkExportSelected,
+            onClick: () => exportRepos('csv', selectedRows),
+          },
+        ]}
+      />
 
       {canLinkRepos && (
         <LinkRepoDialog

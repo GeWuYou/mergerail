@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { api, type UpdateInfoResponse } from '@/api/client'
-import { TooltipProvider } from '@/components/ui/controls'
+import { TooltipProvider } from '@gewuyou/gkit-ui'
 import { UpdateDialog } from './UpdateDialog'
 import { useUIStore } from '@/stores/uiStore'
 

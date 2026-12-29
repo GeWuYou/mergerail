@@ -3,11 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Bot, Globe, Laptop, Terminal, Trash2 } from 'lucide-react'
 import { api, type AuthSessionView, type UserRole } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { DomainCard } from '@/components/ui/card'
-import { ConfirmDialog, EmptyState, Skeleton } from '@/components/ui/controls'
-import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
+import { AppErrorFeedback, Badge, Button, ConfirmDialog, DomainCard, EmptyState, Skeleton } from '@gewuyou/gkit-ui'
 import { formatDateOnly, formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -53,7 +49,7 @@ export function AccessSessionsTab({ sessions, isLoading, isError, onRetry, roleL
     <>
       <DomainCard title={t.access.tabSessions} icon={Laptop}>
         {isError ? (
-          <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
+          <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
         ) : isLoading ? (
           <div className="space-y-2.5">
             <Skeleton className="h-20 w-full rounded-xl" />

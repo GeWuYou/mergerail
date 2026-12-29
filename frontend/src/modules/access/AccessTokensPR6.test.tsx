@@ -115,7 +115,7 @@ describe('AccessControlPage PR 6 token allowed_repos and rotation', () => {
     // Rotate active token -> confirm -> reveal rotated secret once
     const rotateButtons = screen.getAllByRole('button', { name: 'Rotate' })
     fireEvent.click(rotateButtons[0])
-    const dialog = await screen.findByRole('dialog')
+    const dialog = await screen.findByRole('alertdialog')
     const confirmBtn = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent?.includes('Rotate'))
     expect(confirmBtn).toBeTruthy()
     fireEvent.click(confirmBtn as HTMLButtonElement)

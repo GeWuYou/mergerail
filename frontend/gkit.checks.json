@@ -1,0 +1,92 @@
+{
+  "includeGKitBaseTokens": true,
+  "requireLocalSkeletonFile": false,
+  "themeTokens": {
+    "includeGKitBaseTokens": true,
+    "extraRequiredTokens": [
+      "--app-chart-merged",
+      "--app-chart-updates",
+      "--app-chart-updates-soft",
+      "--app-chart-updates-border",
+      "--app-chart-ejected",
+      "--app-chart-saved-ci",
+      "--app-chart-timeout",
+      "--app-chart-missing",
+      "--app-chart-push",
+      "--app-chart-rejected",
+      "--app-chart-neutral",
+      "--app-auth-card-bg",
+      "--app-auth-card-border",
+      "--app-auth-card-shadow"
+    ]
+  },
+  "designTokens": {
+    "tokenAuthorityFiles": ["src/styles/tokens.css", "src/index.css"],
+    "exemptPatterns": ["src/components/layout/AuthParticleStage.tsx"]
+  },
+  "a11y": {
+    "buttonTags": ["button", "Button"],
+    "forbidNestedTooltipProvider": true,
+    "tooltipProviderRootFiles": ["src/app/App.tsx", "src/components/layout/AuthGate.tsx"]
+  },
+  "skeleton": {
+    "requireLocalSkeletonFile": false,
+    "exemptPrefixes": ["src/components/ui/"]
+  },
+  "ui": {
+    "allowedDateTimeFiles": ["src/lib/utils.ts"],
+    "allowedPaginationFiles": []
+  },
+  "boundaries": {
+    "detectCycles": true,
+    "ignoreTypeOnlyCycles": true,
+    "generatedDirs": ["src/api/generated"],
+    "allowedGeneratedImporters": ["src/api/"],
+    "rules": [
+      {
+        "name": "three-lazy-only",
+        "from": [
+          "src/app/",
+          "src/api/",
+          "src/lib/",
+          "src/modules/",
+          "src/stores/",
+          "src/components/ui/",
+          "src/components/data/",
+          "src/components/charts/",
+          "src/components/branding/"
+        ],
+        "forbidImportsFrom": ["three", "src/components/layout/AuthParticleStage"],
+        "message": "three.js and AuthParticleStage must remain strictly React.lazy-loaded"
+      },
+      {
+        "name": "ui-layer-isolation",
+        "from": ["src/components/ui/", "src/components/data/"],
+        "forbidImportsFrom": ["src/modules/", "src/api/"],
+        "message": "Shared UI/data primitives cannot depend on src/modules/ or src/api/"
+      },
+      {
+        "name": "lib-layer-isolation",
+        "from": ["src/lib/"],
+        "forbidImportsFrom": ["src/modules/"],
+        "message": "Shared utilities in src/lib/ cannot depend on src/modules/"
+      }
+    ]
+  },
+  "fileSize": {
+    "defaultMaxLines": 450,
+    "includeExtensions": [".ts", ".tsx"],
+    "exemptPrefixes": ["src/api/generated/", "src/locales/"]
+  },
+  "performanceBudget": {
+    "requireDist": true,
+    "maxEntryJsGzipKb": 250,
+    "maxEntryCssGzipKb": 22,
+    "maxAsyncChunkGzipKb": 175,
+    "forbiddenEntryChunkFragments": ["AuthParticleStage", "three", "echarts"],
+    "forbiddenEntryCodeTokens": ["WebGLRenderer"]
+  },
+  "mockExclusion": {
+    "scanDist": true
+  }
+}

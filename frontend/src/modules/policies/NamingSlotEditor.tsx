@@ -8,9 +8,7 @@ import {
   type NamingSource,
   type NamingVariableSpec,
 } from '@/api/naming'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Input, Label, Tooltip } from '@/components/ui/controls'
+import { Badge, Button, Input, Label, Tooltip } from '@gewuyou/gkit-ui'
 import type { getMessages, Locale } from '@/locales'
 import { getNamingErrorCopy, getNamingSlotCopy, getNamingVariableDesc } from '@/locales/namingPresentation'
 

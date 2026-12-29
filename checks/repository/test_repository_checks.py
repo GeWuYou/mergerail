@@ -264,7 +264,7 @@ class LocalValidationTests(unittest.TestCase):
             REPO_ROOT,
             files=[
                 "backend/internal/requestid/middleware.go",
-                "frontend/src/components/data/AppDataTable.tsx",
+                "frontend/src/components/data/useTableColumnSettings.ts",
                 "docs/README.md",
                 "registries/frontend-shared-assets.json",
                 "Justfile",

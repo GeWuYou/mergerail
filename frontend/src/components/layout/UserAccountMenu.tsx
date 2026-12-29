@@ -1,22 +1,34 @@
 import { useNavigate } from 'react-router-dom'
 import { ChevronDown, Fingerprint, KeyRound, Laptop, LogOut, Shield } from 'lucide-react'
-import type { UserProfile, UserRole } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import {
+  AppAvatar,
+  Badge,
+  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { UserAvatar } from '@/components/ui/UserAvatar'
+} from '@gewuyou/gkit-ui'
+import type { UserProfile, UserRole } from '@/api/client'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
 export interface UserAccountMenuProps {
   user?: UserProfile
   onLogout: () => void | Promise<void>
+}
+
+export function getUserInitials(displayName?: string | null, username?: string | null): string {
+  const source = (displayName || username || '').trim()
+  if (!source) return '?'
+  const parts = source.split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) {
+    return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase()
+  }
+  const chars = Array.from(source)
+  if (chars.length <= 2) return source.toUpperCase()
+  return `${chars[0]}${chars[1]}`.toUpperCase()
 }
 
 export function UserAccountMenu({ user, onLogout }: UserAccountMenuProps) {
@@ -27,6 +39,7 @@ export function UserAccountMenu({ user, onLogout }: UserAccountMenuProps) {
   const displayName = (user?.display_name || user?.username || t.access.roleAdmin).trim()
   const username = user?.username || 'admin'
   const role: UserRole = user?.role ?? 'admin'
+  const initials = getUserInitials(user?.display_name, username)
 
   const roleLabel =
     role === 'admin'
@@ -56,7 +69,7 @@ export function UserAccountMenu({ user, onLogout }: UserAccountMenuProps) {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm" aria-label={t.nav.accountMenu} className="h-9 gap-2 px-1.5 sm:px-2">
-          <UserAvatar size="sm" avatarUrl={user?.avatar_url} displayName={user?.display_name} username={username} />
+          <AppAvatar size="sm" src={user?.avatar_url} alt={displayName} fallback={initials} />
           <span className="hidden sm:inline max-w-[120px] truncate text-xs font-medium text-[var(--app-fg)]">
             {displayName}
           </span>
@@ -65,7 +78,7 @@ export function UserAccountMenu({ user, onLogout }: UserAccountMenuProps) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64 p-1.5">
         <div className="flex items-center gap-2.5 px-2 py-2">
-          <UserAvatar size="md" avatarUrl={user?.avatar_url} displayName={user?.display_name} username={username} />
+          <AppAvatar size="md" src={user?.avatar_url} alt={displayName} fallback={initials} />
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="text-sm font-semibold text-[var(--app-fg)] truncate">{displayName}</div>
             <div className="text-xs font-mono text-[var(--app-fg-muted)] truncate">@{username}</div>

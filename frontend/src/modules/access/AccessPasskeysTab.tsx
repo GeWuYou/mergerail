@@ -3,11 +3,17 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, Fingerprint, Pencil, Trash2, X } from 'lucide-react'
 import { api, type PasskeyView } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { DomainCard } from '@/components/ui/card'
-import { ConfirmDialog, EmptyState, Input, Label, Skeleton } from '@/components/ui/controls'
-import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
+import {
+  AppErrorFeedback,
+  Badge,
+  Button,
+  ConfirmDialog,
+  DomainCard,
+  EmptyState,
+  Input,
+  Label,
+  Skeleton,
+} from '@gewuyou/gkit-ui'
 import { formatRelativeTime } from '@/lib/utils'
 import { createPasskeyCredential, formatWebAuthnError, isPasskeySupported, suggestPasskeyName } from '@/lib/webauthn'
 import { getMessages } from '@/locales'
@@ -113,7 +119,7 @@ export function AccessPasskeysTab({ passkeys, isLoading, isError, onRetry }: Acc
 
       <DomainCard title={t.access.tabPasskeys} icon={Fingerprint}>
         {isError ? (
-          <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
+          <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
         ) : isLoading ? (
           <div className="space-y-2.5">
             <Skeleton className="h-16 w-full rounded-xl" />

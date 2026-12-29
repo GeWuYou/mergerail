@@ -1,11 +1,35 @@
 import type { ReactNode } from 'react'
 import { RefreshCw, Trash2 } from 'lucide-react'
 import type { APITokenView, UserRole } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Badge, Button } from '@gewuyou/gkit-ui'
+import { exportRowsAsCsv, exportRowsAsJson } from '@/lib/tableExport'
 import { cn, formatDateOnly, formatRelativeTime } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { getTokenStatus, type TokenHealthStatus } from './rbacCatalog'
+
+export function getTokenStatusDotClass(status: TokenHealthStatus): string {
+  if (status === 'active') return 'bg-[var(--app-success)]'
+  if (status === 'expiring') return 'bg-[var(--app-warning)]'
+  if (status === 'expired') return 'bg-[var(--app-danger)]'
+  return 'bg-[var(--app-fg-faint)]'
+}
+
+export function getTokenRoleBadgeVariant(role: UserRole): 'primary' | 'info' | 'neutral' {
+  return role === 'admin' ? 'primary' : role === 'operator' ? 'info' : 'neutral'
+}
+
+export function exportApiTokensRows(format: 'csv' | 'json', tokens: readonly APITokenView[]): void {
+  if (format === 'json') {
+    exportRowsAsJson('mergerail-api-tokens.json', tokens)
+    return
+  }
+  exportRowsAsCsv('mergerail-api-tokens.csv', tokens, [
+    { key: 'name', header: 'Name', value: (tok) => tok.name },
+    { key: 'prefix', header: 'Prefix', value: (tok) => tok.token_prefix },
+    { key: 'role', header: 'Role', value: (tok) => tok.role },
+    { key: 'expires_at', header: 'Expires', value: (tok) => tok.expires_at ?? '' },
+  ])
+}
 
 interface ServiceTokenMobileCardProps {
   token: APITokenView

@@ -1,31 +1,41 @@
 import { useCallback, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, History, RotateCcw } from 'lucide-react'
-import { api, type EjectCategory, type QueueHistoryItem } from '@/api/client'
-import { formatCandidateRef } from '@/lib/refs'
 import {
   AppDataTable,
+  AppFloatingBatchBar,
   AppListFilterToolbar,
   AppListPanel,
+  AppSelect,
   AppTableColumnSettings,
-  useTableColumnSettings,
+  Badge,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  type AppDataTableSort,
   type AppliedFilterChip,
   type DataTableColumn,
-} from '@/components/data'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { AppSelect, ConfirmDialog, EmptyState } from '@/components/ui/controls'
+} from '@gewuyou/gkit-ui'
+import { ExternalLink, History, RotateCcw } from 'lucide-react'
+import { api, type EjectCategory, type QueueHistoryItem } from '@/api/client'
+import { resolveApiErrorMessage } from '@/api/clientError'
+import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
+import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
+import { sortRowsByAccessor, useDebouncedValue, useTableSelection } from '@/lib/tableExport'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { useServerPageBounds } from '@/lib/useUrlPagination'
 import { cn, formatDateTime, formatDuration, formatRelativeTime, shortSha } from '@/lib/utils'
-import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
-import { PrTitleLink, QueueHistoryMobileCard } from './QueueHistoryMobileCard'
+import {
+  exportQueueHistoryRows,
+  PrTitleLink,
+  QueueHistoryMobileCard,
+  QueueHistoryOutcomeBadges,
+} from './QueueHistoryMobileCard'
 
 interface QueueHistoryTableProps {
   initialRepo?: string
@@ -50,18 +60,21 @@ export function QueueHistoryTable({
   const canOperate = can('queues.operate')
 
   const [repoFilter, setRepoFilter] = useState(initialRepo)
+  const debouncedRepo = useDebouncedValue(repoFilter, 250)
   const [stateFilter, setStateFilter] = useState(initialState)
   const [categoryFilter, setCategoryFilter] = useState(initialCategory)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
+  const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'completed', direction: 'desc' })
+  const { selectedKeys, selectedRows, clearSelection, tableSelection } = useTableSelection<QueueHistoryItem>()
   const [retryTarget, setRetryTarget] = useState<QueueHistoryItem | null>(null)
 
   const historyPollMs = useAdaptiveRefetchInterval(10_000)
   const { data, isLoading, isPlaceholderData, isError, refetch } = useQuery({
-    queryKey: ['queue-history', repoFilter, stateFilter, page, pageSize],
+    queryKey: ['queue-history', debouncedRepo, stateFilter, page, pageSize],
     queryFn: () =>
       api.listQueueHistory({
-        repo: repoFilter.trim() || undefined,
+        repo: debouncedRepo.trim() || undefined,
         state: stateFilter || undefined,
         limit: pageSize,
         offset: (page - 1) * pageSize,
@@ -69,6 +82,13 @@ export function QueueHistoryTable({
     placeholderData: keepPreviousData,
     refetchInterval: historyPollMs,
   })
+
+  const invalidateAfterRetry = () => {
+    void qc.invalidateQueries({ queryKey: ['queues'] })
+    void qc.invalidateQueries({ queryKey: ['queue-history'] })
+    void qc.invalidateQueries({ queryKey: ['overview'] })
+    void qc.invalidateQueries({ queryKey: ['analytics'] })
+  }
 
   const retryMut = useMutation({
     mutationFn: (item: QueueHistoryItem) => {
@@ -78,10 +98,7 @@ export function QueueHistoryTable({
     onSuccess: () => {
       setRetryTarget(null)
       showToast('success', t.queues.retrySuccess)
-      void qc.invalidateQueries({ queryKey: ['queues'] })
-      void qc.invalidateQueries({ queryKey: ['queue-history'] })
-      void qc.invalidateQueries({ queryKey: ['overview'] })
-      void qc.invalidateQueries({ queryKey: ['analytics'] })
+      invalidateAfterRetry()
     },
     onError: (e: Error) => {
       setRetryTarget(null)
@@ -89,13 +106,37 @@ export function QueueHistoryTable({
     },
   })
 
+  const bulkRetryMut = useMutation({
+    mutationFn: async (targets: QueueHistoryItem[]) => {
+      for (const item of targets) {
+        const [owner, repo] = splitRepo(item.repo_full_name)
+        await api.retryItem(owner, repo, item.pr_number)
+      }
+      return targets.length
+    },
+    onSuccess: (count) => {
+      clearSelection()
+      showToast('success', t.p1.bulkRetryDone.replace('{count}', String(count)))
+      invalidateAfterRetry()
+    },
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
+  })
+
   useServerPageBounds(page, pageSize, data?.total, setPage, isPlaceholderData)
   const rawItems = useMemo(() => data?.items ?? [], [data?.items])
-  const items = useMemo(
-    () => (categoryFilter ? rawItems.filter((item) => item.eject_category === categoryFilter) : rawItems),
-    [rawItems, categoryFilter],
-  )
+  const items = useMemo(() => {
+    const filtered = categoryFilter ? rawItems.filter((item) => item.eject_category === categoryFilter) : rawItems
+    return sortRowsByAccessor(filtered, sort, {
+      pr: (r) => r.pr_number,
+      result: (r) => r.state,
+      duration: (r) => r.lead_time_sec ?? -1,
+      updates: (r) => r.branch_update_count,
+      completed: (r) => r.completed_at,
+    })
+  }, [rawItems, categoryFilter, sort])
   const total = categoryFilter ? items.length : (data?.total ?? 0)
+
+  const selectedEjected = useMemo(() => selectedRows.filter((item) => item.state === 'EJECTED'), [selectedRows])
 
   const stateOptions = useMemo(
     () => [
@@ -105,6 +146,15 @@ export function QueueHistoryTable({
       { value: 'REMOVED', label: t.queues.historyStateRemoved },
     ],
     [t.queues],
+  )
+
+  const exportRows = useCallback(
+    (format: 'csv' | 'json', subset: readonly QueueHistoryItem[]) => {
+      if (subset.length === 0) return
+      exportQueueHistoryRows(format, subset)
+      showToast('success', t.p1.exportedToast.replace('{count}', String(subset.length)))
+    },
+    [showToast, t.p1.exportedToast],
   )
 
   const appliedFilters = useMemo<AppliedFilterChip[]>(() => {
@@ -144,50 +194,11 @@ export function QueueHistoryTable({
       })
     }
     return chips
-  }, [
-    categoryFilter,
-    locale,
-    repoFilter,
-    stateFilter,
-    stateOptions,
-    t.events.repo,
-    t.queues.historyColResult,
-    t.queues.historyFilterCategory,
-  ])
+  }, [categoryFilter, locale, repoFilter, stateFilter, stateOptions, t.events.repo, t.queues])
 
   const renderOutcomeBadges = useCallback(
-    (item: QueueHistoryItem) => {
-      const catMeta = item.state === 'EJECTED' ? getEjectCategoryMeta(item.eject_category, locale) : null
-      return (
-        <div className="flex items-center flex-wrap gap-1.5">
-          {item.state === 'MERGED' ? (
-            <Badge variant={item.merged_by_queue ? 'success' : 'neutral'}>
-              {item.merged_by_queue ? t.queues.historyMergedQueue : t.queues.historyMergedExt}
-            </Badge>
-          ) : item.state === 'EJECTED' ? (
-            <>
-              <Badge variant="danger">{t.queues.historyStateEjected}</Badge>
-              {catMeta && <Badge variant="warning">{catMeta.label}</Badge>}
-            </>
-          ) : (
-            <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
-          )}
-          {item.batch_id && (
-            <Badge variant="primary">
-              {t.queues.batchHistoryBadge.replace('{ref}', formatCandidateRef(item.batch_id))}
-            </Badge>
-          )}
-        </div>
-      )
-    },
-    [
-      locale,
-      t.queues.batchHistoryBadge,
-      t.queues.historyMergedExt,
-      t.queues.historyMergedQueue,
-      t.queues.historyStateEjected,
-      t.queues.historyStateRemoved,
-    ],
+    (item: QueueHistoryItem) => <QueueHistoryOutcomeBadges item={item} locale={locale} />,
+    [locale],
   )
 
   const columns = useMemo<DataTableColumn<QueueHistoryItem>[]>(
@@ -196,6 +207,7 @@ export function QueueHistoryTable({
         key: 'pr',
         label: t.queues.historyColPR,
         pinned: true,
+        sortable: true,
         cellClassName: 'max-w-[340px]',
         render: (item) => (
           <>
@@ -218,6 +230,7 @@ export function QueueHistoryTable({
       {
         key: 'result',
         label: t.queues.historyColResult,
+        sortable: true,
         cellClassName: 'max-w-[260px]',
         render: (item) => (
           <>
@@ -240,6 +253,7 @@ export function QueueHistoryTable({
       {
         key: 'duration',
         label: t.queues.historyColDuration,
+        sortable: true,
         cellClassName: 'whitespace-nowrap',
         render: (item) => (
           <>
@@ -258,6 +272,7 @@ export function QueueHistoryTable({
       {
         key: 'updates',
         label: t.queues.historyColUpdates,
+        sortable: true,
         align: 'right',
         cellClassName: 'whitespace-nowrap text-xs tabular-nums text-[var(--app-fg-muted)]',
         render: (item) => item.branch_update_count,
@@ -265,6 +280,7 @@ export function QueueHistoryTable({
       {
         key: 'completed',
         label: t.queues.historyColCompleted,
+        sortable: true,
         cellClassName: 'whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums',
         render: (item) => (
           <time dateTime={item.completed_at} title={formatDateTime(item.completed_at, locale)}>
@@ -326,7 +342,17 @@ export function QueueHistoryTable({
               options={stateOptions}
             />
           }
-          trailing={<AppTableColumnSettings controller={columnSettings} hideBelow="lg" />}
+          trailing={
+            <div className="flex items-center gap-1.5">
+              <ExportMenuButton
+                locale={locale}
+                disabled={items.length === 0}
+                onExportCsv={() => exportRows('csv', items)}
+                onExportJson={() => exportRows('json', items)}
+              />
+              <AppTableColumnSettings controller={columnSettings} hideBelow="lg" />
+            </div>
+          }
           appliedFilters={appliedFilters}
           onResetAll={() => {
             setRepoFilter('')
@@ -343,10 +369,14 @@ export function QueueHistoryTable({
           columnSettings={columnSettings}
           rows={items}
           rowKey={(item) => item.id}
+          sort={sort ?? undefined}
+          onSortChange={(key, direction) => setSort({ key, direction })}
+          selection={tableSelection}
           loading={isLoading}
           error={isError ? t.dataTable.errorTitle : undefined}
           onRetry={() => void refetch()}
           empty={<EmptyState icon={History} title={t.queues.historyEmpty} />}
+          responsiveBreakpoint="md"
           mobileCardsTestId="queue-history-mobile-cards"
           renderMobileCard={(item) => (
             <QueueHistoryMobileCard
@@ -371,6 +401,29 @@ export function QueueHistoryTable({
           }}
         />
       </div>
+
+      <AppFloatingBatchBar
+        visible={selectedKeys.length > 0}
+        selectionLabel={t.p1.bulkSelected.replace('{count}', String(selectedKeys.length))}
+        onClear={clearSelection}
+        clearLabel={t.p1.bulkClear}
+        primaryAction={
+          canOperate && selectedEjected.length > 0
+            ? {
+                label: t.p1.bulkRetry.replace('{count}', String(selectedEjected.length)),
+                loading: bulkRetryMut.isPending,
+                onClick: () => bulkRetryMut.mutate(selectedEjected),
+              }
+            : undefined
+        }
+        secondaryActions={[
+          {
+            key: 'bulk-export',
+            label: t.p1.bulkExportSelected,
+            onClick: () => exportRows('csv', selectedRows.length > 0 ? selectedRows : items),
+          },
+        ]}
+      />
 
       <ConfirmDialog
         open={Boolean(retryTarget)}

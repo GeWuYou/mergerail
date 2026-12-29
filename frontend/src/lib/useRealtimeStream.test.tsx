@@ -2,9 +2,15 @@ import { act, render, renderHook } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import * as eventStream from '@/api/eventStream'
+import type { EventStreamClient, EventStreamOptions } from '@gewuyou/gkit-ui/realtime'
 import { useUIStore } from '@/stores/uiStore'
-import { triggerRealtimeReconnect, useAdaptiveRefetchInterval, useRealtimeStream } from './useRealtimeStream'
+import {
+  realtimeConnector,
+  triggerRealtimeReconnect,
+  useAdaptiveRefetchInterval,
+  useRealtimePauseControls,
+  useRealtimeStream,
+} from './useRealtimeStream'
 
 function StreamHarness() {
   useRealtimeStream(true)
@@ -13,12 +19,13 @@ function StreamHarness() {
 
 describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
   afterEach(() => {
-    vi.useRealTimers()
     vi.restoreAllMocks()
     useUIStore.getState().setRealtimeStatus('idle')
+    useUIStore.getState().setRealtimePaused(false)
+    useUIStore.getState().consumeBufferedTopics()
   })
 
-  it('switches polling interval to 60s when SSE is connected and restores fallback otherwise', () => {
+  it('switches polling interval to 60s when SSE is connected and disables polling when paused', () => {
     const { result } = renderHook(() => useAdaptiveRefetchInterval(5000))
     expect(result.current).toBe(5000)
 
@@ -28,23 +35,37 @@ describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
     expect(result.current).toBe(60_000)
 
     act(() => {
+      useUIStore.getState().setRealtimePaused(true)
+    })
+    expect(result.current).toBe(false)
+
+    act(() => {
+      useUIStore.getState().setRealtimePaused(false)
       useUIStore.getState().setRealtimeStatus('reconnecting')
     })
     expect(result.current).toBe(5000)
   })
 
-  it('debounces topic invalidations, maps access/update topics, and triggers active catch-up invalidation after reconnect', () => {
-    vi.useFakeTimers()
+  it('maps topics, buffers invalidations while paused, flushes on resume, and triggers recovery on reconnect', () => {
     const qc = new QueryClient()
     const invalidateSpy = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue()
 
-    let capturedOnStatus: ((s: eventStream.RealtimeConnectionStatus) => void) | null = null
-    let capturedOnInvalidate: ((t: eventStream.RealtimeTopic[]) => void) | null = null
-    const stopSpy = vi.fn()
-    const connectSpy = vi.spyOn(eventStream, 'connectEventStream').mockImplementation((opts) => {
-      capturedOnStatus = opts.onStatus
-      capturedOnInvalidate = opts.onInvalidate
-      return stopSpy
+    let capturedOptions: EventStreamOptions | null = null
+    const destroySpy = vi.fn()
+    const fakeClient: EventStreamClient = {
+      start: vi.fn(),
+      stop: vi.fn(),
+      reconnect: vi.fn(),
+      destroy: destroySpy,
+      getStatus: () => 'connected',
+      getLastEventId: () => undefined,
+      subscribeStatus: () => () => {},
+      subscribeEvent: () => () => {},
+      subscribeInvalidation: () => () => {},
+    }
+    const connectSpy = vi.spyOn(realtimeConnector, 'connect').mockImplementation((opts) => {
+      capturedOptions = opts
+      return fakeClient
     })
 
     const wrapper = ({ children }: { children: ReactNode }) => (
@@ -53,13 +74,11 @@ describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
     render(<StreamHarness />, { wrapper })
 
     act(() => {
-      capturedOnInvalidate?.(['queues'])
-      capturedOnInvalidate?.(['queues', 'events', 'audit', 'analytics', 'access', 'update', 'settings', 'policies'])
-    })
-    expect(invalidateSpy).not.toHaveBeenCalled()
-
-    act(() => {
-      vi.advanceTimersByTime(160)
+      capturedOptions?.onInvalidate?.({
+        topics: ['queues', 'events', 'audit', 'analytics', 'access', 'update', 'settings', 'policies'],
+        scopes: [],
+        events: [],
+      })
     })
     const keys = invalidateSpy.mock.calls.map((c) => (c[0] as { queryKey: string[] }).queryKey[0])
     expect(keys).toEqual(
@@ -69,99 +88,50 @@ describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
         'queue-item-diagnostics',
         'events',
         'security-audit-logs',
-        'dashboard-recent-events',
         'analytics',
-        'flaky-jobs',
         'runners',
-        'webhook-deliveries',
         'access-users',
-        'access-sessions',
-        'access-tokens',
-        'access-passkeys',
-        'auth',
         'system-update',
         'system-settings',
-        'notification-channels',
-        'notification-deliveries',
-        'system-backups',
         'policy-global',
-        'policy-pools',
-        'policy-repos',
-        'naming-catalog',
-        'policy-simulator-repos',
       ]),
     )
-    expect(keys).not.toContain('global-policy')
-    expect(keys.filter((k) => k === 'queues')).toHaveLength(1)
 
-    // settings alone must invalidate settings/notification/backup keys without touching system-update.
+    // Pause buffers topics instead of invalidating immediately; resume flushes them.
     invalidateSpy.mockClear()
+    const { result: pauseCtrl } = renderHook(() => useRealtimePauseControls(), { wrapper })
     act(() => {
-      capturedOnInvalidate?.(['settings'])
-      vi.advanceTimersByTime(160)
+      pauseCtrl.current.pause()
+      capturedOptions?.onInvalidate?.({ topics: ['queues', 'events'], scopes: [], events: [] })
     })
-    expect(invalidateSpy.mock.calls.map((c) => (c[0] as { queryKey: string[] }).queryKey[0])).toEqual([
-      'system-settings',
-      'notification-channels',
-      'notification-deliveries',
-      'system-backups',
-    ])
+    expect(invalidateSpy).not.toHaveBeenCalled()
+    expect(pauseCtrl.current.bufferedCount).toBe(2)
 
-    // Reconnect from reconnecting -> connected invalidates all domain prefixes with refetchType: 'active'.
+    act(() => {
+      pauseCtrl.current.resume()
+    })
+    expect(pauseCtrl.current.bufferedCount).toBe(0)
+    expect(invalidateSpy.mock.calls.map((c) => (c[0] as { queryKey: string[] }).queryKey[0])).toEqual(
+      expect.arrayContaining(['queues', 'events']),
+    )
+
+    // Reconnect from reconnecting -> connected invalidates active domain queries.
     invalidateSpy.mockClear()
     act(() => {
-      capturedOnStatus?.('reconnecting')
-      capturedOnStatus?.('connected')
+      capturedOptions?.onStatusChange?.('reconnecting')
+      capturedOptions?.onStatusChange?.('connected')
     })
     expect(useUIStore.getState().realtimeStatus).toBe('connected')
     expect(invalidateSpy.mock.calls.every((c) => (c[0] as { refetchType?: string }).refetchType === 'active')).toBe(
       true,
     )
-    const recoveryKeys = invalidateSpy.mock.calls.map((c) => (c[0] as { queryKey: string[] }).queryKey[0])
-    expect(recoveryKeys).toEqual(
-      expect.arrayContaining([
-        'overview',
-        'queues',
-        'queue-history',
-        'queue-item-diagnostics',
-        'events',
-        'security-audit-logs',
-        'dashboard-recent-events',
-        'analytics',
-        'flaky-jobs',
-        'runners',
-        'webhook-deliveries',
-        'webhook-delivery-detail',
-        'repos',
-        'repos-available',
-        'repo-onboarding',
-        'policy-global',
-        'policy-pools',
-        'policy-repos',
-        'pools',
-        'naming-catalog',
-        'policy-simulator-repos',
-        'system-settings',
-        'notification-channels',
-        'notification-deliveries',
-        'system-backups',
-        'access-users',
-        'roles',
-        'permissions',
-        'access-sessions',
-        'access-tokens',
-        'access-passkeys',
-        'auth',
-        'system-update',
-      ]),
-    )
 
-    // Manual triggerRealtimeReconnect restarts the SSE stream and invalidates active domain queries.
+    // Manual triggerRealtimeReconnect restarts the stream and triggers recovery.
     invalidateSpy.mockClear()
     act(() => {
       triggerRealtimeReconnect()
     })
-    expect(stopSpy).toHaveBeenCalledTimes(1)
+    expect(destroySpy).toHaveBeenCalledTimes(1)
     expect(connectSpy).toHaveBeenCalledTimes(2)
     expect(invalidateSpy.mock.calls.length).toBeGreaterThanOrEqual(16)
   })

@@ -1,9 +1,7 @@
 import { useState } from 'react'
-import { useCopyWithFeedback } from '@gewuyou/gkit-ui'
-import { Check, Copy } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import {
   AppScrollArea,
+  Button,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -12,7 +10,9 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from '@/components/ui/controls'
+  useCopyWithFeedback,
+} from '@gewuyou/gkit-ui'
+import { Check, Copy } from 'lucide-react'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 

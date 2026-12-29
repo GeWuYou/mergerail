@@ -1,15 +1,21 @@
 import { lazy, Suspense, useEffect, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react'
-import { AppErrorFeedback, WorkbenchUiProvider } from '@gewuyou/gkit-ui'
+import {
+  AppErrorFeedback,
+  ShortcutProvider,
+  ToastProvider,
+  UnsavedChangesProvider,
+  useDeferredPending,
+  useToastQueue,
+  WorkbenchUiProvider,
+} from '@gewuyou/gkit-ui'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { api, subscribeAuthChange, type AuthStatusResponse } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { AppShell } from '@/components/layout/AppShell'
 import { AuthGate } from '@/components/layout/AuthGate'
-import { installPressFeedback } from '@/lib/pressFeedback'
-import { useDeferredPending } from '@/lib/useDeferredPending'
 import { getMessages } from '@/locales'
-import { useUIStore } from '@/stores/uiStore'
+import { registerToastDispatcher, useUIStore } from '@/stores/uiStore'
 import { CONSOLE_ROUTES, type ConsoleRouteId } from './routeManifest'
 
 const DashboardPage = lazy(() =>
@@ -39,6 +45,17 @@ const CONSOLE_ROUTE_COMPONENTS: Record<ConsoleRouteId, LazyExoticComponent<Compo
   access: AccessControlPage,
   audit: SecurityAuditPage,
   settings: SettingsPage,
+}
+
+function ToastBridge() {
+  const { toast } = useToastQueue()
+  useEffect(() => {
+    registerToastDispatcher((kind, text) => {
+      toast(kind, text)
+    })
+    return () => registerToastDispatcher(null)
+  }, [toast])
+  return null
 }
 
 function RouteFallback() {
@@ -87,8 +104,6 @@ function AppContent() {
     queryFn: api.getAuthStatus,
     staleTime: 60_000,
   })
-
-  useEffect(() => installPressFeedback(), [])
 
   useEffect(() => {
     return subscribeAuthChange((event) => {
@@ -209,10 +224,17 @@ function AppContent() {
 export function App({ client }: { client?: QueryClient } = {}) {
   const locale = useUIStore((s) => s.locale)
   return (
-    <WorkbenchUiProvider locale={locale}>
-      <QueryClientProvider client={client ?? defaultQueryClient}>
-        <AppContent />
-      </QueryClientProvider>
+    <WorkbenchUiProvider locale={locale} storagePrefix="mergerail">
+      <ShortcutProvider>
+        <UnsavedChangesProvider warnOnBeforeUnload={false}>
+          <ToastProvider renderToaster>
+            <ToastBridge />
+            <QueryClientProvider client={client ?? defaultQueryClient}>
+              <AppContent />
+            </QueryClientProvider>
+          </ToastProvider>
+        </UnsavedChangesProvider>
+      </ShortcutProvider>
     </WorkbenchUiProvider>
   )
 }

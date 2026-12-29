@@ -1,12 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
-import { useCopyWithFeedback } from '@gewuyou/gkit-ui'
+import {
+  AppErrorFeedback,
+  Badge,
+  Button,
+  DomainCard,
+  EmptyState,
+  Skeleton,
+  useCopyWithFeedback,
+} from '@gewuyou/gkit-ui'
 import { Check, Copy, Flame } from 'lucide-react'
 import { api } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { DomainCard } from '@/components/ui/card'
-import { EmptyState, Skeleton } from '@/components/ui/controls'
-import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
 import { formatNumber, formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -14,7 +17,7 @@ import { useUIStore } from '@/stores/uiStore'
 interface FlakyJobsCardProps {
   timeWindow: '24h' | '7d' | '30d' | 'all'
   selectedRepo: string
-  refetchInterval: number
+  refetchInterval: number | false
 }
 
 export function FlakyJobsCard({ timeWindow, selectedRepo, refetchInterval }: FlakyJobsCardProps) {
@@ -52,7 +55,7 @@ export function FlakyJobsCard({ timeWindow, selectedRepo, refetchInterval }: Fla
       }
     >
       {isError && !data ? (
-        <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={() => void refetch()} />
+        <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={() => void refetch()} />
       ) : isLoading && !data ? (
         <div className="space-y-2.5">
           <Skeleton className="h-14 w-full rounded-xl" />

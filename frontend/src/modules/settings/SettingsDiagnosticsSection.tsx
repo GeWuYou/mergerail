@@ -1,9 +1,6 @@
 import { Activity, Check, Copy } from 'lucide-react'
 import type { ForgeProbeResponse, SystemSettingsResponse } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { DomainCard } from '@/components/ui/card'
-import { Input, Label } from '@/components/ui/controls'
+import { Badge, Button, DomainCard, Input, Label } from '@gewuyou/gkit-ui'
 import { getMessages, type Locale } from '@/locales'
 import { WebhookDeliveriesSection } from './WebhookDeliveriesSection'
 

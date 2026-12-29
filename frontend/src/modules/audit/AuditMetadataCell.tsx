@@ -1,7 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { AppCollapsible } from '@/components/ui/collapsible'
-import { AppScrollArea } from '@/components/ui/controls'
+import { AppCollapsible, AppScrollArea } from '@gewuyou/gkit-ui'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 

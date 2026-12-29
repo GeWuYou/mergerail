@@ -1,25 +1,26 @@
 import {
-  ArrowUp,
   CheckCircle2,
   Clock,
   ExternalLink,
   GitBranch,
   Layers,
   Loader2,
+  PanelRightOpen,
   Pause,
   Play,
   RefreshCw,
   XCircle,
 } from 'lucide-react'
-import type { RepoQueueView } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import type { QueueItem, RepoQueueView } from '@/api/client'
+import { Badge, Button } from '@gewuyou/gkit-ui'
 import { formatCandidateRef } from '@/lib/refs'
-import { cn, formatDuration, formatElapsedSince, formatRelativeTime, shortSha } from '@/lib/utils'
+import { cn, formatElapsedSince, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
+import { BisectTree, QueueDependencyGraph, SpeculativeTrainGraph } from './BatchTopologyViews'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
+import { RepoQueueWaitingList } from './RepoQueueWaitingList'
 
 export function getActiveBatches(item: RepoQueueView) {
   return item.active_batches && item.active_batches.length > 0
@@ -101,6 +102,8 @@ export interface RepoQueueCardProps {
   pausePending?: boolean
   promotePending?: boolean
   pendingKey?: string | null
+  showDag?: boolean
+  onInspectItem?: (repo: string, pr: number, item?: QueueItem) => void
   onReconcile: (full: string) => void
   onTogglePause: (full: string, paused: boolean) => void
   onPromote: (full: string, pr: number) => void
@@ -118,6 +121,8 @@ export function RepoQueueCard({
   pausePending = false,
   promotePending = false,
   pendingKey = null,
+  showDag = false,
+  onInspectItem,
   onReconcile,
   onTogglePause,
   onPromote,
@@ -181,6 +186,35 @@ export function RepoQueueCard({
       </div>
 
       <div className="p-2 sm:p-3 space-y-2.5 sm:space-y-4">
+        {activeBatches.length > 0 && (
+          <>
+            <SpeculativeTrainGraph
+              repo={q.repo_full_name}
+              batches={activeBatches}
+              locale={locale}
+              onInspectPR={(repo, pr) => onInspectItem?.(repo, pr)}
+            />
+            <BisectTree
+              repo={q.repo_full_name}
+              batches={activeBatches}
+              locale={locale}
+              onInspectPR={(repo, pr) => onInspectItem?.(repo, pr)}
+            />
+          </>
+        )}
+
+        {showDag && (
+          <QueueDependencyGraph
+            repo={q.repo_full_name}
+            items={[...(q.active_head ? [q.active_head] : []), ...q.items]}
+            locale={locale}
+            onInspectPR={(repo, pr) => {
+              const found = [q.active_head, ...q.items].find((it) => it?.pr_number === pr)
+              onInspectItem?.(repo, pr, found ?? undefined)
+            }}
+          />
+        )}
+
         {q.active_head && (
           <div className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-surface)] p-2.5 sm:p-4 space-y-3 shadow-2xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -210,6 +244,17 @@ export function RepoQueueCard({
                 )}
               </div>
               <div className="flex flex-wrap gap-2">
+                {onInspectItem && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onInspectItem(q.repo_full_name, q.active_head!.pr_number, q.active_head)}
+                  >
+                    <PanelRightOpen className="h-3.5 w-3.5" />
+                    <span>{t.p1.queues.inspectBtn}</span>
+                  </Button>
+                )}
                 <QueueDiagnosticButton repo={q.repo_full_name} pr={q.active_head.pr_number} />
                 {canOperate && (
                   <Button
@@ -335,98 +380,19 @@ export function RepoQueueCard({
           </div>
         )}
 
-        {q.items.length > 0 && (
-          <div className="space-y-2">
-            <div className="text-xs font-semibold text-[var(--app-fg-muted)]">
-              {t.dashboard.waitingQueue} ({q.items.length})
-            </div>
-            <div className="divide-y divide-[var(--app-border)] rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] overflow-hidden">
-              {q.items.map((item, idx) => {
-                const queuePosition = idx + 1 + activeAheadCount
-                const etaUnits = Math.max(1, idx + activeAheadCount)
-                const etaSec = avgLeadSec ? Math.round(avgLeadSec * etaUnits) : null
-                const isPromotingItem = promotePending || pendingKey === `promote:${q.repo_full_name}#${item.pr_number}`
-                return (
-                  <div
-                    key={item.id}
-                    className="px-2.5 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sm hover:bg-[var(--app-surface-hover)] transition-colors"
-                  >
-                    <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
-                      <Badge variant={item.state === 'WAITING_DEP' ? 'warning' : 'neutral'}>#{item.pr_number}</Badge>
-                      <span
-                        data-testid={`queue-pos-${item.pr_number}`}
-                        className="font-mono text-[11px] text-[var(--app-fg-faint)] tabular-nums"
-                      >
-                        {t.queues.queuePosition.replace('{pos}', String(queuePosition))}
-                      </span>
-                      <LaneBadge lane={item.lane} template={t.queues.laneBadge} />
-                      {item.html_url ? (
-                        <a
-                          href={item.html_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="font-medium text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline line-clamp-2 sm:truncate min-w-0"
-                        >
-                          {item.title}
-                        </a>
-                      ) : (
-                        <span className="font-medium text-[var(--app-fg)] line-clamp-2 sm:truncate min-w-0">
-                          {item.title}
-                        </span>
-                      )}
-                      {item.priority_label && <Badge variant="info">{item.priority_label}</Badge>}
-                      {(item.depends_on?.length ?? 0) > 0 && (
-                        <Badge variant="warning">
-                          {t.dashboard.dependsOn}: {item.depends_on!.map((d) => `#${d}`).join(', ')}
-                        </Badge>
-                      )}
-                      {etaSec !== null && (
-                        <span
-                          data-testid={`queue-eta-${item.pr_number}`}
-                          className="text-[11px] text-[var(--app-fg-faint)] tabular-nums"
-                        >
-                          · {t.queues.etaPrefix} ~{formatDuration(etaSec)}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center sm:justify-end gap-1.5 pt-1 sm:pt-0 border-t sm:border-t-0 border-[var(--app-border)]/60">
-                      <span className="font-mono text-xs text-[var(--app-fg-faint)] mr-1">
-                        {t.queues.weightPrefix.replace('{weight}', String(item.priority_weight))}
-                      </span>
-                      <QueueDiagnosticButton repo={q.repo_full_name} pr={item.pr_number} />
-                      {canOperate && (
-                        <div className="flex items-center gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={isPromotingItem}
-                            onClick={() => onPromote(q.repo_full_name, item.pr_number)}
-                          >
-                            {isPromotingItem ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <ArrowUp className="h-3.5 w-3.5" />
-                            )}
-                            <span>{t.dashboard.promote}</span>
-                          </Button>
-                          <Button
-                            size="iconSm"
-                            variant="ghost"
-                            className="h-9 w-9 sm:h-8 sm:w-8"
-                            aria-label={`${t.dashboard.eject} #${item.pr_number}`}
-                            onClick={() => onEject({ full: q.repo_full_name, pr: item.pr_number })}
-                          >
-                            <XCircle className="h-4 w-4 text-[var(--app-danger)]" />
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        )}
+        <RepoQueueWaitingList
+          repoFullName={q.repo_full_name}
+          items={q.items}
+          activeAheadCount={activeAheadCount}
+          avgLeadSec={avgLeadSec}
+          locale={locale}
+          canOperate={canOperate}
+          promotePending={promotePending}
+          pendingKey={pendingKey}
+          onPromote={onPromote}
+          onEject={onEject}
+          onInspectItem={onInspectItem}
+        />
       </div>
     </div>
   )

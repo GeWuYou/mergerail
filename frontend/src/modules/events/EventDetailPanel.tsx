@@ -1,7 +1,5 @@
-import { AppCodeBlock, useCopyWithFeedback } from '@gewuyou/gkit-ui'
+import { AppCodeBlock, AppScrollArea, Button, useCopyWithFeedback } from '@gewuyou/gkit-ui'
 import { Check, Copy, FileWarning } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { AppScrollArea } from '@/components/ui/controls'
 import { getMessages, type Locale } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { buildLocalRebaseCommand, type EventConflictDetails } from './eventConflictDetails'

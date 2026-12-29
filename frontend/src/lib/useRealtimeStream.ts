@@ -1,14 +1,41 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { connectEventStream, type RealtimeConnectionStatus, type RealtimeTopic } from '@/api/eventStream'
-import { useUIStore } from '@/stores/uiStore'
+import {
+  connectEventStream,
+  type EventStreamClient,
+  type RawSseFrame,
+  type RealtimeConnectionStatus,
+  type RealtimeEvent,
+} from '@gewuyou/gkit-ui/realtime'
+import { ensureFreshAccessToken, refreshSessionWithOutcome, subscribeAuthChange } from '@/api/client'
+import { useUIStore, type RealtimeTopic } from '@/stores/uiStore'
+
+const VALID_TOPICS = new Set<RealtimeTopic>([
+  'overview',
+  'queues',
+  'events',
+  'audit',
+  'analytics',
+  'repos',
+  'policies',
+  'settings',
+  'access',
+  'update',
+])
 
 const TOPIC_QUERY_KEYS: Record<RealtimeTopic, readonly (readonly string[])[]> = {
   overview: [['overview']],
-  queues: [['queues'], ['queue-history'], ['queue-item-diagnostics']],
-  events: [['events'], ['dashboard-recent-events']],
+  queues: [['queues'], ['queue-history'], ['queue-item-diagnostics'], ['repo-stacks']],
+  events: [['events'], ['dashboard-recent-events'], ['notifications-recent-events']],
   audit: [['security-audit-logs']],
-  analytics: [['analytics'], ['flaky-jobs'], ['runners'], ['webhook-deliveries'], ['webhook-delivery-detail']],
+  analytics: [
+    ['analytics'],
+    ['flaky-jobs'],
+    ['runners'],
+    ['diagnostic-brief'],
+    ['webhook-deliveries'],
+    ['webhook-delivery-detail'],
+  ],
   repos: [['repos'], ['repos-available'], ['repo-onboarding']],
   policies: [
     ['policy-global'],
@@ -46,13 +73,69 @@ const RECOVERY_QUERY_KEYS: readonly (readonly string[])[] = (() => {
   return result
 })()
 
-const INVALIDATE_DEBOUNCE_MS = 150
 const CONNECTED_FALLBACK_POLL_MS = 60_000
 
 let activeReconnectHandler: (() => void) | null = null
 
 export function triggerRealtimeReconnect(): void {
   activeReconnectHandler?.()
+}
+
+function parseValidTopics(raw: unknown): RealtimeTopic[] {
+  if (!Array.isArray(raw)) return []
+  const out: RealtimeTopic[] = []
+  for (const item of raw) {
+    if (typeof item === 'string' && VALID_TOPICS.has(item as RealtimeTopic)) {
+      out.push(item as RealtimeTopic)
+    }
+  }
+  return out
+}
+
+function parseMergeRailSseFrame(raw: RawSseFrame): RealtimeEvent | null {
+  let parsed: unknown
+  try {
+    parsed = raw.data ? JSON.parse(raw.data) : undefined
+  } catch {
+    parsed = undefined
+  }
+  const topics =
+    raw.event === 'invalidate' && parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parseValidTopics((parsed as Record<string, unknown>).topics)
+      : []
+  return {
+    id: raw.id,
+    event: raw.event,
+    data: raw.data,
+    parsed,
+    topic: topics[0],
+    topics,
+    scopes: [],
+  }
+}
+
+function invalidateRealtimeTopics(qc: ReturnType<typeof useQueryClient>, topics: readonly RealtimeTopic[]): void {
+  if (topics.length === 0) return
+  const keys = new Set<string>()
+  const prefixes: (readonly string[])[] = []
+  for (const topic of topics) {
+    const entries = TOPIC_QUERY_KEYS[topic]
+    if (!entries) continue
+    for (const prefix of entries) {
+      const sig = prefix.join('\u0000')
+      if (!keys.has(sig)) {
+        keys.add(sig)
+        prefixes.push(prefix)
+      }
+    }
+  }
+  for (const queryKey of prefixes) {
+    void qc.invalidateQueries({ queryKey })
+  }
+}
+
+export const realtimeConnector = {
+  connect: connectEventStream,
 }
 
 export function useRealtimeStream(enabled = true): void {
@@ -67,9 +150,7 @@ export function useRealtimeStream(enabled = true): void {
 
     let previousStatus: RealtimeConnectionStatus = 'idle'
     let hasConnectedOnce = false
-    const pendingTopics = new Set<RealtimeTopic>()
-    let flushTimer: ReturnType<typeof setTimeout> | null = null
-    let stopStream: (() => void) | null = null
+    let client: EventStreamClient | null = null
 
     const invalidateActiveRecoveryQueries = () => {
       for (const queryKey of RECOVERY_QUERY_KEYS) {
@@ -77,37 +158,25 @@ export function useRealtimeStream(enabled = true): void {
       }
     }
 
-    const flushInvalidations = () => {
-      flushTimer = null
-      if (pendingTopics.size === 0) return
-      const keys = new Set<string>()
-      const prefixes: (readonly string[])[] = []
-      for (const topic of pendingTopics) {
-        for (const prefix of TOPIC_QUERY_KEYS[topic]) {
-          const sig = prefix.join('\u0000')
-          if (!keys.has(sig)) {
-            keys.add(sig)
-            prefixes.push(prefix)
-          }
-        }
-      }
-      pendingTopics.clear()
-      for (const queryKey of prefixes) {
-        void qc.invalidateQueries({ queryKey })
-      }
-    }
-
-    const scheduleInvalidate = (topics: RealtimeTopic[]) => {
-      for (const topic of topics) pendingTopics.add(topic)
-      if (flushTimer === null) {
-        flushTimer = setTimeout(flushInvalidations, INVALIDATE_DEBOUNCE_MS)
-      }
-    }
-
-    const startStream = () => {
-      stopStream?.()
-      stopStream = connectEventStream({
-        onStatus: (status) => {
+    const startClient = () => {
+      client?.destroy()
+      client = realtimeConnector.connect({
+        url: '/api/v1/stream',
+        credentials: 'same-origin',
+        debounceMs: 150,
+        baseReconnectDelayMs: 3_000,
+        maxReconnectDelayMs: 60_000,
+        watchdogMs: 45_000,
+        headers: async (): Promise<Record<string, string>> => {
+          const token = await ensureFreshAccessToken()
+          return token ? { Authorization: `Bearer ${token}` } : {}
+        },
+        refreshToken: async () => {
+          const outcome = await refreshSessionWithOutcome()
+          return outcome.status === 'ok' && Boolean(outcome.data)
+        },
+        parseEvent: parseMergeRailSseFrame,
+        onStatusChange: (status) => {
           const wasDegraded =
             previousStatus === 'reconnecting' ||
             previousStatus === 'unavailable' ||
@@ -118,39 +187,87 @@ export function useRealtimeStream(enabled = true): void {
           }
           previousStatus = status
           setRealtimeStatus(status)
-          if (recovered) {
+          if (recovered && !useUIStore.getState().realtimePaused) {
             invalidateActiveRecoveryQueries()
           }
         },
-        onInvalidate: (topics) => {
-          scheduleInvalidate(topics)
+        onInvalidate: (invalidation) => {
+          const topics = parseValidTopics(invalidation.topics)
+          if (topics.length === 0) return
+          const ui = useUIStore.getState()
+          if (ui.realtimePaused) {
+            ui.bufferRealtimeTopics(topics)
+            return
+          }
+          invalidateRealtimeTopics(qc, topics)
         },
       })
     }
 
+    const unsubAuth = subscribeAuthChange((ev) => {
+      if (ev.type === 'logout' || ev.type === 'expired') {
+        hasConnectedOnce = false
+        client?.stop()
+        setRealtimeStatus('idle')
+        return
+      }
+      if (ev.type === 'refreshed') {
+        if (client?.getStatus() !== 'connected') {
+          client?.reconnect()
+        }
+      }
+    })
+
     const reconnectHandler = () => {
-      startStream()
+      startClient()
       invalidateActiveRecoveryQueries()
     }
     activeReconnectHandler = reconnectHandler
-    startStream()
+    startClient()
 
     return () => {
       if (activeReconnectHandler === reconnectHandler) {
         activeReconnectHandler = null
       }
-      if (flushTimer !== null) {
-        clearTimeout(flushTimer)
-        flushTimer = null
-      }
-      pendingTopics.clear()
-      stopStream?.()
-      stopStream = null
+      unsubAuth()
+      client?.destroy()
+      client = null
     }
   }, [enabled, qc])
 }
 
-export function useAdaptiveRefetchInterval(fallbackMs: number): number {
+export function useRealtimePauseControls() {
+  const qc = useQueryClient()
+  const realtimePaused = useUIStore((s) => s.realtimePaused)
+  const bufferedTopics = useUIStore((s) => s.bufferedTopics)
+  const setRealtimePaused = useUIStore((s) => s.setRealtimePaused)
+  const consumeBufferedTopics = useUIStore((s) => s.consumeBufferedTopics)
+
+  const pause = useCallback(() => {
+    setRealtimePaused(true)
+  }, [setRealtimePaused])
+
+  const resume = useCallback(() => {
+    setRealtimePaused(false)
+    const flushed = consumeBufferedTopics()
+    if (flushed.length > 0) {
+      invalidateRealtimeTopics(qc, flushed)
+    }
+  }, [consumeBufferedTopics, qc, setRealtimePaused])
+
+  return {
+    paused: realtimePaused,
+    bufferedTopics,
+    bufferedCount: bufferedTopics.length,
+    pause,
+    resume,
+    toggle: realtimePaused ? resume : pause,
+  }
+}
+
+export function useAdaptiveRefetchInterval(fallbackMs: number): number | false {
   const realtimeStatus = useUIStore((s) => s.realtimeStatus)
+  const realtimePaused = useUIStore((s) => s.realtimePaused)
+  if (realtimePaused) return false
   return realtimeStatus === 'connected' ? CONNECTED_FALLBACK_POLL_MS : fallbackMs
 }

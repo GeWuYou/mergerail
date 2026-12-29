@@ -1,6 +1,6 @@
-import type { GlobalPolicy, RepoOverride } from '@/api/client'
+import type { FreezeWindow, GlobalPolicy, QueueLane, RepoOverride } from '@/api/client'
 import type { NamingTemplates } from '@/api/naming'
-import type { SettingSwitchRowItem } from '@/components/ui/SettingSwitchList'
+import { type SettingSwitchRowItem } from '@gewuyou/gkit-ui'
 import type { getMessages } from '@/locales'
 
 export type PoliciesTab = 'global' | 'pools' | 'repos'
@@ -86,6 +86,21 @@ export function formatMergeMethodLabel(method: string, policiesMsg: PoliciesMess
   }
 }
 
+export function buildMergeMethodOptions(
+  policiesMsg: ReturnType<typeof getMessages>['policies'],
+  includeInherit = false,
+) {
+  const base = [
+    { value: 'auto', label: policiesMsg.mergeMethodAuto },
+    { value: 'merge', label: policiesMsg.mergeMethodMerge },
+    { value: 'squash', label: policiesMsg.mergeMethodSquash },
+    { value: 'rebase', label: policiesMsg.mergeMethodRebase },
+    { value: 'rebase-merge', label: policiesMsg.mergeMethodRebaseMerge },
+    { value: 'fast-forward-only', label: policiesMsg.mergeMethodFastForward },
+  ]
+  return includeInherit ? [{ value: '', label: policiesMsg.inheritGlobal }, ...base] : base
+}
+
 export interface RepoOverrideDraftInput {
   fullName: string
   existing?: RepoOverride
@@ -115,6 +130,9 @@ export interface RepoOverrideDraftInput {
   botAuthors: string
   authorPriorityWeights?: Record<string, number>
   naming?: NamingTemplates
+  laneCarryGreen?: TriSelectValue
+  lanes?: QueueLane[]
+  freezeWindows?: FreezeWindow[]
 }
 
 export function countNamingOverrides(naming?: NamingTemplates): number {
@@ -169,6 +187,9 @@ export function buildRepoOverridePayload(input: RepoOverrideDraftInput): RepoOve
     bot_authors: botAuthors.length > 0 ? botAuthors : undefined,
     author_priority_weights: hasAuthorWeights ? input.authorPriorityWeights : null,
     naming: normalizeNamingTemplates(input.naming),
+    lane_carry_green_on_disjoint_base: input.laneCarryGreen ? selectToTriBool(input.laneCarryGreen) : undefined,
+    lanes: input.lanes && input.lanes.length > 0 ? input.lanes : undefined,
+    freeze_windows: input.freezeWindows && input.freezeWindows.length > 0 ? input.freezeWindows : undefined,
   }
 }
 
