@@ -14,6 +14,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/handler"
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/GeWuYou/mergerail/internal/requestid"
+	"github.com/GeWuYou/mergerail/internal/telemetry"
 	"github.com/GeWuYou/mergerail/internal/webhook"
 	"github.com/gin-gonic/gin"
 )
@@ -26,6 +27,7 @@ type Options struct {
 	MetricsHandler gin.HandlerFunc
 	MCPHandler     interface{ RegisterRoutes(*gin.Engine) }
 	TrustedProxies []string
+	Tracer         *telemetry.Tracer
 }
 
 // New builds the Gin HTTP engine following Aruhaia's explicit middleware & strict-handler chain.
@@ -45,6 +47,7 @@ func New(
 			diagnostics.Log(c.Request.Context(), "request_id_generate", err)
 			errorWriter.WriteError(c, http.StatusInternalServerError, "internal_error", "internal server error")
 		}),
+		telemetry.GinMiddleware(opts.Tracer),
 		securityHeadersMiddleware(),
 		errorWriter.RequestLog(),
 		errorWriter.Recovery(),
@@ -56,6 +59,12 @@ func New(
 			httpresponse.SetOperation(c, "HandleWebhook")
 			webhookHandler.Handle(c)
 		})
+	}
+
+	// Signature-verified two-way ChatOps interactive callbacks (raw body preserved for HMAC/SHA256 verification).
+	if apiServer != nil {
+		engine.POST("/api/v1/chatops/slack/interactions", apiServer.HandleSlackInteraction(errorWriter))
+		engine.POST("/api/v1/chatops/feishu/interactions", apiServer.HandleFeishuInteraction(errorWriter))
 	}
 
 	// Optional Prometheus / OpenMetrics text endpoint (requires metrics.read capability when auth is enabled).
@@ -280,7 +289,8 @@ func adminAuthMiddleware(apiServer *handler.Server, errorWriter *httpresponse.Wr
 			"/api/v1/auth/oauth/forge/start", "/api/v1/auth/oauth/forge/callback",
 			"/api/v1/auth/passkeys/login/begin", "/api/v1/auth/passkeys/login/finish",
 			"/api/v1/auth/cli/start", "/api/v1/auth/cli/exchange",
-			"/api/v1/auth/cli/poll", "/api/v1/auth/cli/refresh":
+			"/api/v1/auth/cli/poll", "/api/v1/auth/cli/refresh",
+			"/api/v1/chatops/slack/interactions", "/api/v1/chatops/feishu/interactions":
 			c.Next()
 			return
 		}

@@ -52,22 +52,27 @@ func listBranchProtectionsCached(ctx context.Context, fc forge.Client, owner, re
 	return bps, err
 }
 
-// checkPRApprovalGate enforces formal pull request approval requirements before admission/promotion
-// when RequireApprovalsBeforeEnqueue is enabled and the forge client supports review inspection.
-func (e *Engine) checkPRApprovalGate(
+// checkPRApprovalGateWithExtra enforces formal pull request approval requirements before
+// admission/promotion when RequireApprovalsBeforeEnqueue is enabled or rules require extra approvals.
+func (e *Engine) checkPRApprovalGateWithExtra(
 	ctx context.Context,
 	owner, repo string,
 	eff domain.EffectivePolicy,
 	pr forge.PullRequest,
+	extraApprovals int,
 ) (bool, string) {
-	if !eff.RequireApprovalsBeforeEnqueue {
+	if !eff.RequireApprovalsBeforeEnqueue && extraApprovals <= 0 {
 		return true, ""
 	}
 	inspector, ok := e.forge.(forge.PullReviewInspector)
 	if !ok {
 		return true, ""
 	}
-	required := e.requiredApprovalsForBranch(ctx, owner, repo, pr.BaseBranch)
+	required := 0
+	if eff.RequireApprovalsBeforeEnqueue {
+		required = e.requiredApprovalsForBranch(ctx, owner, repo, pr.BaseBranch)
+	}
+	required += max(extraApprovals, 0)
 	reviews, err := inspector.ListPullReviews(ctx, owner, repo, pr.Number)
 	if err != nil {
 		e.logger.Warn("list pull request reviews failed during approval gate",

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/backupfile"
+	"github.com/GeWuYou/mergerail/internal/chatops"
 	"github.com/GeWuYou/mergerail/internal/config"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/handler"
@@ -23,6 +25,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 	"github.com/GeWuYou/mergerail/internal/settings"
 	"github.com/GeWuYou/mergerail/internal/store"
+	"github.com/GeWuYou/mergerail/internal/telemetry"
 	"github.com/GeWuYou/mergerail/internal/updater"
 	"github.com/GeWuYou/mergerail/internal/webhook"
 	"github.com/GeWuYou/mergerail/internal/webui"
@@ -38,6 +41,8 @@ func assembleHTTP(
 	settingsMgr *settings.Manager,
 	notifier *notify.WebhookNotifier,
 	rtBroker *realtime.Broker,
+	offsiteMgr *backupfile.OffsiteManager,
+	tracer *telemetry.Tracer,
 	errWriter *httpresponse.Writer,
 	logger *slog.Logger,
 ) (*http.Server, *webhook.Handler, error) {
@@ -54,6 +59,8 @@ func assembleHTTP(
 	if err != nil {
 		return nil, nil, err
 	}
+	chatopsSvc := assembleChatOps(cfg, eng, st)
+	sloRecorder := metrics.NewSLORecorder()
 	apiSrv := handler.NewServer(version, cfg.ForgeURL, cfg.AdminToken, st, pm, eng, upd).
 		WithForgeType(cfg.ForgeType).
 		WithAuthService(authSvc).
@@ -61,6 +68,8 @@ func assembleHTTP(
 		WithNotifier(notifier).
 		WithRealtimeBroker(rtBroker).
 		WithRunnerMonitor(runnerMon).
+		WithOffsiteBackupManager(offsiteMgr).
+		WithChatOpsService(chatopsSvc).
 		WithRuntimeInfo(handler.RuntimeInfo{
 			PublicURL:        cfg.PublicURL,
 			ForgeURL:         cfg.ForgeURL,
@@ -68,13 +77,69 @@ func assembleHTTP(
 			SQLitePath:       cfg.SQLitePath,
 			EnvPRStatusRepos: cfg.PRStatusRepos,
 		})
-	wh := webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger).
+	wh := assembleWebhookHandler(ctx, cfg, st, pm, eng, notifier, tracer, sloRecorder, errWriter, logger)
+	apiSrv.WithWebhookReplayer(wh)
+	var webHandler http.Handler
+	if cfg.WebEnabled {
+		webHandler = webui.NewHandler()
+	}
+	metricsHandler := metrics.NewHandlerWithOptions(version, cfg.ForgeType, st, pm, eng, metrics.Options{
+		RunnerMonitor: runnerMon,
+		SSEStats:      rtBroker,
+		SLORecorder:   sloRecorder,
+	})
+	mcpSrv := mcpserver.New(handler.NewMCPBackend(apiSrv), version)
+	mcpHandler := mcphttp.NewHandler(mcpSrv, apiSrv.AuthService(), logger).WithRealtimeBroker(rtBroker)
+	ginEngine := router.New(apiSrv, wh, errWriter, router.Options{
+		WebEnabled:     cfg.WebEnabled,
+		WebHandler:     webHandler,
+		MetricsEnabled: cfg.MetricsEnabled,
+		MetricsHandler: metricsHandler,
+		MCPHandler:     mcpHandler,
+		TrustedProxies: cfg.TrustedProxies,
+		Tracer:         tracer,
+	})
+	return &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           ginEngine,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}, wh, nil
+}
+
+func assembleChatOps(cfg config.Config, eng *scheduler.Engine, st store.Store) *chatops.Service {
+	return chatops.NewService(chatops.Config{
+		SlackSigningSecret:      cfg.ChatOps.SlackSigningSecret,
+		FeishuVerificationToken: cfg.ChatOps.FeishuVerificationToken,
+		FeishuSigningSecret:     cfg.ChatOps.FeishuSigningSecret,
+		AllowedUsers:            cfg.ChatOps.AllowedUsers,
+		ReplayWindow:            time.Duration(cfg.ChatOps.ReplayWindowSec) * time.Second,
+	}, eng, st)
+}
+
+func assembleWebhookHandler(
+	ctx context.Context,
+	cfg config.Config,
+	st store.Store,
+	pm *policy.Manager,
+	eng *scheduler.Engine,
+	notifier *notify.WebhookNotifier,
+	tracer *telemetry.Tracer,
+	sloRecorder *metrics.SLORecorder,
+	errWriter *httpresponse.Writer,
+	logger *slog.Logger,
+) *webhook.Handler {
+	return webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger).
 		WithSecondarySecret(cfg.WebhookSecretSecondary).
 		WithForgeType(cfg.ForgeType).
 		WithAllowUnsigned(cfg.AllowUnsignedWebhooks).
 		WithContext(ctx).
 		WithRecorder(st).
 		WithEventNotifier(notifier).
+		WithTracer(tracer).
+		WithOnProcessed(sloRecorder.ObserveWebhookProcessing).
 		WithRepoFilter(func(r string) bool { return pm == nil || pm.Global().IsRepoAllowed(r) }).
 		WithCommandHandler(func(cmdCtx context.Context, ev webhook.PRCommentEvent) {
 			if eng == nil {
@@ -89,33 +154,6 @@ func assembleHTTP(
 				Body:      ev.Body,
 			})
 		})
-	apiSrv.WithWebhookReplayer(wh)
-	var webHandler http.Handler
-	if cfg.WebEnabled {
-		webHandler = webui.NewHandler()
-	}
-	metricsHandler := metrics.NewHandlerWithOptions(version, cfg.ForgeType, st, pm, eng, metrics.Options{
-		RunnerMonitor: runnerMon,
-		SSEStats:      rtBroker,
-	})
-	mcpSrv := mcpserver.New(handler.NewMCPBackend(apiSrv), version)
-	mcpHandler := mcphttp.NewHandler(mcpSrv, apiSrv.AuthService(), logger).WithRealtimeBroker(rtBroker)
-	ginEngine := router.New(apiSrv, wh, errWriter, router.Options{
-		WebEnabled:     cfg.WebEnabled,
-		WebHandler:     webHandler,
-		MetricsEnabled: cfg.MetricsEnabled,
-		MetricsHandler: metricsHandler,
-		MCPHandler:     mcpHandler,
-		TrustedProxies: cfg.TrustedProxies,
-	})
-	return &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           ginEngine,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}, wh, nil
 }
 
 func assembleUpdater(

@@ -25,8 +25,10 @@ func runNotify(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		return runNotifyChannels(ctx, cli, opts, args[1:], stdout, stderr)
 	case "deliveries":
 		return runNotifyDeliveries(ctx, cli, opts, args[1:], stdout, stderr)
+	case "chatops-status":
+		return runNotifyChatOpsStatus(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
-		return fmt.Errorf("unknown notify subcommand %q (expected: channels|deliveries)", args[0])
+		return fmt.Errorf("unknown notify subcommand %q (expected: channels|deliveries|chatops-status)", args[0])
 	}
 }
 

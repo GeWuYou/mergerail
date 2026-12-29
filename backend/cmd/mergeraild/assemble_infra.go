@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/config"
@@ -12,15 +13,24 @@ import (
 	"github.com/GeWuYou/mergerail/internal/forge/registry"
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/GeWuYou/mergerail/internal/store"
+	"github.com/GeWuYou/mergerail/internal/store/postgres"
 	"github.com/GeWuYou/mergerail/internal/store/sqlite"
+	"github.com/GeWuYou/mergerail/internal/telemetry"
 )
 
-func assembleInfra(ctx context.Context, cfg config.Config, logger *slog.Logger) (store.Store, forge.Client, *httpresponse.Writer, error) {
-	st, err := sqlite.Open(ctx, cfg.SQLitePath)
+func assembleInfra(ctx context.Context, cfg config.Config, tracer *telemetry.Tracer, logger *slog.Logger) (store.Store, forge.Client, *httpresponse.Writer, error) {
+	var st store.Store
+	var err error
+	if strings.EqualFold(strings.TrimSpace(cfg.Storage.Driver), "postgres") {
+		st, err = postgres.Open(ctx, cfg.Storage.PostgresDSN)
+	} else {
+		st, err = sqlite.Open(ctx, cfg.SQLitePath)
+	}
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	fc, err := registry.NewClient(cfg.ForgeType, cfg.ForgeURL, cfg.ForgeToken, nil)
+	httpClient := telemetry.WrapHTTPClient(nil, tracer, "forge-"+cfg.ForgeType)
+	fc, err := registry.NewClient(cfg.ForgeType, cfg.ForgeURL, cfg.ForgeToken, httpClient)
 	if err != nil {
 		_ = st.Close()
 		return nil, nil, nil, err

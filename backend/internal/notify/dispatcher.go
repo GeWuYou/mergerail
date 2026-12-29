@@ -76,10 +76,20 @@ func (n *WebhookNotifier) dispatchDBChannels(ctx context.Context, payload Payloa
 		return 0
 	}
 	repo := extractPayloadRepo(payload.Details)
+	now := time.Now().UTC()
 	succeeded := 0
 	for _, ch := range channels {
 		if !channelMatchesEvent(ch, payload.Event, repo) {
 			continue
+		}
+		if n.controller != nil {
+			if ok, skipReason := n.controller.evaluateGate(ch, payload, now); !ok {
+				n.recordSkippedDelivery(ctx, ch, payload, skipReason)
+				continue
+			}
+			if n.controller.bufferDigest(ch, payload, now) {
+				continue
+			}
 		}
 		res := n.deliverChannel(ctx, ch, payload)
 		if res.OK {

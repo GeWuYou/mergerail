@@ -13,6 +13,7 @@ import { AppSelect, Badge, Button, ConfirmDialog, DomainCard, EmptyState, Skelet
 import { cn, formatDateTime } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+import { ChatOpsStatusCard } from './ChatOpsStatusCard'
 import { NotificationChannelDialog } from './NotificationChannelDialog'
 
 type StatusFilter = 'all' | NotificationDeliveryStatus
@@ -205,6 +206,8 @@ export function NotificationChannelsSection({ locale }: { locale: Locale }) {
           </div>
         )}
       </DomainCard>
+
+      <ChatOpsStatusCard locale={locale} />
 
       <DomainCard
         title={tc.deliveriesTitle}

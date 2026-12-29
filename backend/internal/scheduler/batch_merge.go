@@ -8,6 +8,7 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/telemetry"
 )
 
 func (e *Engine) mergeActiveBatch(
@@ -20,6 +21,14 @@ func (e *Engine) mergeActiveBatch(
 ) {
 	if eff.DryRun {
 		return
+	}
+	ctx, span := e.startSpan(ctx, "scheduler.batch.merge",
+		telemetry.StringAttr("repo", batch.RepoFullName),
+		telemetry.StringAttr("batch_id", batch.ID),
+		telemetry.StringAttr("base_branch", batch.BaseBranch),
+	)
+	if span != nil {
+		defer span.End()
 	}
 	if batch.BatchPRNumber == 0 && e.usesTempBranchBatch() {
 		e.mergeTempBranchBatch(ctx, owner, repo, repoInfo, eff, batch, itemByPR)

@@ -635,9 +635,12 @@ const (
 	NotificationChannelKindDiscord        NotificationChannelKind = "discord"
 	NotificationChannelKindFeishu         NotificationChannelKind = "feishu"
 	NotificationChannelKindGenericWebhook NotificationChannelKind = "generic_webhook"
+	NotificationChannelKindMSTeams        NotificationChannelKind = "msteams"
+	NotificationChannelKindPagerDuty      NotificationChannelKind = "pagerduty"
 	NotificationChannelKindSMTP           NotificationChannelKind = "smtp"
 	NotificationChannelKindSlack          NotificationChannelKind = "slack"
 	NotificationChannelKindTelegram       NotificationChannelKind = "telegram"
+	NotificationChannelKindWeCom          NotificationChannelKind = "wecom"
 )
 
 // Valid indicates whether the value is a known member of the NotificationChannelKind enum.
@@ -651,11 +654,17 @@ func (e NotificationChannelKind) Valid() bool {
 		return true
 	case NotificationChannelKindGenericWebhook:
 		return true
+	case NotificationChannelKindMSTeams:
+		return true
+	case NotificationChannelKindPagerDuty:
+		return true
 	case NotificationChannelKindSMTP:
 		return true
 	case NotificationChannelKindSlack:
 		return true
 	case NotificationChannelKindTelegram:
+		return true
+	case NotificationChannelKindWeCom:
 		return true
 	default:
 		return false
@@ -1394,6 +1403,24 @@ func (e GetFlakyJobsParamsWindow) Valid() bool {
 	}
 }
 
+// Defines values for ExportSecurityAuditLogsParamsFormat.
+const (
+	Csv   ExportSecurityAuditLogsParamsFormat = "csv"
+	Jsonl ExportSecurityAuditLogsParamsFormat = "jsonl"
+)
+
+// Valid indicates whether the value is a known member of the ExportSecurityAuditLogsParamsFormat enum.
+func (e ExportSecurityAuditLogsParamsFormat) Valid() bool {
+	switch e {
+	case Csv:
+		return true
+	case Jsonl:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetDiagnosticBriefParamsWindow.
 const (
 	GetDiagnosticBriefParamsWindowAll  GetDiagnosticBriefParamsWindow = "all"
@@ -1796,6 +1823,17 @@ type CandidateKindEntry struct {
 	Status      RegistryStatus `json:"status"`
 }
 
+// ChatOpsStatusResponse defines model for ChatOpsStatusResponse.
+type ChatOpsStatusResponse struct {
+	AllowedUsersCount int      `json:"allowed_users_count"`
+	FeishuCallbackURL string   `json:"feishu_callback_url"`
+	FeishuEnabled     bool     `json:"feishu_enabled"`
+	ReplayWindowSec   int      `json:"replay_window_sec"`
+	SlackCallbackURL  string   `json:"slack_callback_url"`
+	SlackEnabled      bool     `json:"slack_enabled"`
+	SupportedActions  []string `json:"supported_actions"`
+}
+
 // CreateAPITokenRequest defines model for CreateAPITokenRequest.
 type CreateAPITokenRequest struct {
 	AllowedRepos  *[]string `json:"allowed_repos,omitempty"`
@@ -2070,6 +2108,7 @@ type GlobalPolicy struct {
 	RepoDenylist                       []string                           `json:"repo_denylist"`
 	RequireApprovalsBeforeEnqueue      *bool                              `json:"require_approvals_before_enqueue,omitempty"`
 	RequiredChecksMode                 GlobalPolicyRequiredChecksMode     `json:"required_checks_mode"`
+	Rules                              *[]PolicyRule                      `json:"rules,omitempty"`
 	RunnerBackpressureEnabled          *bool                              `json:"runner_backpressure_enabled,omitempty"`
 	RunnerBackpressureWaitingThreshold *int                               `json:"runner_backpressure_waiting_threshold,omitempty"`
 	SpeculativeDepth                   *int                               `json:"speculative_depth,omitempty"`
@@ -2380,6 +2419,64 @@ type NotifyTestResponse struct {
 	StatusCode int     `json:"status_code"`
 }
 
+// OffsiteBackupListResponse defines model for OffsiteBackupListResponse.
+type OffsiteBackupListResponse struct {
+	Objects []OffsiteBackupObject `json:"objects"`
+	Status  OffsiteBackupStatus   `json:"status"`
+}
+
+// OffsiteBackupObject defines model for OffsiteBackupObject.
+type OffsiteBackupObject struct {
+	Etag         *string   `json:"etag,omitempty"`
+	Key          string    `json:"key"`
+	LastModified time.Time `json:"last_modified"`
+	SizeBytes    int64     `json:"size_bytes"`
+}
+
+// OffsiteBackupPushResponse defines model for OffsiteBackupPushResponse.
+type OffsiteBackupPushResponse struct {
+	Encrypted   bool      `json:"encrypted"`
+	Key         string    `json:"key"`
+	PlainBytes  int64     `json:"plain_bytes"`
+	Provider    string    `json:"provider"`
+	PrunedCount int       `json:"pruned_count"`
+	SizeBytes   int64     `json:"size_bytes"`
+	UploadedAt  time.Time `json:"uploaded_at"`
+}
+
+// OffsiteBackupRestoreRequest defines model for OffsiteBackupRestoreRequest.
+type OffsiteBackupRestoreRequest struct {
+	Key        string  `json:"key"`
+	TargetPath *string `json:"target_path,omitempty"`
+	VerifyOnly *bool   `json:"verify_only,omitempty"`
+}
+
+// OffsiteBackupRestoreResponse defines model for OffsiteBackupRestoreResponse.
+type OffsiteBackupRestoreResponse struct {
+	CompletedAt      time.Time `json:"completed_at"`
+	Key              string    `json:"key"`
+	PlainBytes       int64     `json:"plain_bytes"`
+	QuickCheck       string    `json:"quick_check"`
+	RestoredTo       *string   `json:"restored_to,omitempty"`
+	SafetyBackupPath *string   `json:"safety_backup_path,omitempty"`
+	VerifiedOnly     bool      `json:"verified_only"`
+}
+
+// OffsiteBackupStatus defines model for OffsiteBackupStatus.
+type OffsiteBackupStatus struct {
+	Bucket          *string    `json:"bucket,omitempty"`
+	Enabled         bool       `json:"enabled"`
+	Encrypted       bool       `json:"encrypted"`
+	LastError       *string    `json:"last_error,omitempty"`
+	LastRunAt       *time.Time `json:"last_run_at,omitempty"`
+	LastSuccessAt   *time.Time `json:"last_success_at,omitempty"`
+	LastUploadedKey *string    `json:"last_uploaded_key,omitempty"`
+	Prefix          *string    `json:"prefix,omitempty"`
+	Provider        *string    `json:"provider,omitempty"`
+	RetentionCount  int        `json:"retention_count"`
+	Schedule        *string    `json:"schedule,omitempty"`
+}
+
 // OverviewResponse defines model for OverviewResponse.
 type OverviewResponse struct {
 	ActiveHeads        int          `json:"active_heads"`
@@ -2482,6 +2579,68 @@ type PolicyFieldProvenance struct {
 
 // PolicyFieldProvenanceSource defines model for PolicyFieldProvenance.Source.
 type PolicyFieldProvenanceSource string
+
+// PolicyRule defines model for PolicyRule.
+type PolicyRule struct {
+	Actions PolicyRuleActions `json:"actions"`
+	Enabled *bool             `json:"enabled"`
+	Match   PolicyRuleMatch   `json:"match"`
+	Name    string            `json:"name"`
+}
+
+// PolicyRuleActions defines model for PolicyRuleActions.
+type PolicyRuleActions struct {
+	AutoHold       *bool     `json:"auto_hold"`
+	AutoHoldReason *string   `json:"auto_hold_reason,omitempty"`
+	ExtraApprovals *int      `json:"extra_approvals"`
+	FreezeOverride *bool     `json:"freeze_override"`
+	Lane           *string   `json:"lane,omitempty"`
+	PriorityWeight *int      `json:"priority_weight"`
+	RequiredChecks *[]string `json:"required_checks,omitempty"`
+}
+
+// PolicyRuleExplanation defines model for PolicyRuleExplanation.
+type PolicyRuleExplanation struct {
+	AppliedActions *[]string `json:"applied_actions,omitempty"`
+	Enabled        bool      `json:"enabled"`
+	Index          int       `json:"index"`
+	Matched        bool      `json:"matched"`
+	Reasons        []string  `json:"reasons"`
+	RuleName       string    `json:"rule_name"`
+}
+
+// PolicyRuleMatch defines model for PolicyRuleMatch.
+type PolicyRuleMatch struct {
+	BaseBranches *[]string `json:"base_branches,omitempty"`
+	Codeowners   *[]string `json:"codeowners,omitempty"`
+	Labels       *[]string `json:"labels,omitempty"`
+	Paths        *[]string `json:"paths,omitempty"`
+}
+
+// PolicyRulesEvalRequest defines model for PolicyRulesEvalRequest.
+type PolicyRulesEvalRequest struct {
+	BaseBranch        string        `json:"base_branch"`
+	ChangedFiles      *[]string     `json:"changed_files,omitempty"`
+	Codeowners        *[]string     `json:"codeowners,omitempty"`
+	CodeownersContent *string       `json:"codeowners_content,omitempty"`
+	Labels            *[]string     `json:"labels,omitempty"`
+	Repo              *string       `json:"repo,omitempty"`
+	Rules             *[]PolicyRule `json:"rules,omitempty"`
+}
+
+// PolicyRulesEvalResponse defines model for PolicyRulesEvalResponse.
+type PolicyRulesEvalResponse struct {
+	AutoHold           bool                    `json:"auto_hold"`
+	AutoHoldReason     *string                 `json:"auto_hold_reason,omitempty"`
+	Explanations       []PolicyRuleExplanation `json:"explanations"`
+	ExtraApprovals     int                     `json:"extra_approvals"`
+	FreezeOverride     *bool                   `json:"freeze_override"`
+	Lane               *string                 `json:"lane,omitempty"`
+	MatchedRules       []string                `json:"matched_rules"`
+	PriorityWeight     *int                    `json:"priority_weight"`
+	RequiredChecks     []string                `json:"required_checks"`
+	ResolvedCodeowners []string                `json:"resolved_codeowners"`
+}
 
 // PolicySimulateRequest defines model for PolicySimulateRequest.
 type PolicySimulateRequest struct {
@@ -2845,6 +3004,7 @@ type RepoOverride struct {
 	RepoFullName                       string              `json:"repo_full_name"`
 	RequireApprovalsBeforeEnqueue      *bool               `json:"require_approvals_before_enqueue"`
 	RequiredChecksMode                 *string             `json:"required_checks_mode,omitempty"`
+	Rules                              *[]PolicyRule       `json:"rules,omitempty"`
 	RunnerBackpressureEnabled          *bool               `json:"runner_backpressure_enabled"`
 	RunnerBackpressureWaitingThreshold *int                `json:"runner_backpressure_waiting_threshold"`
 	SpeculativeDepth                   *int                `json:"speculative_depth"`
@@ -3347,6 +3507,21 @@ type ListSecurityAuditLogsParams struct {
 	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// ExportSecurityAuditLogsParams defines parameters for ExportSecurityAuditLogs.
+type ExportSecurityAuditLogsParams struct {
+	Format   *ExportSecurityAuditLogsParamsFormat `form:"format,omitempty" json:"format,omitempty"`
+	Category *SecurityAuditCategory               `form:"category,omitempty" json:"category,omitempty"`
+	Action   *string                              `form:"action,omitempty" json:"action,omitempty"`
+	Result   *SecurityAuditResult                 `form:"result,omitempty" json:"result,omitempty"`
+	Actor    *string                              `form:"actor,omitempty" json:"actor,omitempty"`
+	Q        *string                              `form:"q,omitempty" json:"q,omitempty"`
+	Since    *time.Time                           `form:"since,omitempty" json:"since,omitempty"`
+	Until    *time.Time                           `form:"until,omitempty" json:"until,omitempty"`
+}
+
+// ExportSecurityAuditLogsParamsFormat defines parameters for ExportSecurityAuditLogs.
+type ExportSecurityAuditLogsParamsFormat string
+
 // GetDiagnosticBriefParams defines parameters for GetDiagnosticBrief.
 type GetDiagnosticBriefParams struct {
 	Window *GetDiagnosticBriefParamsWindow `form:"window,omitempty" json:"window,omitempty"`
@@ -3476,6 +3651,9 @@ type UpsertRunnerPoolJSONRequestBody = RunnerPool
 // UpsertRepoOverrideJSONRequestBody defines body for UpsertRepoOverride for application/json ContentType.
 type UpsertRepoOverrideJSONRequestBody = RepoOverride
 
+// EvaluatePolicyRulesJSONRequestBody defines body for EvaluatePolicyRules for application/json ContentType.
+type EvaluatePolicyRulesJSONRequestBody = PolicyRulesEvalRequest
+
 // SimulatePolicyJSONRequestBody defines body for SimulatePolicy for application/json ContentType.
 type SimulatePolicyJSONRequestBody = PolicySimulateRequest
 
@@ -3496,6 +3674,9 @@ type UpdateRoleJSONRequestBody = UpdateRoleRequest
 
 // SetRolePermissionsJSONRequestBody defines body for SetRolePermissions for application/json ContentType.
 type SetRolePermissionsJSONRequestBody = SetRolePermissionsRequest
+
+// RestoreOffsiteBackupJSONRequestBody defines body for RestoreOffsiteBackup for application/json ContentType.
+type RestoreOffsiteBackupJSONRequestBody = OffsiteBackupRestoreRequest
 
 // UpdateSystemSettingsJSONRequestBody defines body for UpdateSystemSettings for application/json ContentType.
 type UpdateSystemSettingsJSONRequestBody = SystemSettingsUpdateRequest
@@ -3520,6 +3701,9 @@ type ServerInterface interface {
 	// ListSecurityAuditLogs List append-only security and administrative audit logs (admin only)
 	// (GET /api/v1/audit-logs)
 	ListSecurityAuditLogs(c *gin.Context, params ListSecurityAuditLogsParams)
+	// ExportSecurityAuditLogs Stream security and administrative audit logs in SIEM-ready JSONL or CSV format (admin only)
+	// (GET /api/v1/audit-logs/export)
+	ExportSecurityAuditLogs(c *gin.Context, params ExportSecurityAuditLogsParams)
 	// ExchangeCLIAuthCode Exchange a one-time loopback authorization code and PKCE verifier for a CLI dual-token session
 	// (POST /api/v1/auth/cli/exchange)
 	ExchangeCLIAuthCode(c *gin.Context)
@@ -3592,6 +3776,9 @@ type ServerInterface interface {
 	// RotateAPIToken Rotate an active service API token, minting a new secret and revoking the old token
 	// (POST /api/v1/auth/tokens/{id}/rotate)
 	RotateAPIToken(c *gin.Context, id ResourceID)
+	// GetChatOpsStatus Get signed two-way Slack and Feishu interactive ChatOps readiness and callback URLs (admin only)
+	// (GET /api/v1/chatops/status)
+	GetChatOpsStatus(c *gin.Context)
 	// GetDiagnosticBrief Compact AI-oriented operational brief with metrics, policies, repo health, and tuning recommendations
 	// (GET /api/v1/diagnostics/brief)
 	GetDiagnosticBrief(c *gin.Context, params GetDiagnosticBriefParams)
@@ -3661,6 +3848,9 @@ type ServerInterface interface {
 	// UpsertRepoOverride Create or update a per-repository policy override (hot-reloaded)
 	// (PUT /api/v1/policies/repos/{owner}/{repo})
 	UpsertRepoOverride(c *gin.Context, owner OwnerParam, repo RepoParam)
+	// EvaluatePolicyRules Validate and dry-run evaluate ordered conditional policy rules with CODEOWNERS resolution
+	// (POST /api/v1/policies/rules/evaluate)
+	EvaluatePolicyRules(c *gin.Context)
 	// SimulatePolicy Read-only dry-run simulation of effective 4-layer policy, PR eligibility, dependency cycles, and batch grouping
 	// (POST /api/v1/policies/simulate)
 	SimulatePolicy(c *gin.Context)
@@ -3760,6 +3950,15 @@ type ServerInterface interface {
 	// ListSystemBackups List SQLite backups stored in the managed backups directory with optional integrity checks (admin only)
 	// (GET /api/v1/system/backups)
 	ListSystemBackups(c *gin.Context, params ListSystemBackupsParams)
+	// ListOffsiteBackups List encrypted offsite backup archives and provider schedule status (admin only)
+	// (GET /api/v1/system/backups/offsite)
+	ListOffsiteBackups(c *gin.Context)
+	// PushOffsiteBackup Create an AES-256-GCM encrypted backup snapshot, upload offsite, and enforce retention (admin only)
+	// (POST /api/v1/system/backups/offsite/push)
+	PushOffsiteBackup(c *gin.Context)
+	// RestoreOffsiteBackup Download, decrypt, quick_check verify, and optionally restore an encrypted offsite backup (admin only)
+	// (POST /api/v1/system/backups/offsite/restore)
+	RestoreOffsiteBackup(c *gin.Context)
 	// GetSystemSettings Read dynamic instance system settings and read-only runtime diagnostics (admin only)
 	// (GET /api/v1/system/settings)
 	GetSystemSettings(c *gin.Context)
@@ -4005,6 +4204,89 @@ func (siw *ServerInterfaceWrapper) ListSecurityAuditLogs(c *gin.Context) {
 	}
 
 	siw.Handler.ListSecurityAuditLogs(c, params)
+}
+
+// ExportSecurityAuditLogs operation middleware
+func (siw *ServerInterfaceWrapper) ExportSecurityAuditLogs(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ExportSecurityAuditLogsParams
+
+	// ------------- Optional query parameter "format" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "format", c.Request.URL.Query(), &params.Format, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter format: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "category" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "category", c.Request.URL.Query(), &params.Category, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter category: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "action" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "action", c.Request.URL.Query(), &params.Action, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter action: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "result" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "result", c.Request.URL.Query(), &params.Result, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter result: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "actor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "actor", c.Request.URL.Query(), &params.Actor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter actor: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", c.Request.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter q: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "since", c.Request.URL.Query(), &params.Since, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter since: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "until" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "until", c.Request.URL.Query(), &params.Until, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter until: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ExportSecurityAuditLogs(c, params)
 }
 
 // ExchangeCLIAuthCode operation middleware
@@ -4413,6 +4695,19 @@ func (siw *ServerInterfaceWrapper) RotateAPIToken(c *gin.Context) {
 	}
 
 	siw.Handler.RotateAPIToken(c, id)
+}
+
+// GetChatOpsStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetChatOpsStatus(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetChatOpsStatus(c)
 }
 
 // GetDiagnosticBrief operation middleware
@@ -4974,6 +5269,19 @@ func (siw *ServerInterfaceWrapper) UpsertRepoOverride(c *gin.Context) {
 	}
 
 	siw.Handler.UpsertRepoOverride(c, owner, repo)
+}
+
+// EvaluatePolicyRules operation middleware
+func (siw *ServerInterfaceWrapper) EvaluatePolicyRules(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.EvaluatePolicyRules(c)
 }
 
 // SimulatePolicy operation middleware
@@ -5980,6 +6288,45 @@ func (siw *ServerInterfaceWrapper) ListSystemBackups(c *gin.Context) {
 	siw.Handler.ListSystemBackups(c, params)
 }
 
+// ListOffsiteBackups operation middleware
+func (siw *ServerInterfaceWrapper) ListOffsiteBackups(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListOffsiteBackups(c)
+}
+
+// PushOffsiteBackup operation middleware
+func (siw *ServerInterfaceWrapper) PushOffsiteBackup(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PushOffsiteBackup(c)
+}
+
+// RestoreOffsiteBackup operation middleware
+func (siw *ServerInterfaceWrapper) RestoreOffsiteBackup(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RestoreOffsiteBackup(c)
+}
+
 // GetSystemSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetSystemSettings(c *gin.Context) {
 
@@ -6401,6 +6748,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.DELETE(options.BaseURL+"/api/v1/policies/repos/:owner/:repo", wrapper.DeleteRepoOverride)
 	router.PUT(options.BaseURL+"/api/v1/policies/repos/:owner/:repo", wrapper.UpsertRepoOverride)
 	router.POST(options.BaseURL+"/api/v1/policies/simulate", wrapper.SimulatePolicy)
+	router.POST(options.BaseURL+"/api/v1/policies/rules/evaluate", wrapper.EvaluatePolicyRules)
 	router.GET(options.BaseURL+"/api/v1/naming/catalog", wrapper.GetNamingCatalog)
 	router.POST(options.BaseURL+"/api/v1/naming/preview", wrapper.PreviewNaming)
 	router.PATCH(options.BaseURL+"/api/v1/naming", wrapper.UpdateNaming)
@@ -6417,6 +6765,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/sync-labels", wrapper.SyncRepoLabels)
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/enable-batch-prerequisites", wrapper.EnableRepoBatchPrerequisites)
 	router.GET(options.BaseURL+"/api/v1/events", wrapper.ListEvents)
+	router.GET(options.BaseURL+"/api/v1/audit-logs/export", wrapper.ExportSecurityAuditLogs)
 	router.GET(options.BaseURL+"/api/v1/audit-logs", wrapper.ListSecurityAuditLogs)
 	router.GET(options.BaseURL+"/api/v1/system/update", wrapper.GetSystemUpdate)
 	router.POST(options.BaseURL+"/api/v1/system/update/check", wrapper.CheckSystemUpdate)
@@ -6427,6 +6776,10 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/system/settings/probe-forge", wrapper.ProbeForgeConnection)
 	router.POST(options.BaseURL+"/api/v1/system/settings/backup", wrapper.CreateSystemBackup)
 	router.GET(options.BaseURL+"/api/v1/system/backups", wrapper.ListSystemBackups)
+	router.GET(options.BaseURL+"/api/v1/system/backups/offsite", wrapper.ListOffsiteBackups)
+	router.POST(options.BaseURL+"/api/v1/system/backups/offsite/push", wrapper.PushOffsiteBackup)
+	router.POST(options.BaseURL+"/api/v1/system/backups/offsite/restore", wrapper.RestoreOffsiteBackup)
+	router.GET(options.BaseURL+"/api/v1/chatops/status", wrapper.GetChatOpsStatus)
 	router.POST(options.BaseURL+"/api/v1/system/settings/notify/test", wrapper.SendTestNotification)
 	router.GET(options.BaseURL+"/api/v1/notifications/channels", wrapper.ListNotificationChannels)
 	router.POST(options.BaseURL+"/api/v1/notifications/channels", wrapper.CreateNotificationChannel)
@@ -6519,6 +6872,53 @@ func (response ListSecurityAuditLogs400JSONResponse) VisitListSecurityAuditLogsR
 type ListSecurityAuditLogs403JSONResponse ErrorResponse
 
 func (response ListSecurityAuditLogs403JSONResponse) VisitListSecurityAuditLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportSecurityAuditLogsRequestObject struct {
+	Params ExportSecurityAuditLogsParams
+}
+
+type ExportSecurityAuditLogsResponseObject interface {
+	VisitExportSecurityAuditLogsResponse(w http.ResponseWriter) error
+}
+
+type ExportSecurityAuditLogs200TextResponse string
+
+func (response ExportSecurityAuditLogs200TextResponse) VisitExportSecurityAuditLogsResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(200)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type ExportSecurityAuditLogs400JSONResponse ErrorResponse
+
+func (response ExportSecurityAuditLogs400JSONResponse) VisitExportSecurityAuditLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportSecurityAuditLogs403JSONResponse ErrorResponse
+
+func (response ExportSecurityAuditLogs403JSONResponse) VisitExportSecurityAuditLogsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -7314,6 +7714,41 @@ func (response RotateAPIToken409JSONResponse) VisitRotateAPITokenResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChatOpsStatusRequestObject struct {
+}
+
+type GetChatOpsStatusResponseObject interface {
+	VisitGetChatOpsStatusResponse(w http.ResponseWriter) error
+}
+
+type GetChatOpsStatus200JSONResponse ChatOpsStatusResponse
+
+func (response GetChatOpsStatus200JSONResponse) VisitGetChatOpsStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChatOpsStatus403JSONResponse ErrorResponse
+
+func (response GetChatOpsStatus403JSONResponse) VisitGetChatOpsStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8126,6 +8561,56 @@ func (response UpsertRepoOverride200JSONResponse) VisitUpsertRepoOverrideRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EvaluatePolicyRulesRequestObject struct {
+	Body *EvaluatePolicyRulesJSONRequestBody
+}
+
+type EvaluatePolicyRulesResponseObject interface {
+	VisitEvaluatePolicyRulesResponse(w http.ResponseWriter) error
+}
+
+type EvaluatePolicyRules200JSONResponse PolicyRulesEvalResponse
+
+func (response EvaluatePolicyRules200JSONResponse) VisitEvaluatePolicyRulesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EvaluatePolicyRules400JSONResponse ErrorResponse
+
+func (response EvaluatePolicyRules400JSONResponse) VisitEvaluatePolicyRulesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EvaluatePolicyRules403JSONResponse ErrorResponse
+
+func (response EvaluatePolicyRules403JSONResponse) VisitEvaluatePolicyRulesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -9302,6 +9787,140 @@ func (response ListSystemBackups403JSONResponse) VisitListSystemBackupsResponse(
 	return err
 }
 
+type ListOffsiteBackupsRequestObject struct {
+}
+
+type ListOffsiteBackupsResponseObject interface {
+	VisitListOffsiteBackupsResponse(w http.ResponseWriter) error
+}
+
+type ListOffsiteBackups200JSONResponse OffsiteBackupListResponse
+
+func (response ListOffsiteBackups200JSONResponse) VisitListOffsiteBackupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOffsiteBackups403JSONResponse ErrorResponse
+
+func (response ListOffsiteBackups403JSONResponse) VisitListOffsiteBackupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PushOffsiteBackupRequestObject struct {
+}
+
+type PushOffsiteBackupResponseObject interface {
+	VisitPushOffsiteBackupResponse(w http.ResponseWriter) error
+}
+
+type PushOffsiteBackup200JSONResponse OffsiteBackupPushResponse
+
+func (response PushOffsiteBackup200JSONResponse) VisitPushOffsiteBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PushOffsiteBackup400JSONResponse ErrorResponse
+
+func (response PushOffsiteBackup400JSONResponse) VisitPushOffsiteBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PushOffsiteBackup403JSONResponse ErrorResponse
+
+func (response PushOffsiteBackup403JSONResponse) VisitPushOffsiteBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreOffsiteBackupRequestObject struct {
+	Body *RestoreOffsiteBackupJSONRequestBody
+}
+
+type RestoreOffsiteBackupResponseObject interface {
+	VisitRestoreOffsiteBackupResponse(w http.ResponseWriter) error
+}
+
+type RestoreOffsiteBackup200JSONResponse OffsiteBackupRestoreResponse
+
+func (response RestoreOffsiteBackup200JSONResponse) VisitRestoreOffsiteBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreOffsiteBackup400JSONResponse ErrorResponse
+
+func (response RestoreOffsiteBackup400JSONResponse) VisitRestoreOffsiteBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreOffsiteBackup403JSONResponse ErrorResponse
+
+func (response RestoreOffsiteBackup403JSONResponse) VisitRestoreOffsiteBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSystemSettingsRequestObject struct {
 }
 
@@ -10030,6 +10649,9 @@ type StrictServerInterface interface {
 	// ListSecurityAuditLogs List append-only security and administrative audit logs (admin only)
 	// (GET /api/v1/audit-logs)
 	ListSecurityAuditLogs(ctx context.Context, request ListSecurityAuditLogsRequestObject) (ListSecurityAuditLogsResponseObject, error)
+	// ExportSecurityAuditLogs Stream security and administrative audit logs in SIEM-ready JSONL or CSV format (admin only)
+	// (GET /api/v1/audit-logs/export)
+	ExportSecurityAuditLogs(ctx context.Context, request ExportSecurityAuditLogsRequestObject) (ExportSecurityAuditLogsResponseObject, error)
 	// ExchangeCLIAuthCode Exchange a one-time loopback authorization code and PKCE verifier for a CLI dual-token session
 	// (POST /api/v1/auth/cli/exchange)
 	ExchangeCLIAuthCode(ctx context.Context, request ExchangeCLIAuthCodeRequestObject) (ExchangeCLIAuthCodeResponseObject, error)
@@ -10102,6 +10724,9 @@ type StrictServerInterface interface {
 	// RotateAPIToken Rotate an active service API token, minting a new secret and revoking the old token
 	// (POST /api/v1/auth/tokens/{id}/rotate)
 	RotateAPIToken(ctx context.Context, request RotateAPITokenRequestObject) (RotateAPITokenResponseObject, error)
+	// GetChatOpsStatus Get signed two-way Slack and Feishu interactive ChatOps readiness and callback URLs (admin only)
+	// (GET /api/v1/chatops/status)
+	GetChatOpsStatus(ctx context.Context, request GetChatOpsStatusRequestObject) (GetChatOpsStatusResponseObject, error)
 	// GetDiagnosticBrief Compact AI-oriented operational brief with metrics, policies, repo health, and tuning recommendations
 	// (GET /api/v1/diagnostics/brief)
 	GetDiagnosticBrief(ctx context.Context, request GetDiagnosticBriefRequestObject) (GetDiagnosticBriefResponseObject, error)
@@ -10171,6 +10796,9 @@ type StrictServerInterface interface {
 	// UpsertRepoOverride Create or update a per-repository policy override (hot-reloaded)
 	// (PUT /api/v1/policies/repos/{owner}/{repo})
 	UpsertRepoOverride(ctx context.Context, request UpsertRepoOverrideRequestObject) (UpsertRepoOverrideResponseObject, error)
+	// EvaluatePolicyRules Validate and dry-run evaluate ordered conditional policy rules with CODEOWNERS resolution
+	// (POST /api/v1/policies/rules/evaluate)
+	EvaluatePolicyRules(ctx context.Context, request EvaluatePolicyRulesRequestObject) (EvaluatePolicyRulesResponseObject, error)
 	// SimulatePolicy Read-only dry-run simulation of effective 4-layer policy, PR eligibility, dependency cycles, and batch grouping
 	// (POST /api/v1/policies/simulate)
 	SimulatePolicy(ctx context.Context, request SimulatePolicyRequestObject) (SimulatePolicyResponseObject, error)
@@ -10270,6 +10898,15 @@ type StrictServerInterface interface {
 	// ListSystemBackups List SQLite backups stored in the managed backups directory with optional integrity checks (admin only)
 	// (GET /api/v1/system/backups)
 	ListSystemBackups(ctx context.Context, request ListSystemBackupsRequestObject) (ListSystemBackupsResponseObject, error)
+	// ListOffsiteBackups List encrypted offsite backup archives and provider schedule status (admin only)
+	// (GET /api/v1/system/backups/offsite)
+	ListOffsiteBackups(ctx context.Context, request ListOffsiteBackupsRequestObject) (ListOffsiteBackupsResponseObject, error)
+	// PushOffsiteBackup Create an AES-256-GCM encrypted backup snapshot, upload offsite, and enforce retention (admin only)
+	// (POST /api/v1/system/backups/offsite/push)
+	PushOffsiteBackup(ctx context.Context, request PushOffsiteBackupRequestObject) (PushOffsiteBackupResponseObject, error)
+	// RestoreOffsiteBackup Download, decrypt, quick_check verify, and optionally restore an encrypted offsite backup (admin only)
+	// (POST /api/v1/system/backups/offsite/restore)
+	RestoreOffsiteBackup(ctx context.Context, request RestoreOffsiteBackupRequestObject) (RestoreOffsiteBackupResponseObject, error)
 	// GetSystemSettings Read dynamic instance system settings and read-only runtime diagnostics (admin only)
 	// (GET /api/v1/system/settings)
 	GetSystemSettings(ctx context.Context, request GetSystemSettingsRequestObject) (GetSystemSettingsResponseObject, error)
@@ -10454,6 +11091,32 @@ func (sh *strictHandler) ListSecurityAuditLogs(ctx *gin.Context, params ListSecu
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(ListSecurityAuditLogsResponseObject); ok {
 		if err := validResponse.VisitListSecurityAuditLogsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ExportSecurityAuditLogs operation middleware
+func (sh *strictHandler) ExportSecurityAuditLogs(ctx *gin.Context, params ExportSecurityAuditLogsParams) {
+	var request ExportSecurityAuditLogsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.ExportSecurityAuditLogs(ctx, request.(ExportSecurityAuditLogsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExportSecurityAuditLogs")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ExportSecurityAuditLogsResponseObject); ok {
+		if err := validResponse.VisitExportSecurityAuditLogsResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {
@@ -11233,6 +11896,30 @@ func (sh *strictHandler) RotateAPIToken(ctx *gin.Context, id ResourceID) {
 	}
 }
 
+// GetChatOpsStatus operation middleware
+func (sh *strictHandler) GetChatOpsStatus(ctx *gin.Context) {
+	var request GetChatOpsStatusRequestObject
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.GetChatOpsStatus(ctx, request.(GetChatOpsStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetChatOpsStatus")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetChatOpsStatusResponseObject); ok {
+		if err := validResponse.VisitGetChatOpsStatusResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetDiagnosticBrief operation middleware
 func (sh *strictHandler) GetDiagnosticBrief(ctx *gin.Context, params GetDiagnosticBriefParams) {
 	var request GetDiagnosticBriefRequestObject
@@ -11949,6 +12636,48 @@ func (sh *strictHandler) UpsertRepoOverride(ctx *gin.Context, owner OwnerParam, 
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(UpsertRepoOverrideResponseObject); ok {
 		if err := validResponse.VisitUpsertRepoOverrideResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EvaluatePolicyRules operation middleware
+func (sh *strictHandler) EvaluatePolicyRules(ctx *gin.Context) {
+	var request EvaluatePolicyRulesRequestObject
+
+	var body EvaluatePolicyRulesJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.EvaluatePolicyRules(ctx, request.(EvaluatePolicyRulesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EvaluatePolicyRules")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(EvaluatePolicyRulesResponseObject); ok {
+		if err := validResponse.VisitEvaluatePolicyRulesResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {
@@ -12953,6 +13682,96 @@ func (sh *strictHandler) ListSystemBackups(ctx *gin.Context, params ListSystemBa
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(ListSystemBackupsResponseObject); ok {
 		if err := validResponse.VisitListSystemBackupsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListOffsiteBackups operation middleware
+func (sh *strictHandler) ListOffsiteBackups(ctx *gin.Context) {
+	var request ListOffsiteBackupsRequestObject
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.ListOffsiteBackups(ctx, request.(ListOffsiteBackupsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListOffsiteBackups")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListOffsiteBackupsResponseObject); ok {
+		if err := validResponse.VisitListOffsiteBackupsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PushOffsiteBackup operation middleware
+func (sh *strictHandler) PushOffsiteBackup(ctx *gin.Context) {
+	var request PushOffsiteBackupRequestObject
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.PushOffsiteBackup(ctx, request.(PushOffsiteBackupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PushOffsiteBackup")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(PushOffsiteBackupResponseObject); ok {
+		if err := validResponse.VisitPushOffsiteBackupResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreOffsiteBackup operation middleware
+func (sh *strictHandler) RestoreOffsiteBackup(ctx *gin.Context) {
+	var request RestoreOffsiteBackupRequestObject
+
+	var body RestoreOffsiteBackupJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.RestoreOffsiteBackup(ctx, request.(RestoreOffsiteBackupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreOffsiteBackup")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(RestoreOffsiteBackupResponseObject); ok {
+		if err := validResponse.VisitRestoreOffsiteBackupResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

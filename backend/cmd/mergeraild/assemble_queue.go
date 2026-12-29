@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/config"
 	"github.com/GeWuYou/mergerail/internal/forge"
@@ -16,6 +17,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 	"github.com/GeWuYou/mergerail/internal/settings"
 	"github.com/GeWuYou/mergerail/internal/store"
+	"github.com/GeWuYou/mergerail/internal/telemetry"
 )
 
 type engineWebhookBridge struct {
@@ -109,6 +111,7 @@ func assembleQueue(
 	fc forge.Client,
 	settingsMgr *settings.Manager,
 	notifier *notify.WebhookNotifier,
+	tracer *telemetry.Tracer,
 	logger *slog.Logger,
 ) (*policy.Manager, *scheduler.Engine, *runnermon.Monitor, error) {
 	bootstrap, err := config.LoadBootstrapPolicy(cfg.BootstrapConfig)
@@ -120,12 +123,18 @@ func assembleQueue(
 		return nil, nil, nil, err
 	}
 	caps := forge.CapabilitiesOf(fc, cfg.ForgeType)
+	leaseTTL := time.Duration(cfg.Storage.LeaseTTLSec) * time.Second
+	if leaseTTL <= 0 {
+		leaseTTL = 30 * time.Second
+	}
 	eng := scheduler.NewEngine(st, fc, pm, buildConflictResolver(cfg, caps), logger).
 		WithForgeType(cfg.ForgeType).
 		WithForgeURLs(cfg.ForgeURL, cfg.ForgePublicURL).
 		WithPRStatusRepos(cfg.PRStatusRepos).
 		WithSettingsProvider(settingsMgr).
 		WithNotifier(notifier).
+		WithLeaderLease(cfg.Storage.InstanceID, leaseTTL).
+		WithTracer(tracer).
 		WithGitBuilder(gitops.NewExecBuilder(cfg.GitCacheDir, cfg.ForgeURL, cfg.ForgeToken).
 			WithForgeCapabilities(caps))
 	runnerMon := runnermon.New(runnermon.Options{

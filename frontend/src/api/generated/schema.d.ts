@@ -967,6 +967,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/policies/rules/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate and dry-run evaluate ordered conditional policy rules with CODEOWNERS resolution */
+        post: operations["evaluatePolicyRules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/naming/catalog": {
         parameters: {
             query?: never;
@@ -1223,6 +1240,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit-logs/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream security and administrative audit logs in SIEM-ready JSONL or CSV format (admin only) */
+        get: operations["exportSecurityAuditLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit-logs": {
         parameters: {
             query?: never;
@@ -1369,6 +1403,74 @@ export interface paths {
         };
         /** List SQLite backups stored in the managed backups directory with optional integrity checks (admin only) */
         get: operations["listSystemBackups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/backups/offsite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List encrypted offsite backup archives and provider schedule status (admin only) */
+        get: operations["listOffsiteBackups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/backups/offsite/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create an AES-256-GCM encrypted backup snapshot, upload offsite, and enforce retention (admin only) */
+        post: operations["pushOffsiteBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/backups/offsite/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Download, decrypt, quick_check verify, and optionally restore an encrypted offsite backup (admin only) */
+        post: operations["restoreOffsiteBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chatops/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get signed two-way Slack and Feishu interactive ChatOps readiness and callback URLs (admin only) */
+        get: operations["getChatOpsStatus"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2134,6 +2236,7 @@ export interface components {
             auto_ready_skip_failed_ci?: boolean;
             preempt_on_urgent?: boolean;
             freeze_windows?: components["schemas"]["FreezeWindow"][];
+            rules?: components["schemas"]["PolicyRule"][];
             superseded_main_workflows: string[];
             batch_enabled?: boolean;
             batch_max_size?: number;
@@ -2197,6 +2300,7 @@ export interface components {
             preempt_on_urgent?: boolean | null;
             freeze_windows?: components["schemas"]["FreezeWindow"][];
             lanes?: components["schemas"]["QueueLane"][];
+            rules?: components["schemas"]["PolicyRule"][];
             author_priority_weights?: {
                 [key: string]: number;
             } | null;
@@ -2736,7 +2840,7 @@ export interface components {
             allow_urgent_bypass?: boolean;
         };
         /** @enum {string} */
-        NotificationChannelKind: "generic_webhook" | "slack" | "discord" | "feishu" | "dingtalk" | "telegram" | "smtp";
+        NotificationChannelKind: "generic_webhook" | "slack" | "discord" | "feishu" | "dingtalk" | "telegram" | "smtp" | "pagerduty" | "msteams" | "wecom";
         /** @enum {string} */
         NotificationEventType: "pr_ejected" | "batch_fallback" | "webhook_signature_error" | "update_available" | "runner_offline" | "queue_paused" | "queue_stuck" | "ci_timeout_spike" | "storage_cap_enforced" | "token_replay_detected" | "break_glass_used";
         /** @enum {string} */
@@ -2988,6 +3092,120 @@ export interface components {
         QueueLane: {
             name: string;
             paths: string[];
+        };
+        PolicyRuleMatch: {
+            base_branches?: string[];
+            paths?: string[];
+            labels?: string[];
+            codeowners?: string[];
+        };
+        PolicyRuleActions: {
+            priority_weight?: number | null;
+            lane?: string;
+            extra_approvals?: number | null;
+            required_checks?: string[];
+            auto_hold?: boolean | null;
+            auto_hold_reason?: string;
+            freeze_override?: boolean | null;
+        };
+        PolicyRule: {
+            name: string;
+            enabled?: boolean | null;
+            match: components["schemas"]["PolicyRuleMatch"];
+            actions: components["schemas"]["PolicyRuleActions"];
+        };
+        PolicyRulesEvalRequest: {
+            repo?: string;
+            base_branch: string;
+            changed_files?: string[];
+            labels?: string[];
+            codeowners?: string[];
+            codeowners_content?: string;
+            rules?: components["schemas"]["PolicyRule"][];
+        };
+        PolicyRuleExplanation: {
+            index: number;
+            rule_name: string;
+            enabled: boolean;
+            matched: boolean;
+            reasons: string[];
+            applied_actions?: string[];
+        };
+        PolicyRulesEvalResponse: {
+            matched_rules: string[];
+            explanations: components["schemas"]["PolicyRuleExplanation"][];
+            priority_weight?: number | null;
+            lane?: string;
+            extra_approvals: number;
+            required_checks: string[];
+            auto_hold: boolean;
+            auto_hold_reason?: string;
+            freeze_override?: boolean | null;
+            resolved_codeowners: string[];
+        };
+        OffsiteBackupObject: {
+            key: string;
+            /** Format: int64 */
+            size_bytes: number;
+            /** Format: date-time */
+            last_modified: string;
+            etag?: string;
+        };
+        OffsiteBackupStatus: {
+            enabled: boolean;
+            provider?: string;
+            bucket?: string;
+            prefix?: string;
+            schedule?: string;
+            retention_count: number;
+            encrypted: boolean;
+            /** Format: date-time */
+            last_run_at?: string;
+            /** Format: date-time */
+            last_success_at?: string;
+            last_error?: string;
+            last_uploaded_key?: string;
+        };
+        OffsiteBackupListResponse: {
+            status: components["schemas"]["OffsiteBackupStatus"];
+            objects: components["schemas"]["OffsiteBackupObject"][];
+        };
+        OffsiteBackupPushResponse: {
+            key: string;
+            /** Format: int64 */
+            size_bytes: number;
+            /** Format: int64 */
+            plain_bytes: number;
+            pruned_count: number;
+            /** Format: date-time */
+            uploaded_at: string;
+            provider: string;
+            encrypted: boolean;
+        };
+        OffsiteBackupRestoreRequest: {
+            key: string;
+            verify_only?: boolean;
+            target_path?: string;
+        };
+        OffsiteBackupRestoreResponse: {
+            key: string;
+            verified_only: boolean;
+            quick_check: string;
+            /** Format: int64 */
+            plain_bytes: number;
+            restored_to?: string;
+            safety_backup_path?: string;
+            /** Format: date-time */
+            completed_at: string;
+        };
+        ChatOpsStatusResponse: {
+            slack_enabled: boolean;
+            feishu_enabled: boolean;
+            slack_callback_url: string;
+            feishu_callback_url: string;
+            replay_window_sec: number;
+            allowed_users_count: number;
+            supported_actions: string[];
         };
     };
     responses: never;
@@ -5051,6 +5269,48 @@ export interface operations {
             };
         };
     };
+    evaluatePolicyRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyRulesEvalRequest"];
+            };
+        };
+        responses: {
+            /** @description Dry-run policy rules evaluation and per-rule explanation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyRulesEvalResponse"];
+                };
+            };
+            /** @description Invalid rules or evaluation request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Insufficient permission or repository outside credential scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getNamingCatalog: {
         parameters: {
             query?: {
@@ -5529,6 +5789,53 @@ export interface operations {
             };
         };
     };
+    exportSecurityAuditLogs: {
+        parameters: {
+            query?: {
+                format?: "jsonl" | "csv";
+                category?: components["schemas"]["SecurityAuditCategory"];
+                action?: string;
+                result?: components["schemas"]["SecurityAuditResult"];
+                actor?: string;
+                q?: string;
+                since?: string;
+                until?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Streaming SIEM audit log export (application/x-ndjson or text/csv) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Invalid export format or query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listSecurityAuditLogs: {
         parameters: {
             query?: {
@@ -5855,6 +6162,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemBackupListResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listOffsiteBackups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Offsite backup status and object inventory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffsiteBackupListResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    pushOffsiteBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Encrypted offsite backup uploaded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffsiteBackupPushResponse"];
+                };
+            };
+            /** @description Offsite backup provider is not configured */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreOffsiteBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OffsiteBackupRestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description Verified offsite backup restore result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffsiteBackupRestoreResponse"];
+                };
+            };
+            /** @description Invalid key, decryption failure, or offsite backup not configured */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getChatOpsStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ChatOps interactive callback configuration status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatOpsStatusResponse"];
                 };
             };
             /** @description Administrator capability required */

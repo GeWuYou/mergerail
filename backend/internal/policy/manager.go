@@ -20,11 +20,12 @@ type OnChangeFunc func()
 
 // Manager owns hot-reloadable runtime policy (Global -> Repo TOML -> Live DB Override) and Runner Pools.
 type Manager struct {
-	store      store.Store
-	forge      forge.Client
-	repoCache  *repoConfigCache
-	onChangeMu sync.RWMutex
-	onChange   []OnChangeFunc
+	store           store.Store
+	forge           forge.Client
+	repoCache       *repoConfigCache
+	codeownersCache *codeownersCache
+	onChangeMu      sync.RWMutex
+	onChange        []OnChangeFunc
 
 	mu        sync.RWMutex
 	global    domain.GlobalPolicy
@@ -35,10 +36,11 @@ type Manager struct {
 // NewManager initializes the runtime policy manager, seeding from optional bootstrap config on first boot.
 func NewManager(ctx context.Context, st store.Store, fc forge.Client, bootstrap *config.BootstrapPolicy) (*Manager, error) {
 	m := &Manager{
-		store:     st,
-		forge:     fc,
-		repoCache: newRepoConfigCache(60 * time.Second),
-		overrides: make(map[string]domain.RepoOverride),
+		store:           st,
+		forge:           fc,
+		repoCache:       newRepoConfigCache(60 * time.Second),
+		codeownersCache: newCodeownersCache(60 * time.Second),
+		overrides:       make(map[string]domain.RepoOverride),
 	}
 	if err := m.seedIfEmpty(ctx, bootstrap); err != nil {
 		return nil, err
@@ -210,6 +212,7 @@ func (m *Manager) UpsertRepoOverride(ctx context.Context, ov domain.RepoOverride
 		return domain.RepoOverride{}, err
 	}
 	m.repoCache.InvalidateRepo(ov.RepoFullName)
+	m.codeownersCache.InvalidateRepo(ov.RepoFullName)
 	if err := m.Reload(ctx); err != nil {
 		return domain.RepoOverride{}, err
 	}
@@ -223,6 +226,7 @@ func (m *Manager) DeleteRepoOverride(ctx context.Context, repoFullName string) e
 		return err
 	}
 	m.repoCache.InvalidateRepo(repoFullName)
+	m.codeownersCache.InvalidateRepo(repoFullName)
 	if err := m.Reload(ctx); err != nil {
 		return err
 	}

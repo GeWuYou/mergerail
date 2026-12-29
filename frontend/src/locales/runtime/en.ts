@@ -5,6 +5,7 @@ export const RUNTIME_MESSAGES_EN = {
   'audit_summary.api_token_revoked': 'Revoked service API token {id}',
   'audit_summary.api_token_rotated': 'Rotated service API token "{name}" ({old_prefix}... -> {new_prefix}...)',
   'audit_summary.batch_prereqs_enabled': 'Enabled batch-mode merge prerequisites for {repo}',
+  'audit_summary.chatops_action': 'Executed {provider} ChatOps action {action} on {repo} #{pr} by {user}',
   'audit_summary.cli_approved':
     'Approved CLI session for "{client}" (mode={mode}, role={role}, ttl={ttl_days}d, scopes={scopes})',
   'audit_summary.cli_denied': 'Denied CLI authorization request {id} for "{client}"',
@@ -25,6 +26,9 @@ export const RUNTIME_MESSAGES_EN = {
   'audit_summary.notify_channel_deleted': 'Deleted notification channel "{name}" ({kind})',
   'audit_summary.notify_channel_updated': 'Updated notification channel "{name}" ({kind}, enabled={enabled})',
   'audit_summary.oauth_login': 'Signed in via {forge} OAuth2 ({role})',
+  'audit_summary.offsite_backup_pushed': 'Uploaded encrypted offsite backup {key} to {provider} ({size} bytes)',
+  'audit_summary.offsite_backup_restored':
+    'Verified offsite backup {key} (verify_only={verify_only}, quick_check={quick_check})',
   'audit_summary.passkey_clone_warning': 'Passkey "{name}" triggered authenticator clone warning during sign-in',
   'audit_summary.passkey_deleted': 'Deleted passkey {id}',
   'audit_summary.passkey_login': 'Signed in via Passkey "{name}" ({role})',
@@ -48,6 +52,7 @@ export const RUNTIME_MESSAGES_EN = {
   'audit_summary.role_modified': 'Updated role {slug} ({name}, rank={rank})',
   'audit_summary.role_permissions_updated': 'Updated permissions for role {slug} ({count} capabilities)',
   'audit_summary.role_updated': 'Updated user {username} to role={role}, disabled={disabled}',
+  'audit_summary.security_audit_exported': 'Exported security audit logs as {format} ({filename})',
   'audit_summary.session_revoked': 'Revoked session family {family}',
   'audit_summary.system_backup_created': 'Created SQLite backup {filename}',
   'audit_summary.system_settings_updated':

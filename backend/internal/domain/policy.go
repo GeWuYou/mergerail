@@ -68,6 +68,7 @@ type GlobalPolicy struct {
 	AutoReadySkipFailedCI              bool               `json:"auto_ready_skip_failed_ci" yaml:"auto_ready_skip_failed_ci"`
 	PreemptOnUrgent                    bool               `json:"preempt_on_urgent" yaml:"preempt_on_urgent" toml:"preempt_on_urgent"`
 	FreezeWindows                      []FreezeWindow     `json:"freeze_windows,omitempty" yaml:"freeze_windows,omitempty" toml:"freeze_windows,omitempty"`
+	Rules                              []PolicyRule       `json:"rules,omitempty" yaml:"rules,omitempty" toml:"rules,omitempty"`
 	SupersededMainWorkflow             []string           `json:"superseded_main_workflows" yaml:"superseded_main_workflows"`
 	BatchEnabled                       bool               `json:"batch_enabled" yaml:"batch_enabled"`
 	BatchMaxSize                       int                `json:"batch_max_size" yaml:"batch_max_size"`
@@ -127,6 +128,7 @@ type RepoOverride struct {
 	PreemptOnUrgent                    *bool              `json:"preempt_on_urgent,omitempty" yaml:"preempt_on_urgent,omitempty" toml:"preempt_on_urgent"`
 	FreezeWindows                      []FreezeWindow     `json:"freeze_windows,omitempty" yaml:"freeze_windows,omitempty" toml:"freeze_windows,omitempty"`
 	Lanes                              []QueueLane        `json:"lanes,omitempty" yaml:"lanes,omitempty" toml:"lanes,omitempty"`
+	Rules                              []PolicyRule       `json:"rules,omitempty" yaml:"rules,omitempty" toml:"rules,omitempty"`
 	AuthorPriorityWeights              map[string]int     `json:"author_priority_weights,omitempty" yaml:"author_priority_weights,omitempty" toml:"author_priority_weights"`
 	BotAuthors                         []string           `json:"bot_authors,omitempty" yaml:"bot_authors,omitempty" toml:"bot_authors"`
 	SupersededMainWorkflow             []string           `json:"superseded_main_workflows,omitempty" yaml:"superseded_main_workflows,omitempty" toml:"superseded_main_workflows"`
@@ -320,6 +322,9 @@ func (e *EffectivePolicy) applyCoreOverride(o *RepoOverride) {
 	}
 	if len(o.Lanes) > 0 {
 		e.Lanes = CloneQueueLanes(o.Lanes)
+	}
+	if len(o.Rules) > 0 {
+		e.Rules = ClonePolicyRules(o.Rules)
 	}
 	if len(o.AuthorPriorityWeights) > 0 {
 		e.AuthorPriorityWeights = cloneIntMap(o.AuthorPriorityWeights)

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/GeWuYou/mergerail/internal/telemetry"
 )
 
 func (e *Engine) stopWakeTimers() {
@@ -101,7 +103,14 @@ func (e *Engine) scheduleDelayedWake(owner, repo string, delay time.Duration) {
 
 // ReconcileRepo synchronously reconciles a single repository under its per-repo mutex.
 func (e *Engine) ReconcileRepo(ctx context.Context, owner, repo string) error {
+	if !e.CheckFencingToken(ctx) {
+		return nil
+	}
 	fullName := owner + "/" + repo
+	ctx, span := e.startSpan(ctx, "scheduler.reconcile_repo", telemetry.StringAttr("repo", fullName))
+	if span != nil {
+		defer span.End()
+	}
 	key := strings.ToLower(fullName)
 	mu := e.repoMutex(fullName)
 	mu.Lock()
@@ -115,6 +124,13 @@ func (e *Engine) ReconcileRepo(ctx context.Context, owner, repo string) error {
 	e.wakeMu.Unlock()
 
 	err := e.reconcileRepoLocked(ctx, owner, repo)
+	if span != nil {
+		if err != nil {
+			span.RecordError(err)
+		} else {
+			span.SetOK()
+		}
+	}
 
 	e.wakeMu.Lock()
 	delete(e.reconciling, key)

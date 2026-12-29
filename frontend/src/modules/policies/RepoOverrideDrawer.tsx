@@ -10,6 +10,7 @@ import { RepoOverrideCIResilienceFields } from './RepoOverrideCIResilienceFields
 import { RepoOverrideHygieneFields } from './RepoOverrideHygieneFields'
 import { RepoOverrideLanesEditor } from './RepoOverrideLanesEditor'
 import { RepoOverrideNamingFields } from './RepoOverrideNamingFields'
+import { RepoOverrideRulesEditor } from './RepoOverrideRulesEditor'
 import { type TriSelectValue, type useRepoOverrideForm } from './useRepoOverrideForm'
 
 type OverrideFormController = ReturnType<typeof useRepoOverrideForm>
@@ -301,6 +302,13 @@ export function RepoOverrideDrawer({
           t={t}
           onChangeLanes={draft.setLanes}
           onChangeLaneCarryGreen={draft.setLaneCarryGreen}
+        />
+
+        <RepoOverrideRulesEditor
+          rules={draft.rules}
+          canWritePolicies={canWritePolicies}
+          t={t}
+          onChangeRules={draft.setRules}
         />
 
         <FreezeWindowsSection

@@ -16,6 +16,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/resolver"
 	"github.com/GeWuYou/mergerail/internal/runnermon"
 	"github.com/GeWuYou/mergerail/internal/store"
+	"github.com/GeWuYou/mergerail/internal/telemetry"
 )
 
 // reconcileRepoTimeout exceeds gitops.GitCommandTimeout (90s) so local git
@@ -60,6 +61,8 @@ type Engine struct {
 	settings       SettingsProvider
 	runnerMon      RunnerSnapshotProvider
 	strategy       SchedulingStrategy
+	lease          *leaseCoordinator
+	tracer         *telemetry.Tracer
 	logger         *slog.Logger
 
 	baseCtx   context.Context
@@ -141,6 +144,7 @@ func NewEngine(
 		policy:            pm,
 		resolver:          res,
 		strategy:          SerialPoolStrategy{},
+		lease:             newLeaseCoordinator(),
 		logger:            logger,
 		baseCtx:           context.Background(),
 		now:               nowFn,
@@ -304,6 +308,13 @@ func (e *Engine) Start(ctx context.Context) {
 	e.bgMu.Unlock()
 
 	e.baseCtx = ctx
+	if e.lease != nil {
+		e.lease.mu.Lock()
+		e.lease.enabled = true
+		e.lease.mu.Unlock()
+	}
+	_ = e.EnsureLeaderLease(ctx)
+	e.startBg(func() { e.leaseHeartbeatLoop(ctx) })
 	if u, err := e.ProbeForge(ctx); err != nil {
 		e.logger.Warn("initial gitea identity probe failed; will retry", "error", err)
 	} else {
@@ -348,8 +359,10 @@ func (e *Engine) Wait(ctx context.Context) error {
 	}()
 	select {
 	case <-done:
+		e.releaseLeaderLease()
 		return nil
 	case <-ctx.Done():
+		e.releaseLeaderLease()
 		return ctx.Err()
 	}
 }
@@ -393,6 +406,9 @@ func (e *Engine) reconcileLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if !e.EnsureLeaderLease(ctx) {
+				continue
+			}
 			gp := e.policy.Global()
 			now := e.now()
 			if now.Sub(lastActive) >= time.Duration(gp.ReconcileActiveSec)*time.Second {
@@ -412,6 +428,9 @@ func (e *Engine) reconcileLoop(ctx context.Context) {
 func (e *Engine) DiscoverAndNotify(ctx context.Context) {
 	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	if !e.CheckFencingToken(runCtx) {
+		return
+	}
 	if _, ready := e.BotUser(); !ready {
 		_, _ = e.ProbeForge(runCtx)
 	}

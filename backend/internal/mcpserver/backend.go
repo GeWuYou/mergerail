@@ -94,6 +94,12 @@ type Backend interface {
 	DequeuePR(ctx context.Context, owner, repo string, pr int, reason string) (generated.ActionResult, error)
 	ListRepoStacks(ctx context.Context, owner, repo string) (generated.PRStackListResponse, error)
 	WaitBatch(ctx context.Context, owner, repo string, opts railclient.WaitBatchOptions) (railclient.WaitBatchResult, error)
+	EvaluatePolicyRules(ctx context.Context, req generated.PolicyRulesEvalRequest) (generated.PolicyRulesEvalResponse, error)
+	ExportSecurityAuditLogs(ctx context.Context, query railclient.AuditExportQuery) (string, error)
+	ListOffsiteBackups(ctx context.Context) (generated.OffsiteBackupListResponse, error)
+	PushOffsiteBackup(ctx context.Context) (generated.OffsiteBackupPushResponse, error)
+	RestoreOffsiteBackup(ctx context.Context, req generated.OffsiteBackupRestoreRequest) (generated.OffsiteBackupRestoreResponse, error)
+	GetChatOpsStatus(ctx context.Context) (generated.ChatOpsStatusResponse, error)
 }
 
 var _ Backend = (*railclient.Client)(nil)

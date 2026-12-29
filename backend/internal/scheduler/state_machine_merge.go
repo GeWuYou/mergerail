@@ -11,6 +11,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
 	"github.com/GeWuYou/mergerail/internal/gitops"
+	"github.com/GeWuYou/mergerail/internal/telemetry"
 )
 
 func (e *Engine) stepMerging(
@@ -22,6 +23,14 @@ func (e *Engine) stepMerging(
 	pr forge.PullRequest,
 	baseBranch forge.Branch,
 ) {
+	ctx, span := e.startSpan(ctx, "scheduler.serial.merge",
+		telemetry.StringAttr("repo", item.RepoFullName),
+		telemetry.IntAttr("pr_number", item.PRNumber),
+		telemetry.StringAttr("base_branch", item.BaseBranch),
+	)
+	if span != nil {
+		defer span.End()
+	}
 	if !e.checkSerialPreMergeDrift(ctx, owner, repo, eff, &item, pr, baseBranch) {
 		return
 	}

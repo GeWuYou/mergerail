@@ -7,6 +7,7 @@ import { AppSelect, Badge, Button, DomainCard, EmptyState, Input, Label, Skeleto
 import { cn, formatBytes, formatDateTime, formatDuration } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+import { OffsiteBackupsCard } from './OffsiteBackupsCard'
 
 type BundleWindow = '24h' | '7d' | '30d' | 'all'
 
@@ -192,6 +193,8 @@ export function BackupsAndBundleSection({
           )}
         </div>
       </DomainCard>
+
+      <OffsiteBackupsCard locale={locale} />
 
       <DomainCard
         title={t.settings.maintenance.bundleTitle}

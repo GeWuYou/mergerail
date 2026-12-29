@@ -120,12 +120,16 @@ func (e *Engine) syncEligiblePRs(
 			}
 		}
 		weight, prioLabel := eff.ResolvePriorityForPR(pr.LabelNames(), pr.Author)
+		ruleEval := e.evaluatePRPolicyRules(ctx, owner, repo, defaultBranch, eff, pr)
+		if ruleEval.PriorityWeight != nil {
+			weight = *ruleEval.PriorityWeight
+		}
 		deps := ParseDependsOn(pr.Body, pr.Number)
 		if alreadyTracked {
 			e.refreshTrackedQueueItem(ctx, owner, repo, eff, existing, pr, weight, prioLabel, deps, itemByPR)
 			continue
 		}
-		e.enqueueNewPullRequest(ctx, owner, repo, fullName, eff, pr, weight, prioLabel, deps, prByNum, itemByPR)
+		e.enqueueNewPullRequest(ctx, owner, repo, fullName, eff, pr, weight, prioLabel, ruleEval.Lane, deps, prByNum, itemByPR)
 		e.clearManualRetryBypass(fullName, pr.Number)
 	}
 	return ineligibleReason
@@ -190,6 +194,7 @@ func (e *Engine) enqueueNewPullRequest(
 	pr forge.PullRequest,
 	weight int,
 	prioLabel string,
+	ruleLane string,
 	deps []int,
 	prByNum map[int]forge.PullRequest,
 	itemByPR map[int]domain.QueueItem,
@@ -199,11 +204,15 @@ func (e *Engine) enqueueNewPullRequest(
 		initialState = domain.StateWaitingDep
 	}
 	now := e.now()
+	lane := ruleLane
+	if lane == "" {
+		lane = e.classifyPRLane(ctx, owner, repo, eff, pr.Number)
+	}
 	created, err := e.store.UpsertQueueItem(ctx, domain.QueueItem{
 		RepoFullName:   fullName,
 		PRNumber:       pr.Number,
 		BaseBranch:     pr.BaseBranch,
-		Lane:           e.classifyPRLane(ctx, owner, repo, eff, pr.Number),
+		Lane:           lane,
 		HeadBranch:     pr.HeadBranch,
 		HeadSHA:        pr.HeadSHA,
 		BaseSHA:        pr.BaseSHA,
@@ -416,7 +425,11 @@ func (e *Engine) isPREligible(
 	} else if !pr.HasLabel(eff.Labels.Queue) {
 		return false, "queue label missing"
 	}
-	return e.checkPRApprovalGate(ctx, owner, repo, eff, pr)
+	ruleEval := e.evaluatePRPolicyRules(ctx, owner, repo, defaultBranch, eff, pr)
+	if ruleEval.AutoHold {
+		return false, ruleEval.AutoHoldReason
+	}
+	return e.checkPRApprovalGateWithExtra(ctx, owner, repo, eff, pr, ruleEval.ExtraApprovals)
 }
 
 func (e *Engine) isAutoReadyPREligible(
