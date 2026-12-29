@@ -24,6 +24,8 @@ type PolicyPatch struct {
 	CIFlakyRetryMax                    *int
 	CIFlakyRetryMaxFailedJobs          *int
 	CIFlakyRetryJobPatterns            *[]string
+	QuarantinedChecks                  *[]generated.QuarantinedCheck
+	LaneCarryGreenOnDisjointBase       *bool
 	CancelSupersededMainCI             *bool
 	CancelQueuedPRCI                   *bool
 	PRCommandsEnabled                  *bool
@@ -63,6 +65,8 @@ type RepoOverridePatch struct {
 	CIFlakyRetryMax                    *int
 	CIFlakyRetryMaxFailedJobs          *int
 	CIFlakyRetryJobPatterns            *[]string
+	QuarantinedChecks                  *[]generated.QuarantinedCheck
+	LaneCarryGreenOnDisjointBase       *bool
 	CancelSupersededMainCI             *bool
 	CancelQueuedPRCI                   *bool
 	PRCommandsEnabled                  *bool
@@ -164,6 +168,8 @@ func applyGlobalPolicyCorePatch(cur *generated.GlobalPolicy, patch PolicyPatch) 
 	copyPtr(&cur.CiFlakyRetryMax, patch.CIFlakyRetryMax)
 	copyPtr(&cur.CiFlakyRetryMaxFailedJobs, patch.CIFlakyRetryMaxFailedJobs)
 	copySlicePtr(&cur.CiFlakyRetryJobPatterns, patch.CIFlakyRetryJobPatterns)
+	copyQuarantinedChecksPtr(&cur.QuarantinedChecks, patch.QuarantinedChecks)
+	copyPtr(&cur.LaneCarryGreenOnDisjointBase, patch.LaneCarryGreenOnDisjointBase)
 }
 
 func applyGlobalPolicyBatchPatch(cur *generated.GlobalPolicy, patch PolicyPatch) {
@@ -244,6 +250,14 @@ func copyFreezeWindowsPtr(dst **[]generated.FreezeWindow, src *[]generated.Freez
 	*dst = &cp
 }
 
+func copyQuarantinedChecksPtr(dst **[]generated.QuarantinedCheck, src *[]generated.QuarantinedCheck) {
+	if src == nil {
+		return
+	}
+	cp := append([]generated.QuarantinedCheck(nil), (*src)...)
+	*dst = &cp
+}
+
 func copyLanesPtr(dst **[]generated.QueueLane, src *[]generated.QueueLane) {
 	if src == nil {
 		return
@@ -287,6 +301,8 @@ func applyRepoOverrideCorePatch(cur *generated.RepoOverride, patch RepoOverrideP
 	copyPtr(&cur.CiFlakyRetryMax, patch.CIFlakyRetryMax)
 	copyPtr(&cur.CiFlakyRetryMaxFailedJobs, patch.CIFlakyRetryMaxFailedJobs)
 	copySlicePtr(&cur.CiFlakyRetryJobPatterns, patch.CIFlakyRetryJobPatterns)
+	copyQuarantinedChecksPtr(&cur.QuarantinedChecks, patch.QuarantinedChecks)
+	copyPtr(&cur.LaneCarryGreenOnDisjointBase, patch.LaneCarryGreenOnDisjointBase)
 	copyPtr(&cur.CancelSupersededMainCi, patch.CancelSupersededMainCI)
 	copyPtr(&cur.CancelQueuedPrCi, patch.CancelQueuedPRCI)
 	copyPtr(&cur.PrCommandsEnabled, patch.PRCommandsEnabled)

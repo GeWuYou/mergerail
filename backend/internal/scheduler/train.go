@@ -143,7 +143,7 @@ func (e *Engine) clearDeferredConflictsForBranch(fullName, baseBranch, lane stri
 func (e *Engine) usesSpeculativeTrain(eff domain.EffectivePolicy) bool {
 	return eff.Enabled && !eff.Paused && !eff.DryRun &&
 		eff.BatchEnabled && eff.EffectiveSpeculativeDepth() > 1 &&
-		e.usesVerifiedFastForward(eff) && e.gitBuilder != nil
+		(e.usesVerifiedFastForward(eff) || e.usesTempBranchBatch()) && e.gitBuilder != nil
 }
 
 type trainParentSpec struct {
@@ -163,18 +163,7 @@ func (e *Engine) tryStartSpeculativeTrainSlot(
 	reloaded []domain.QueueItem,
 	activeBatches []domain.QueueBatch,
 ) bool {
-	if !e.usesSpeculativeTrain(eff) {
-		return false
-	}
-	if eff.EffectiveBatchCommitStyle() == "squash" {
-		if !repoInfo.AllowManualMerge {
-			return false
-		}
-	} else if !repoInfo.AutodetectManualMerge {
-		return false
-	}
-	fullName := owner + "/" + repo
-	if e.shouldPauseForOfflineRunners(eff, fullName) || e.isSpeculativeBackpressured(eff, fullName) {
+	if !e.canStartSpeculativeTrain(repoInfo, eff, owner+"/"+repo) {
 		return false
 	}
 	reloaded = e.applyFreezeFilter(owner, repo, eff, reloaded)

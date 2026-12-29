@@ -4,11 +4,54 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
+
+type mcpResourceTemplate struct {
+	URITemplate string          `json:"uriTemplate"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	MimeType    string          `json:"mimeType"`
+	requiredCap auth.Capability `json:"-"`
+}
+
+func mcpResourceTemplateDefinitions() []mcpResourceTemplate {
+	return []mcpResourceTemplate{
+		{
+			URITemplate: "mergerail://repos/{owner}/{repo}/queue",
+			Name:        "Repository Merge Queue",
+			Description: "Live merge queue state, active head, speculative batches, and waiting PRs for a specific repository.",
+			MimeType:    "application/json",
+			requiredCap: auth.CapQueuesRead,
+		},
+		{
+			URITemplate: "mergerail://repos/{owner}/{repo}/prs/{number}",
+			Name:        "Pull Request Queue Diagnostics",
+			Description: "Detailed queue attempt timeline, CI observations, and blocker diagnostics for a specific pull request.",
+			MimeType:    "application/json",
+			requiredCap: auth.CapQueuesRead,
+		},
+	}
+}
+
+func handleResourceTemplatesList(ctx context.Context) map[string]any {
+	all := mcpResourceTemplateDefinitions()
+	actor := auth.ActorFromContext(ctx)
+	if actor == nil {
+		return map[string]any{"resourceTemplates": all}
+	}
+	visible := make([]mcpResourceTemplate, 0, len(all))
+	for _, tpl := range all {
+		if tpl.requiredCap == "" || auth.Authorize(actor, tpl.requiredCap) == nil {
+			visible = append(visible, tpl)
+		}
+	}
+	return map[string]any{"resourceTemplates": visible}
+}
 
 type mcpResource struct {
 	URI         string          `json:"uri"`
@@ -107,7 +150,7 @@ func (s *Server) handleResourcesRead(ctx context.Context, rawParams json.RawMess
 	}
 	resDef, ok := findMCPResource(uri)
 	if !ok {
-		return nil, &rpcError{Code: -32602, Message: "unknown resource uri: " + uri}
+		return s.handleDynamicTemplateResourceRead(ctx, uri)
 	}
 	if err := authorizeResource(ctx, resDef); err != nil {
 		return nil, classifyRPCError("resources/read", err)
@@ -129,6 +172,52 @@ func (s *Server) handleResourcesRead(ctx context.Context, rawParams json.RawMess
 		data, err = s.client.ListQueues(ctx)
 	case "mergerail://runners":
 		data, err = s.client.ListRunners(ctx)
+	default:
+		return nil, &rpcError{Code: -32602, Message: "unknown resource uri: " + uri}
+	}
+	if err != nil {
+		return nil, classifyRPCError("resources/read", err)
+	}
+	pretty, err := json.MarshalIndent(data, "", "  ")
+	if err != nil {
+		return nil, &rpcError{Code: -32603, Message: err.Error()}
+	}
+	return map[string]any{
+		"contents": []mcpResourceContent{
+			{
+				URI:      uri,
+				MimeType: "application/json",
+				Text:     string(pretty),
+			},
+		},
+	}, nil
+}
+
+func (s *Server) handleDynamicTemplateResourceRead(ctx context.Context, uri string) (map[string]any, *rpcError) {
+	rest, ok := strings.CutPrefix(uri, "mergerail://repos/")
+	if !ok {
+		return nil, &rpcError{Code: -32602, Message: "unknown resource uri: " + uri}
+	}
+	if err := authorizeResource(ctx, mcpResource{URI: uri, requiredCap: auth.CapQueuesRead}); err != nil {
+		return nil, classifyRPCError("resources/read", err)
+	}
+	if s.client == nil {
+		return nil, &rpcError{Code: -32603, Message: "backend client is not configured"}
+	}
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	var (
+		data any
+		err  error
+	)
+	switch {
+	case len(parts) == 3 && parts[2] == "queue":
+		data, err = s.client.GetRepoQueue(ctx, parts[0], parts[1])
+	case len(parts) == 4 && parts[2] == "prs":
+		prNum, pErr := strconv.Atoi(parts[3])
+		if pErr != nil || prNum <= 0 {
+			return nil, &rpcError{Code: -32602, Message: "invalid pull request number in resource uri: " + uri}
+		}
+		data, err = s.client.QueueItemDiagnostics(ctx, parts[0], parts[1], prNum, "")
 	default:
 		return nil, &rpcError{Code: -32602, Message: "unknown resource uri: " + uri}
 	}

@@ -53,7 +53,9 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 
 	ineligibleReason := e.syncEligiblePRs(ctx, owner, repo, repoInfo.DefaultBranch, eff, openPRs, prByNum, itemByPR)
 	e.cleanupTrackedItems(ctx, owner, repo, prByNum, itemByPR, ineligibleReason)
+	e.reconcilePRStacks(ctx, owner, repo, repoInfo.DefaultBranch, openPRs)
 	e.reconcileDependencies(ctx, owner, repo, eff, prByNum, itemByPR)
+	e.reconcileCrossRepoDependencies(ctx, owner, repo, eff, prByNum, itemByPR)
 
 	if err := e.advanceActiveRepoWork(ctx, owner, repo, repoInfo, eff, prByNum); err != nil {
 		return err

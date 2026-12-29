@@ -42,6 +42,7 @@ func AllUserSources() []string {
 		"github_oauth",
 		"gitlab_oauth",
 		"manual",
+		"oidc_oauth",
 	}
 }
 

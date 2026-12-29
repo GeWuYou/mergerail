@@ -20,6 +20,9 @@ func runQueues(ctx context.Context, opts globalOpts, args []string, stdout, stde
 	if args[0] == "wait" {
 		return runQueuesWait(ctx, opts, args[1:], stdout, stderr)
 	}
+	if args[0] == "watch" {
+		return runQueuesWatch(ctx, opts, args[1:], stdout, stderr)
+	}
 	cli, err := makeClient(opts)
 	if err != nil {
 		return err
@@ -35,8 +38,10 @@ func runQueues(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		return runQueuesReconcileAll(ctx, cli, opts, args[1:], stdout, stderr)
 	case "reconcile", "pause", "resume", "abort-batch":
 		return runQueuesRepoAction(ctx, cli, opts, args[0], args[1:], stdout, stderr)
-	case "retry", "rerun-failed", "promote":
+	case "retry", "rerun-failed", "promote", "hold", "unhold":
 		return runQueuesPRAction(ctx, cli, opts, args[0], args[1:], stdout, stderr)
+	case "dequeue":
+		return runQueuesDequeue(ctx, cli, opts, args[1:], stdout, stderr)
 	case "eject":
 		return runQueuesEject(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
@@ -248,6 +253,10 @@ func runQueuesPRAction(ctx context.Context, cli *railclient.Client, opts globalO
 		res, err = cli.RerunFailedPR(ctx, owner, repo, pr)
 	case "promote":
 		res, err = cli.PromotePR(ctx, owner, repo, pr)
+	case "hold":
+		res, err = cli.HoldPR(ctx, owner, repo, pr)
+	case "unhold":
+		res, err = cli.UnholdPR(ctx, owner, repo, pr)
 	}
 	if err != nil {
 		return err

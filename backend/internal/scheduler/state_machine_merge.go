@@ -73,6 +73,30 @@ func resolveSerialMergeMethod(eff domain.EffectivePolicy, repoInfo forge.Reposit
 	return mergeMethod
 }
 
+func (e *Engine) checkVerifiedPreMergeDrift(
+	ctx context.Context,
+	owner, repo string,
+	eff domain.EffectivePolicy,
+	item *domain.QueueItem,
+	pr forge.PullRequest,
+	baseBranch forge.Branch,
+) bool {
+	if !strings.EqualFold(pr.HeadSHA, item.HeadSHA) && item.MergeAttemptMethod == "" {
+		e.handleVerifiedPush(ctx, owner, repo, eff, *item, pr, domain.StateCheckingHead)
+		return false
+	}
+	if !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) || !strings.EqualFold(pr.HeadSHA, item.HeadSHA) {
+		if item.MergeAttemptMethod != "" {
+			e.recordUnconfirmedMerge(ctx, item, "PR head or base changed while the previous write is unconfirmed")
+			return false
+		}
+		e.transitionLocalized(ctx, item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateDrifted, "Base or PR head changed before merge", "event_msg.verified_candidate_drifted", nil)
+		e.NotifyRepo(owner, repo)
+		return false
+	}
+	return true
+}
+
 func (e *Engine) checkSerialPreMergeDrift(
 	ctx context.Context,
 	owner, repo string,
@@ -88,21 +112,14 @@ func (e *Engine) checkSerialPreMergeDrift(
 		return false
 	}
 	if !eff.DryRun && e.usesVerifiedFastForward(eff) {
-		if !strings.EqualFold(pr.HeadSHA, item.HeadSHA) && item.MergeAttemptMethod == "" {
-			e.handleVerifiedPush(ctx, owner, repo, eff, *item, pr, domain.StateCheckingHead)
-			return false
-		}
-		if !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) || !strings.EqualFold(pr.HeadSHA, item.HeadSHA) {
-			if item.MergeAttemptMethod != "" {
-				e.recordUnconfirmedMerge(ctx, item, "PR head or base changed while the previous write is unconfirmed")
-				return false
-			}
-			e.transitionLocalized(ctx, item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateDrifted, "Base or PR head changed before merge", "event_msg.verified_candidate_drifted", nil)
-			e.NotifyRepo(owner, repo)
+		if !e.checkVerifiedPreMergeDrift(ctx, owner, repo, eff, item, pr, baseBranch) {
 			return false
 		}
 	}
 	if !eff.DryRun && item.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
+		if item.MergeAttemptMethod == "" && e.tryCarryGreenSerialOnDisjointBase(ctx, owner, repo, eff, item, pr, baseBranch.CommitID) {
+			return true
+		}
 		item.ConflictCheckCount = 0
 		e.transitionLocalized(ctx, item, domain.StateUpdating, domain.QueueEventBaseDriftedBeforeMerge,
 			fmt.Sprintf("Base branch %s advanced before merge; re-syncing", pr.BaseBranch),
@@ -287,6 +304,11 @@ func (e *Engine) finishSerialMerge(ctx context.Context, owner, repo string, eff 
 		return
 	}
 	e.promoteSpeculativeTrain(ctx, owner, repo, item.BaseBranch, item.Lane, mergeSHA, nil)
+	e.retargetStackedChildren(ctx, owner, repo, forge.PullRequest{
+		Number:     item.PRNumber,
+		BaseBranch: item.BaseBranch,
+		HeadBranch: item.HeadBranch,
+	})
 	remaining, err := e.store.ListOpenQueueItemsByRepo(ctx, item.RepoFullName)
 	if err == nil && len(remaining) > 0 {
 		if !eff.DryRun && eff.CancelSupersededMainCI && mergeSHA != "" {

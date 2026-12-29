@@ -160,89 +160,50 @@ func evaluateRequiredContextChecks(
 	eff domain.EffectivePolicy,
 	now time.Time,
 ) CheckEvaluation {
-	var pending []string
-	var missing []string
-	var passURL string
-	matchedStatuses := make([]forge.CommitStatus, 0, len(requiredContexts))
-	for _, reqCtx := range requiredContexts {
-		st, ok := findStatus(statusByCtx, reqCtx)
-		if !ok {
-			missing = append(missing, reqCtx)
-			continue
-		}
-		matchedStatuses = append(matchedStatuses, st)
-		if isFailureStatus(st.Status) {
-			return CheckEvaluation{
-				Outcome:    ChecksFailed,
-				Summary:    fmt.Sprintf("Required check %q failed (%s)", reqCtx, st.Status),
-				SummaryKey: "ci.required_check_failed",
-				SummaryParams: map[string]string{
-					"check":  reqCtx,
-					"status": st.Status,
-				},
-				URL: st.TargetURL,
-			}
-		}
-		if passURL == "" {
-			passURL = st.TargetURL
-		}
-		if !strings.EqualFold(st.Status, "success") {
-			pending = append(pending, fmt.Sprintf("%s=%s", reqCtx, st.Status))
-		}
+	res := evalRequiredStatusContexts(requiredContexts, statusByCtx, eff, now)
+	if res.failed != nil {
+		return *res.failed
 	}
-	reqRuns := filterRequiredActionRuns(prRuns, requiredContexts, matchedStatuses)
+	reqRuns := filterRequiredActionRuns(prRuns, requiredContexts, res.matched)
 	if failEval, failed := findFailedActionRun(reqRuns); failed {
 		return failEval
 	}
-	if len(missing) > 0 {
+	if len(res.missing) > 0 {
 		if now.Sub(headObservedAt) >= time.Duration(eff.CIAppearTimeoutSec)*time.Second {
 			return CheckEvaluation{
 				Outcome:    ChecksMissing,
-				Summary:    fmt.Sprintf("Required checks did not appear within %ds: %s", eff.CIAppearTimeoutSec, strings.Join(missing, ", ")),
+				Summary:    fmt.Sprintf("Required checks did not appear within %ds: %s", eff.CIAppearTimeoutSec, strings.Join(res.missing, ", ")),
 				SummaryKey: "ci.required_checks_missing",
 				SummaryParams: map[string]string{
 					"timeout": strconv.Itoa(eff.CIAppearTimeoutSec),
-					"checks":  strings.Join(missing, ", "),
+					"checks":  strings.Join(res.missing, ", "),
 				},
 			}
 		}
 		return CheckEvaluation{
 			Outcome:    ChecksPending,
-			Summary:    fmt.Sprintf("Waiting for required checks to start: %s", strings.Join(missing, ", ")),
+			Summary:    fmt.Sprintf("Waiting for required checks to start: %s", strings.Join(res.missing, ", ")),
 			SummaryKey: "ci.waiting_required_checks",
 			SummaryParams: map[string]string{
-				"checks": strings.Join(missing, ", "),
+				"checks": strings.Join(res.missing, ", "),
 			},
 			AwaitingAppearance: true,
-			URL:                passURL,
+			URL:                res.passURL,
 		}
 	}
-	if len(pending) > 0 {
+	if len(res.pending) > 0 {
 		return CheckEvaluation{
 			Outcome:    ChecksPending,
-			Summary:    fmt.Sprintf("Checks in progress: %s", strings.Join(pending, ", ")),
+			Summary:    fmt.Sprintf("Checks in progress: %s", strings.Join(res.pending, ", ")),
 			SummaryKey: "ci.checks_in_progress",
 			SummaryParams: map[string]string{
-				"checks": strings.Join(pending, ", "),
+				"checks": strings.Join(res.pending, ", "),
 			},
-			URL: passURL,
+			URL: res.passURL,
 		}
 	}
-	// Ensure no required PR actions run is still actively running when required statuses appear green.
-	for _, r := range reqRuns {
-		if r.Status == "queued" || r.Status == "in_progress" || r.Status == "waiting" {
-			return CheckEvaluation{
-				Outcome:    ChecksPending,
-				Summary:    fmt.Sprintf("Actions run #%d still %s", r.RunNumber, r.Status),
-				SummaryKey: "ci.actions_run_still",
-				SummaryParams: map[string]string{
-					"run":    strconv.FormatInt(r.RunNumber, 10),
-					"status": r.Status,
-				},
-				URL:   r.HTMLURL,
-				RunID: r.ID,
-			}
-		}
+	if activeEval, running := findRunningActionRun(reqRuns); running {
+		return activeEval
 	}
 	return CheckEvaluation{
 		Outcome:    ChecksPassed,
@@ -251,7 +212,7 @@ func evaluateRequiredContextChecks(
 		SummaryParams: map[string]string{
 			"count": strconv.Itoa(len(requiredContexts)),
 		},
-		URL: passURL,
+		URL: res.passURL,
 	}
 }
 
@@ -273,7 +234,7 @@ func evaluateFallbackChecks(
 	sort.Strings(ctxNames)
 	for _, ctxName := range ctxNames {
 		st := statusByCtx[ctxName]
-		if isFailureStatus(st.Status) {
+		if isFailureStatus(st.Status) && !isQuarantinedCheck(eff, ctxName, st.Context, now) {
 			return CheckEvaluation{
 				Outcome:    ChecksFailed,
 				Summary:    fmt.Sprintf("Check %q failed (%s)", ctxName, st.Status),
@@ -427,24 +388,6 @@ func matchSlashAwareGlob(pattern, value string) bool {
 	}
 	ok, err := path.Match(pattern, value)
 	return err == nil && ok
-}
-
-func isFailureStatus(s string) bool {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "failure", "error":
-		return true
-	default:
-		return false
-	}
-}
-
-func isFailedConclusion(c string) bool {
-	switch strings.ToLower(strings.TrimSpace(c)) {
-	case "failure", "timed_out", "cancelled", "action_required":
-		return true
-	default:
-		return false
-	}
 }
 
 func shortSHA(sha string) string {

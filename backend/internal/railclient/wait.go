@@ -26,6 +26,7 @@ type WaitPROptions struct {
 	Timeout      time.Duration
 	PollFallback time.Duration
 	OnStreamErr  func(error)
+	OnProgress   func(progress int, message string)
 }
 
 func (o WaitPROptions) normalized() WaitPROptions {
@@ -142,6 +143,29 @@ type prObservation struct {
 	diagnostics *generated.QueueItemDiagnostics
 }
 
+func subscribeWaitWakeups(
+	ctx context.Context,
+	subscribe func(context.Context) (<-chan struct{}, func()),
+) (<-chan struct{}, func()) {
+	if subscribe == nil {
+		return nil, func() {}
+	}
+	wakeups, cleanup := subscribe(ctx)
+	if cleanup == nil {
+		cleanup = func() {}
+	}
+	return wakeups, cleanup
+}
+
+func trackPRObservation(obs prObservation, trackedAttemptID *string, onProgress func(int, string), ticks int, owner, repo string, pr int) {
+	if obs.item != nil && obs.item.ID != "" {
+		*trackedAttemptID = obs.item.ID
+	}
+	if onProgress != nil {
+		onProgress(ticks, formatWaitPRProgress(owner, repo, pr, obs))
+	}
+}
+
 // WaitPRWithSignals runs the shared PR wait state machine against any PRStateReader and wakeup subscription.
 func WaitPRWithSignals(
 	ctx context.Context,
@@ -159,21 +183,14 @@ func WaitPRWithSignals(
 	if err != nil {
 		return WaitPRResult{}, err
 	}
-	if obs.item != nil && obs.item.ID != "" {
-		trackedAttemptID = obs.item.ID
-	}
+	ticks := 1
+	trackPRObservation(obs, &trackedAttemptID, cfg.OnProgress, ticks, owner, repo, pr)
 	if IsTerminalQueueState(obs.state) {
 		return buildWaitResult(obs, false, startedAt), nil
 	}
 
-	var wakeups <-chan struct{}
-	if subscribe != nil {
-		var cleanup func()
-		wakeups, cleanup = subscribe(ctx)
-		if cleanup != nil {
-			defer cleanup()
-		}
-	}
+	wakeups, cleanup := subscribeWaitWakeups(ctx, subscribe)
+	defer cleanup()
 
 	timer := time.NewTimer(cfg.Timeout)
 	defer timer.Stop()
@@ -200,9 +217,8 @@ func WaitPRWithSignals(
 			return WaitPRResult{}, err
 		}
 		obs = nextObs
-		if obs.item != nil && obs.item.ID != "" {
-			trackedAttemptID = obs.item.ID
-		}
+		ticks++
+		trackPRObservation(obs, &trackedAttemptID, cfg.OnProgress, ticks, owner, repo, pr)
 		if IsTerminalQueueState(obs.state) {
 			return buildWaitResult(obs, false, startedAt), nil
 		}

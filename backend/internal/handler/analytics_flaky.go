@@ -12,6 +12,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/forge"
 	"github.com/GeWuYou/mergerail/internal/metrics"
 )
 
@@ -54,6 +55,8 @@ type flakyJobAgg struct {
 	jobName     string
 	retryCount  int
 	failedCount int
+	totalRuns   int
+	flakyTests  map[string]struct{}
 	lastSeenAt  time.Time
 }
 
@@ -74,17 +77,22 @@ func (s *Server) computeFlakyJobs(ctx context.Context, window, repoFilter string
 	if err != nil {
 		return generated.FlakyJobsResponse{}, err
 	}
+	telemetry, err := s.store.ListCIRunTelemetrySinceScoped(ctx, since, repoFilter, allowedRepos)
+	if err != nil {
+		telemetry = nil
+	}
 
 	agg := make(map[flakyJobKey]*flakyJobAgg)
 	accumulateFlakyEvents(agg, events)
 	accumulateFlakyItemFailures(agg, completed, repoFilter, now)
 	accumulateFlakyItemFailures(agg, openItems, repoFilter, now)
+	accumulateCIRunTelemetry(agg, telemetry)
 
 	return generated.FlakyJobsResponse{
 		Window:      window,
 		Repo:        strPtrOrNil(repoFilter),
 		GeneratedAt: now,
-		Jobs:        finalizeFlakyJobs(agg, limit, now),
+		Jobs:        s.finalizeFlakyJobs(agg, limit, now),
 	}, nil
 }
 
@@ -154,21 +162,48 @@ func resolveObservationTime(it domain.QueueItem, fallbackNow time.Time) time.Tim
 	return fallbackNow
 }
 
-func finalizeFlakyJobs(agg map[flakyJobKey]*flakyJobAgg, limit int, now time.Time) []generated.FlakyJobStat {
+func accumulateCIRunTelemetry(agg map[flakyJobKey]*flakyJobAgg, rows []domain.CIRunTelemetry) {
+	// Deduplicate denominator runs per (repo, job, run_id, head_sha, outcome) when multiple test rows exist for one job run.
+	type runKey struct {
+		repo, job, sha, outcome string
+		runID                   int64
+	}
+	countedRuns := make(map[runKey]bool, len(rows))
+	for _, row := range rows {
+		ent := touchFlakyJob(agg, row.RepoFullName, row.JobName, row.ObservedAt)
+		if ent == nil {
+			continue
+		}
+		if tn := strings.TrimSpace(row.TestName); tn != "" && (row.Outcome == "failed" || row.Outcome == "retried") {
+			if ent.flakyTests == nil {
+				ent.flakyTests = make(map[string]struct{})
+			}
+			ent.flakyTests[tn] = struct{}{}
+		}
+		rk := runKey{
+			repo:    strings.ToLower(strings.TrimSpace(row.RepoFullName)),
+			job:     strings.ToLower(strings.TrimSpace(row.JobName)),
+			sha:     strings.ToLower(strings.TrimSpace(row.HeadSHA)),
+			outcome: strings.ToLower(strings.TrimSpace(row.Outcome)),
+			runID:   row.RunID,
+		}
+		if rk.runID > 0 || rk.sha != "" {
+			if countedRuns[rk] {
+				continue
+			}
+			countedRuns[rk] = true
+		}
+		ent.totalRuns++
+	}
+}
+
+func (s *Server) finalizeFlakyJobs(agg map[flakyJobKey]*flakyJobAgg, limit int, now time.Time) []generated.FlakyJobStat {
 	jobs := make([]generated.FlakyJobStat, 0, len(agg))
 	for _, ent := range agg {
-		seenAt := ent.lastSeenAt
-		if seenAt.IsZero() {
-			seenAt = now
+		if ent.retryCount == 0 && ent.failedCount == 0 && len(ent.flakyTests) == 0 {
+			continue
 		}
-		jobs = append(jobs, generated.FlakyJobStat{
-			JobName:       ent.jobName,
-			RepoFullName:  ent.repo,
-			RetryCount:    ent.retryCount,
-			FailedCount:   ent.failedCount,
-			SuggestedGlob: suggestFlakyJobGlob(ent.jobName),
-			LastSeenAt:    seenAt,
-		})
+		jobs = append(jobs, s.buildFlakyJobStat(ent, now))
 	}
 	sort.Slice(jobs, func(i, j int) bool {
 		return flakyJobLess(jobs[i], jobs[j])
@@ -177,6 +212,56 @@ func finalizeFlakyJobs(agg map[flakyJobKey]*flakyJobAgg, limit int, now time.Tim
 		return jobs[:limit]
 	}
 	return jobs
+}
+
+func (s *Server) buildFlakyJobStat(ent *flakyJobAgg, now time.Time) generated.FlakyJobStat {
+	seenAt := ent.lastSeenAt
+	if seenAt.IsZero() {
+		seenAt = now
+	}
+	stat := generated.FlakyJobStat{
+		JobName:       ent.jobName,
+		RepoFullName:  ent.repo,
+		RetryCount:    ent.retryCount,
+		FailedCount:   ent.failedCount,
+		SuggestedGlob: suggestFlakyJobGlob(ent.jobName),
+		LastSeenAt:    seenAt,
+	}
+	denom := max(ent.totalRuns, ent.retryCount+ent.failedCount)
+	if denom > 0 {
+		tr := denom
+		stat.TotalRuns = &tr
+		flakyNumer := ent.retryCount
+		if flakyNumer == 0 {
+			flakyNumer = ent.failedCount
+		}
+		rate := min(float32(float64(flakyNumer)*100.0/float64(denom)), float32(100))
+		stat.FlakeRatePct = &rate
+	}
+	if len(ent.flakyTests) > 0 {
+		tests := make([]string, 0, len(ent.flakyTests))
+		for tn := range ent.flakyTests {
+			tests = append(tests, tn)
+		}
+		sort.Strings(tests)
+		stat.FlakyTests = &tests
+	}
+	if s.isFlakyJobQuarantined(ent.repo, ent.jobName, now) {
+		q := true
+		stat.Quarantined = &q
+	}
+	return stat
+}
+
+func (s *Server) isFlakyJobQuarantined(repoFullName, jobName string, now time.Time) bool {
+	if s == nil || s.policy == nil {
+		return false
+	}
+	owner, repo, ok := forge.SplitRepoPath(repoFullName)
+	if !ok {
+		return false
+	}
+	return s.policy.EffectiveLocal(owner, repo, "").IsCheckQuarantined(jobName, now)
 }
 
 func flakyJobLess(a, b generated.FlakyJobStat) bool {

@@ -69,10 +69,7 @@ func (c *Client) populateMergeBase(ctx context.Context, owner, repo string, pr *
 
 func (c *Client) resolveMergeBase(ctx context.Context, owner, repo, baseSHA, headSHA string) string {
 	cacheKey := strings.ToLower(owner+"/"+repo) + "\x00" + strings.ToLower(baseSHA) + "\x00" + strings.ToLower(headSHA)
-	c.mergeBaseMu.RLock()
-	cached, ok := c.mergeBaseCache[cacheKey]
-	c.mergeBaseMu.RUnlock()
-	if ok {
+	if cached, ok := c.mergeBaseCache.Get(cacheKey); ok {
 		return cached
 	}
 	var cmp apiCompareResponse
@@ -85,15 +82,7 @@ func (c *Client) resolveMergeBase(ctx context.Context, owner, repo, baseSHA, hea
 	if mb == "" {
 		return ""
 	}
-	c.mergeBaseMu.Lock()
-	if c.mergeBaseCache == nil {
-		c.mergeBaseCache = make(map[string]string)
-	}
-	if len(c.mergeBaseCache) >= maxMergeBaseCacheEntries {
-		clear(c.mergeBaseCache)
-	}
-	c.mergeBaseCache[cacheKey] = mb
-	c.mergeBaseMu.Unlock()
+	c.mergeBaseCache.Set(cacheKey, mb)
 	return mb
 }
 

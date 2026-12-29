@@ -23,21 +23,11 @@ type PRCommentCommandEvent struct {
 	Body      string
 }
 
-// ParsePRCommand inspects the first non-empty trimmed line of body for a `/mergerail <subcommand>` directive.
+// ParsePRCommand inspects non-fenced lines of body for a `/mergerail <subcommand>` directive.
 // Returns the lowercased subcommand and true when matched, or ("", false) for normal comments.
 func ParsePRCommand(body string) (string, bool) {
-	for _, rawLine := range strings.Split(body, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if line == "" {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 2 || !strings.EqualFold(fields[0], "/mergerail") {
-			return "", false
-		}
-		return strings.ToLower(strings.TrimSpace(fields[1])), true
-	}
-	return "", false
+	subcmd, _, ok := ParsePRCommandArgs(body)
+	return subcmd, ok
 }
 
 // HandlePRCommentCommand evaluates and executes `/mergerail <subcommand>` PR slash commands.
@@ -51,7 +41,7 @@ func (e *Engine) HandlePRCommentCommand(ctx context.Context, ev PRCommentCommand
 	if e.isBotLogin(ctx, author) {
 		return
 	}
-	subcmd, ok := ParsePRCommand(ev.Body)
+	subcmd, args, ok := ParsePRCommandArgs(ev.Body)
 	if !ok {
 		return
 	}
@@ -67,11 +57,11 @@ func (e *Engine) HandlePRCommentCommand(ctx context.Context, ev PRCommentCommand
 	switch subcmd {
 	case "status":
 		e.handleStatusCommand(ctx, owner, repo, eff, ev)
-	case "retry", "promote", "hold", "unhold", "dequeue":
-		e.handleWriteCommand(ctx, owner, repo, eff, ev, subcmd)
+	case "retry", "promote", "hold", "unhold", "dequeue", "merge", "enqueue", "priority", "rerun", "rebase", "batch":
+		e.handleWriteCommand(ctx, owner, repo, eff, ev, subcmd, args)
 	default:
 		e.bestEffortReact(ctx, owner, repo, ev.CommentID, "confused")
-		msg := fmt.Sprintf("Unknown MergeRail command `%s`.\n\nSupported commands: `/mergerail status`, `/mergerail retry`, `/mergerail promote`, `/mergerail hold`, `/mergerail unhold`, `/mergerail dequeue`.", subcmd)
+		msg := fmt.Sprintf("Unknown MergeRail command `%s`.\n\nSupported commands: `/mergerail status`, `/mergerail merge`, `/mergerail enqueue`, `/mergerail retry`, `/mergerail rerun`, `/mergerail rebase`, `/mergerail batch`, `/mergerail priority <urgent|high|normal|low>`, `/mergerail promote`, `/mergerail hold`, `/mergerail unhold`, `/mergerail dequeue`.", subcmd)
 		e.bestEffortComment(ctx, owner, repo, ev.PRNumber, msg)
 	}
 }
@@ -276,6 +266,7 @@ func (e *Engine) handleWriteCommand(
 	eff domain.EffectivePolicy,
 	ev PRCommentCommandEvent,
 	subcmd string,
+	args []string,
 ) {
 	fullName := owner + "/" + repo
 	author := strings.TrimSpace(ev.Author)
@@ -292,7 +283,7 @@ func (e *Engine) handleWriteCommand(
 		return
 	}
 
-	successMsg, execErr := e.executeWriteSubcommand(ctx, owner, repo, eff, ev.PRNumber, author, subcmd)
+	successMsg, execErr := e.executeWriteSubcommand(ctx, owner, repo, eff, ev.PRNumber, author, subcmd, args)
 	if execErr != nil {
 		e.auditPRCommand(ctx, fullName, ev, subcmd, perm, domain.AuditResultFailed, execErr.Error())
 		e.bestEffortReact(ctx, owner, repo, ev.CommentID, "confused")
@@ -314,9 +305,29 @@ func (e *Engine) executeWriteSubcommand(
 	_ domain.EffectivePolicy,
 	prNumber int,
 	author, subcmd string,
+	args []string,
 ) (string, error) {
 	actorCtx := auth.WithActor(ctx, &auth.Actor{Username: author, Role: "operator"})
 	switch subcmd {
+	case "merge", "enqueue":
+		return fmt.Sprintf("Enqueued PR #%d for MergeRail merge queue (requested by @%s).", prNumber, author),
+			e.ManualEnqueue(actorCtx, owner, repo, prNumber)
+	case "priority":
+		tier := ""
+		if len(args) > 0 {
+			tier = args[0]
+		}
+		return fmt.Sprintf("Updated PR #%d priority to `%s` (requested by @%s).", prNumber, strings.ToLower(strings.TrimSpace(tier)), author),
+			e.ManualSetPriority(actorCtx, owner, repo, prNumber, tier)
+	case "rerun":
+		return fmt.Sprintf("Triggered rerun of failed CI jobs for PR #%d (requested by @%s).", prNumber, author),
+			e.ManualRerunFailed(actorCtx, owner, repo, prNumber)
+	case "rebase":
+		return fmt.Sprintf("Triggered rebase of PR #%d onto its target branch (requested by @%s).", prNumber, author),
+			e.ManualRebase(actorCtx, owner, repo, prNumber)
+	case "batch":
+		return fmt.Sprintf("Enabled batch scheduling for PR #%d (requested by @%s).", prNumber, author),
+			e.ManualRequestBatch(actorCtx, owner, repo, prNumber)
 	case "retry":
 		return fmt.Sprintf("Re-queued PR #%d for MergeRail reconciliation (requested by @%s).", prNumber, author),
 			e.ManualRetry(actorCtx, owner, repo, prNumber)

@@ -202,3 +202,94 @@ func isValidLaneGlob(pat string) bool {
 	}
 	return true
 }
+
+var globalSharedConfigPatterns = []string{
+	".github/**",
+	".gitlab/**",
+	".gitlab-ci.yml",
+	".gitea/**",
+	".forgejo/**",
+	".mergerail.toml",
+	"Makefile",
+	"Justfile",
+	"Dockerfile",
+	"Dockerfile.*",
+	"docker-compose*.yml",
+	"docker-compose*.yaml",
+	"go.mod",
+	"go.sum",
+	"go.work",
+	"go.work.sum",
+	"package.json",
+	"pnpm-workspace.yaml",
+	"package-lock.json",
+	"pnpm-lock.yaml",
+	"yarn.lock",
+	"bun.lock",
+	"bun.lockb",
+	"Cargo.toml",
+	"Cargo.lock",
+	"pyproject.toml",
+	"uv.lock",
+	"tsconfig.json",
+	"tsconfig.*.json",
+}
+
+// IsGlobalSharedConfigFile reports whether filePath is a root/shared build, CI, or workspace config
+// file whose modification invalidates cross-lane carry-green assumptions.
+func IsGlobalSharedConfigFile(filePath string) bool {
+	file := normalizeLanePath(filePath)
+	if file == "" {
+		return false
+	}
+	for _, pat := range globalSharedConfigPatterns {
+		if MatchLanePath(pat, file) {
+			return true
+		}
+	}
+	return false
+}
+
+// BaseChangesDisjointFromLane reports whether every file in changedFiles is strictly disjoint
+// from laneName's configured path globs AND touches no global/shared config files or unmapped paths.
+func BaseChangesDisjointFromLane(lanes []QueueLane, laneName string, changedFiles []string) bool {
+	normLane := strings.ToLower(strings.TrimSpace(laneName))
+	target := findConfiguredLane(lanes, normLane)
+	if target == nil {
+		return false
+	}
+	for _, rawFile := range changedFiles {
+		file := normalizeLanePath(rawFile)
+		if file == "" {
+			continue
+		}
+		if IsGlobalSharedConfigFile(file) || laneMatchesFile(*target, file) || !fileBelongsToOtherLane(lanes, normLane, file) {
+			return false
+		}
+	}
+	return true
+}
+
+func findConfiguredLane(lanes []QueueLane, normLane string) *QueueLane {
+	if normLane == "" || normLane == LaneShared || len(lanes) == 0 {
+		return nil
+	}
+	for i := range lanes {
+		if strings.EqualFold(strings.TrimSpace(lanes[i].Name), normLane) {
+			return &lanes[i]
+		}
+	}
+	return nil
+}
+
+func fileBelongsToOtherLane(lanes []QueueLane, excludedLane, file string) bool {
+	for _, other := range lanes {
+		if strings.EqualFold(strings.TrimSpace(other.Name), excludedLane) {
+			continue
+		}
+		if laneMatchesFile(other, file) {
+			return true
+		}
+	}
+	return false
+}

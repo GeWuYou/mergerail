@@ -92,16 +92,22 @@ func (s *Service) StartForgeOAuth(c *gin.Context) {
 	})
 
 	redirectURI := s.oauthCallbackURL(c.Request)
+	endpoints, epErr := s.resolveOAuthEndpoints(c.Request.Context())
+	if epErr != nil {
+		s.logWarn("forge oauth endpoint resolution failed", "error", epErr.Error())
+		c.Redirect(http.StatusFound, "/?auth_error=oauth_not_configured")
+		return
+	}
 	q := url.Values{}
 	q.Set("client_id", s.opts.ForgeOAuthClientID)
 	q.Set("redirect_uri", redirectURI)
 	q.Set("response_type", "code")
-	q.Set("scope", "read:user write:repository read:organization")
+	q.Set("scope", endpoints.scopes)
 	q.Set("state", state)
 	q.Set("code_challenge", challenge)
 	q.Set("code_challenge_method", "S256")
 
-	authorizeURL := s.opts.ForgePublicURL + "/login/oauth/authorize?" + q.Encode()
+	authorizeURL := endpoints.authorizeURL + "?" + q.Encode()
 	c.Redirect(http.StatusFound, authorizeURL)
 }
 
@@ -131,7 +137,13 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 		return
 	}
 
-	oauthSource := s.opts.ForgeType + "_oauth"
+	endpoints, epErr := s.resolveOAuthEndpoints(ctx)
+	if epErr != nil {
+		s.logWarn("forge oauth endpoint resolution failed", "error", epErr.Error())
+		c.Redirect(http.StatusFound, "/?auth_error=oauth_not_configured")
+		return
+	}
+	oauthSource := endpoints.userSource
 	user, err := s.upsertForgeOAuthUser(ctx, forgeUser, oauthSource)
 	if err != nil {
 		s.logWarn("forge oauth user sync failed", "username", forgeUser.Login, "error", err.Error())
@@ -250,13 +262,17 @@ func (s *Service) upsertForgeOAuthUser(ctx context.Context, forgeUser forgeOAuth
 	if displayName == "" {
 		displayName = forgeUser.Login
 	}
+	externalID := strings.TrimSpace(forgeUser.ExternalID)
+	if externalID == "" && forgeUser.ID != 0 {
+		externalID = strconv.FormatInt(forgeUser.ID, 10)
+	}
 	return s.store.UpsertUserByExternal(ctx, domain.User{
 		Username:    forgeUser.Login,
 		DisplayName: displayName,
 		AvatarURL:   s.RewritePublicURL(forgeUser.AvatarURL),
 		Email:       forgeUser.Email,
 		Source:      oauthSource,
-		ExternalID:  strconv.FormatInt(forgeUser.ID, 10),
+		ExternalID:  externalID,
 	}, defaultRole)
 }
 
@@ -297,18 +313,22 @@ func (s *Service) verifyOAuthStateCookie(val string) (oauthStatePayload, error) 
 }
 
 type forgeOAuthUser struct {
-	ID        int64  `json:"id"`
-	Login     string `json:"login"`
-	FullName  string `json:"full_name"`
-	Email     string `json:"email"`
-	AvatarURL string `json:"avatar_url"`
-	IsAdmin   bool   `json:"is_admin"`
+	ID         int64  `json:"id"`
+	ExternalID string `json:"-"`
+	Login      string `json:"login"`
+	FullName   string `json:"full_name"`
+	Email      string `json:"email"`
+	AvatarURL  string `json:"avatar_url"`
+	IsAdmin    bool   `json:"is_admin"`
 }
 
 func (s *Service) fetchForgeUser(ctx context.Context, accessToken string) (forgeOAuthUser, error) {
 	var u forgeOAuthUser
-	userURL := strings.TrimSuffix(s.opts.ForgeURL, "/api/v1") + "/api/v1/user"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, userURL, nil)
+	endpoints, err := s.resolveOAuthEndpoints(ctx)
+	if err != nil {
+		return u, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoints.userInfoURL, nil)
 	if err != nil {
 		return u, err
 	}
@@ -326,10 +346,7 @@ func (s *Service) fetchForgeUser(ctx context.Context, accessToken string) (forge
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return u, fmt.Errorf("forge user profile returned %d", resp.StatusCode)
 	}
-	if err := json.Unmarshal(body, &u); err != nil {
-		return u, err
-	}
-	return u, nil
+	return parseProviderOAuthUser(endpoints.provider, body)
 }
 
 func (s *Service) logWarn(msg string, args ...any) {

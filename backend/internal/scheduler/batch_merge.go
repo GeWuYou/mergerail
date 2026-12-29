@@ -21,6 +21,10 @@ func (e *Engine) mergeActiveBatch(
 	if eff.DryRun {
 		return
 	}
+	if batch.BatchPRNumber == 0 && e.usesTempBranchBatch() {
+		e.mergeTempBranchBatch(ctx, owner, repo, repoInfo, eff, batch, itemByPR)
+		return
+	}
 	if !e.recheckCandidateBeforeMerge(ctx, owner, repo, eff, batch, itemByPR) {
 		return
 	}

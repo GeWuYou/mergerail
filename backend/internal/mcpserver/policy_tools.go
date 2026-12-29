@@ -36,6 +36,22 @@ func policyFreezeWindowsSchema() map[string]any {
 	}
 }
 
+func policyQuarantinedChecksSchema() map[string]any {
+	return map[string]any{
+		"type":        "array",
+		"description": "Checks temporarily exempted from blocking merges until optional expires_at timestamp.",
+		"items": map[string]any{
+			"type":     "object",
+			"required": []string{"name"},
+			"properties": map[string]any{
+				"name":       map[string]any{"type": "string"},
+				"reason":     map[string]any{"type": "string"},
+				"expires_at": map[string]any{"type": "string", "format": "date-time"},
+			},
+		},
+	}
+}
+
 func policyLanesSchema() map[string]any {
 	return map[string]any{
 		"type":        "array",
@@ -101,6 +117,8 @@ func repoOverrideToolDefinitions(namingSchema map[string]any) []toolDefinition {
 					"ci_flaky_retry_max":                    map[string]any{"type": "integer", "minimum": 0, "maximum": 3},
 					"ci_flaky_retry_max_failed_jobs":        map[string]any{"type": "integer", "minimum": 1, "maximum": 5},
 					"ci_flaky_retry_job_patterns":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"quarantined_checks":                    policyQuarantinedChecksSchema(),
+					"lane_carry_green_on_disjoint_base":     map[string]any{"type": "boolean"},
 					"cancel_superseded_main_ci":             map[string]any{"type": "boolean"},
 					"cancel_queued_pr_ci":                   map[string]any{"type": "boolean"},
 					"pr_commands_enabled":                   map[string]any{"type": "boolean"},
@@ -159,6 +177,8 @@ func globalPolicyAndPoolToolDefinitions(namingSchema map[string]any) []toolDefin
 					"ci_flaky_retry_max":                    map[string]any{"type": "integer", "minimum": 0, "maximum": 3},
 					"ci_flaky_retry_max_failed_jobs":        map[string]any{"type": "integer", "minimum": 1, "maximum": 5},
 					"ci_flaky_retry_job_patterns":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"quarantined_checks":                    policyQuarantinedChecksSchema(),
+					"lane_carry_green_on_disjoint_base":     map[string]any{"type": "boolean"},
 					"cancel_superseded_main_ci":             map[string]any{"type": "boolean"},
 					"cancel_queued_pr_ci":                   map[string]any{"type": "boolean"},
 					"pr_commands_enabled":                   map[string]any{"type": "boolean"},
@@ -222,43 +242,45 @@ func globalPolicyAndPoolToolDefinitions(namingSchema map[string]any) []toolDefin
 
 func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessage) (any, error) {
 	var a struct {
-		Repo                               string                     `json:"repo"`
-		Paused                             *bool                      `json:"paused"`
-		PreviewOnly                        *bool                      `json:"preview_only"`
-		DryRun                             *bool                      `json:"dry_run"`
-		EnrollmentMode                     *string                    `json:"enrollment_mode"`
-		MergeMethod                        *string                    `json:"merge_method"`
-		UpdateStyle                        *string                    `json:"update_style"`
-		DeleteBranchAfterMerge             *string                    `json:"delete_branch_after_merge"`
-		RequiredChecksMode                 *string                    `json:"required_checks_mode"`
-		ExplicitRequiredChecks             *[]string                  `json:"explicit_required_checks"`
-		OnActivePush                       *string                    `json:"on_active_push"`
-		CITimeoutMin                       *int                       `json:"ci_timeout_min"`
-		CIQueueWaitTimeoutMin              *int                       `json:"ci_queue_wait_timeout_min"`
-		CIEarlyFailFast                    *bool                      `json:"ci_early_fail_fast"`
-		CIFlakyRetryMax                    *int                       `json:"ci_flaky_retry_max"`
-		CIFlakyRetryMaxFailedJobs          *int                       `json:"ci_flaky_retry_max_failed_jobs"`
-		CIFlakyRetryJobPatterns            *[]string                  `json:"ci_flaky_retry_job_patterns"`
-		CancelSupersededMainCI             *bool                      `json:"cancel_superseded_main_ci"`
-		CancelQueuedPRCI                   *bool                      `json:"cancel_queued_pr_ci"`
-		PRCommandsEnabled                  *bool                      `json:"pr_commands_enabled"`
-		RequireApprovalsBeforeEnqueue      *bool                      `json:"require_approvals_before_enqueue"`
-		AutoReadySkipFailedCI              *bool                      `json:"auto_ready_skip_failed_ci"`
-		PreemptOnUrgent                    *bool                      `json:"preempt_on_urgent"`
-		FreezeWindows                      *[]generated.FreezeWindow  `json:"freeze_windows"`
-		Lanes                              *[]generated.QueueLane     `json:"lanes"`
-		AuthorPriorityWeights              *map[string]int            `json:"author_priority_weights"`
-		BotAuthors                         *[]string                  `json:"bot_authors"`
-		SupersededMainWorkflows            *[]string                  `json:"superseded_main_workflows"`
-		BatchEnabled                       *bool                      `json:"batch_enabled"`
-		BatchMaxSize                       *int                       `json:"batch_max_size"`
-		BatchMinWaitSec                    *int                       `json:"batch_min_wait_sec"`
-		BatchFallbackStrategy              *string                    `json:"batch_fallback_strategy"`
-		BatchCommitStyle                   *string                    `json:"batch_commit_style"`
-		SpeculativeDepth                   *int                       `json:"speculative_depth"`
-		RunnerBackpressureEnabled          *bool                      `json:"runner_backpressure_enabled"`
-		RunnerBackpressureWaitingThreshold *int                       `json:"runner_backpressure_waiting_threshold"`
-		Naming                             *generated.NamingTemplates `json:"naming"`
+		Repo                               string                        `json:"repo"`
+		Paused                             *bool                         `json:"paused"`
+		PreviewOnly                        *bool                         `json:"preview_only"`
+		DryRun                             *bool                         `json:"dry_run"`
+		EnrollmentMode                     *string                       `json:"enrollment_mode"`
+		MergeMethod                        *string                       `json:"merge_method"`
+		UpdateStyle                        *string                       `json:"update_style"`
+		DeleteBranchAfterMerge             *string                       `json:"delete_branch_after_merge"`
+		RequiredChecksMode                 *string                       `json:"required_checks_mode"`
+		ExplicitRequiredChecks             *[]string                     `json:"explicit_required_checks"`
+		OnActivePush                       *string                       `json:"on_active_push"`
+		CITimeoutMin                       *int                          `json:"ci_timeout_min"`
+		CIQueueWaitTimeoutMin              *int                          `json:"ci_queue_wait_timeout_min"`
+		CIEarlyFailFast                    *bool                         `json:"ci_early_fail_fast"`
+		CIFlakyRetryMax                    *int                          `json:"ci_flaky_retry_max"`
+		CIFlakyRetryMaxFailedJobs          *int                          `json:"ci_flaky_retry_max_failed_jobs"`
+		CIFlakyRetryJobPatterns            *[]string                     `json:"ci_flaky_retry_job_patterns"`
+		QuarantinedChecks                  *[]generated.QuarantinedCheck `json:"quarantined_checks"`
+		LaneCarryGreenOnDisjointBase       *bool                         `json:"lane_carry_green_on_disjoint_base"`
+		CancelSupersededMainCI             *bool                         `json:"cancel_superseded_main_ci"`
+		CancelQueuedPRCI                   *bool                         `json:"cancel_queued_pr_ci"`
+		PRCommandsEnabled                  *bool                         `json:"pr_commands_enabled"`
+		RequireApprovalsBeforeEnqueue      *bool                         `json:"require_approvals_before_enqueue"`
+		AutoReadySkipFailedCI              *bool                         `json:"auto_ready_skip_failed_ci"`
+		PreemptOnUrgent                    *bool                         `json:"preempt_on_urgent"`
+		FreezeWindows                      *[]generated.FreezeWindow     `json:"freeze_windows"`
+		Lanes                              *[]generated.QueueLane        `json:"lanes"`
+		AuthorPriorityWeights              *map[string]int               `json:"author_priority_weights"`
+		BotAuthors                         *[]string                     `json:"bot_authors"`
+		SupersededMainWorkflows            *[]string                     `json:"superseded_main_workflows"`
+		BatchEnabled                       *bool                         `json:"batch_enabled"`
+		BatchMaxSize                       *int                          `json:"batch_max_size"`
+		BatchMinWaitSec                    *int                          `json:"batch_min_wait_sec"`
+		BatchFallbackStrategy              *string                       `json:"batch_fallback_strategy"`
+		BatchCommitStyle                   *string                       `json:"batch_commit_style"`
+		SpeculativeDepth                   *int                          `json:"speculative_depth"`
+		RunnerBackpressureEnabled          *bool                         `json:"runner_backpressure_enabled"`
+		RunnerBackpressureWaitingThreshold *int                          `json:"runner_backpressure_waiting_threshold"`
+		Naming                             *generated.NamingTemplates    `json:"naming"`
 	}
 	if err := json.Unmarshal(rawArgs, &a); err != nil {
 		return nil, err
@@ -284,6 +306,8 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 		CIFlakyRetryMax:                    a.CIFlakyRetryMax,
 		CIFlakyRetryMaxFailedJobs:          a.CIFlakyRetryMaxFailedJobs,
 		CIFlakyRetryJobPatterns:            a.CIFlakyRetryJobPatterns,
+		QuarantinedChecks:                  a.QuarantinedChecks,
+		LaneCarryGreenOnDisjointBase:       a.LaneCarryGreenOnDisjointBase,
 		CancelSupersededMainCI:             a.CancelSupersededMainCI,
 		CancelQueuedPRCI:                   a.CancelQueuedPRCI,
 		PRCommandsEnabled:                  a.PRCommandsEnabled,
@@ -313,39 +337,41 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 
 func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (any, error) {
 	var a struct {
-		Enabled                            *bool                      `json:"enabled"`
-		PreviewOnly                        *bool                      `json:"preview_only"`
-		DryRun                             *bool                      `json:"dry_run"`
-		EnrollmentMode                     *string                    `json:"enrollment_mode"`
-		MergeMethod                        *string                    `json:"merge_method"`
-		UpdateStyle                        *string                    `json:"update_style"`
-		DeleteBranchAfterMerge             *string                    `json:"delete_branch_after_merge"`
-		OnActivePush                       *string                    `json:"on_active_push"`
-		CIQueueWaitTimeoutMin              *int                       `json:"ci_queue_wait_timeout_min"`
-		CIEarlyFailFast                    *bool                      `json:"ci_early_fail_fast"`
-		CIFlakyRetryMax                    *int                       `json:"ci_flaky_retry_max"`
-		CIFlakyRetryMaxFailedJobs          *int                       `json:"ci_flaky_retry_max_failed_jobs"`
-		CIFlakyRetryJobPatterns            *[]string                  `json:"ci_flaky_retry_job_patterns"`
-		CancelSupersededMainCI             *bool                      `json:"cancel_superseded_main_ci"`
-		CancelQueuedPRCI                   *bool                      `json:"cancel_queued_pr_ci"`
-		PRCommandsEnabled                  *bool                      `json:"pr_commands_enabled"`
-		RequireApprovalsBeforeEnqueue      *bool                      `json:"require_approvals_before_enqueue"`
-		AutoReadySkipFailedCI              *bool                      `json:"auto_ready_skip_failed_ci"`
-		PreemptOnUrgent                    *bool                      `json:"preempt_on_urgent"`
-		FreezeWindows                      *[]generated.FreezeWindow  `json:"freeze_windows"`
-		AuthorPriorityWeights              *map[string]int            `json:"author_priority_weights"`
-		BotAuthors                         *[]string                  `json:"bot_authors"`
-		BatchEnabled                       *bool                      `json:"batch_enabled"`
-		BatchMaxSize                       *int                       `json:"batch_max_size"`
-		BatchMinWaitSec                    *int                       `json:"batch_min_wait_sec"`
-		BatchFallbackStrategy              *string                    `json:"batch_fallback_strategy"`
-		BatchCommitStyle                   *string                    `json:"batch_commit_style"`
-		SpeculativeDepth                   *int                       `json:"speculative_depth"`
-		RunnerBackpressureEnabled          *bool                      `json:"runner_backpressure_enabled"`
-		RunnerBackpressureWaitingThreshold *int                       `json:"runner_backpressure_waiting_threshold"`
-		Naming                             *generated.NamingTemplates `json:"naming"`
-		RepoAllowlist                      *[]string                  `json:"repo_allowlist"`
-		RepoDenylist                       *[]string                  `json:"repo_denylist"`
+		Enabled                            *bool                         `json:"enabled"`
+		PreviewOnly                        *bool                         `json:"preview_only"`
+		DryRun                             *bool                         `json:"dry_run"`
+		EnrollmentMode                     *string                       `json:"enrollment_mode"`
+		MergeMethod                        *string                       `json:"merge_method"`
+		UpdateStyle                        *string                       `json:"update_style"`
+		DeleteBranchAfterMerge             *string                       `json:"delete_branch_after_merge"`
+		OnActivePush                       *string                       `json:"on_active_push"`
+		CIQueueWaitTimeoutMin              *int                          `json:"ci_queue_wait_timeout_min"`
+		CIEarlyFailFast                    *bool                         `json:"ci_early_fail_fast"`
+		CIFlakyRetryMax                    *int                          `json:"ci_flaky_retry_max"`
+		CIFlakyRetryMaxFailedJobs          *int                          `json:"ci_flaky_retry_max_failed_jobs"`
+		CIFlakyRetryJobPatterns            *[]string                     `json:"ci_flaky_retry_job_patterns"`
+		QuarantinedChecks                  *[]generated.QuarantinedCheck `json:"quarantined_checks"`
+		LaneCarryGreenOnDisjointBase       *bool                         `json:"lane_carry_green_on_disjoint_base"`
+		CancelSupersededMainCI             *bool                         `json:"cancel_superseded_main_ci"`
+		CancelQueuedPRCI                   *bool                         `json:"cancel_queued_pr_ci"`
+		PRCommandsEnabled                  *bool                         `json:"pr_commands_enabled"`
+		RequireApprovalsBeforeEnqueue      *bool                         `json:"require_approvals_before_enqueue"`
+		AutoReadySkipFailedCI              *bool                         `json:"auto_ready_skip_failed_ci"`
+		PreemptOnUrgent                    *bool                         `json:"preempt_on_urgent"`
+		FreezeWindows                      *[]generated.FreezeWindow     `json:"freeze_windows"`
+		AuthorPriorityWeights              *map[string]int               `json:"author_priority_weights"`
+		BotAuthors                         *[]string                     `json:"bot_authors"`
+		BatchEnabled                       *bool                         `json:"batch_enabled"`
+		BatchMaxSize                       *int                          `json:"batch_max_size"`
+		BatchMinWaitSec                    *int                          `json:"batch_min_wait_sec"`
+		BatchFallbackStrategy              *string                       `json:"batch_fallback_strategy"`
+		BatchCommitStyle                   *string                       `json:"batch_commit_style"`
+		SpeculativeDepth                   *int                          `json:"speculative_depth"`
+		RunnerBackpressureEnabled          *bool                         `json:"runner_backpressure_enabled"`
+		RunnerBackpressureWaitingThreshold *int                          `json:"runner_backpressure_waiting_threshold"`
+		Naming                             *generated.NamingTemplates    `json:"naming"`
+		RepoAllowlist                      *[]string                     `json:"repo_allowlist"`
+		RepoDenylist                       *[]string                     `json:"repo_denylist"`
 	}
 	if err := json.Unmarshal(rawArgs, &a); err != nil {
 		return nil, err
@@ -364,6 +390,8 @@ func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (
 		CIFlakyRetryMax:                    a.CIFlakyRetryMax,
 		CIFlakyRetryMaxFailedJobs:          a.CIFlakyRetryMaxFailedJobs,
 		CIFlakyRetryJobPatterns:            a.CIFlakyRetryJobPatterns,
+		QuarantinedChecks:                  a.QuarantinedChecks,
+		LaneCarryGreenOnDisjointBase:       a.LaneCarryGreenOnDisjointBase,
 		CancelSupersededMainCI:             a.CancelSupersededMainCI,
 		CancelQueuedPRCI:                   a.CancelQueuedPRCI,
 		PRCommandsEnabled:                  a.PRCommandsEnabled,

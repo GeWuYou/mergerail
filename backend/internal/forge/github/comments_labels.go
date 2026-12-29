@@ -197,24 +197,19 @@ func (c *Client) rememberLabel(owner, repo string, id int64, name string) {
 	if id <= 0 || strings.TrimSpace(name) == "" {
 		return
 	}
-	key := labelCacheKey(owner, repo, id)
-	c.labelMu.Lock()
-	c.labelName[key] = name
-	c.labelMu.Unlock()
+	c.labelCache.Set(labelCacheKey(owner, repo, id), name)
 }
 
 func (c *Client) resolveLabelNames(ctx context.Context, owner, repo string, ids []int64) ([]string, error) {
 	missing := false
 	names := make([]string, 0, len(ids))
-	c.labelMu.RLock()
 	for _, id := range ids {
-		if n, ok := c.labelName[labelCacheKey(owner, repo, id)]; ok {
+		if n, ok := c.labelCache.Get(labelCacheKey(owner, repo, id)); ok {
 			names = append(names, n)
 		} else {
 			missing = true
 		}
 	}
-	c.labelMu.RUnlock()
 	if !missing {
 		return names, nil
 	}
@@ -222,13 +217,11 @@ func (c *Client) resolveLabelNames(ctx context.Context, owner, repo string, ids 
 		return nil, err
 	}
 	names = names[:0]
-	c.labelMu.RLock()
 	for _, id := range ids {
-		if n, ok := c.labelName[labelCacheKey(owner, repo, id)]; ok {
+		if n, ok := c.labelCache.Get(labelCacheKey(owner, repo, id)); ok {
 			names = append(names, n)
 		}
 	}
-	c.labelMu.RUnlock()
 	return names, nil
 }
 

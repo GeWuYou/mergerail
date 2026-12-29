@@ -726,6 +726,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/queues/{owner}/{repo}/items/{pr}/hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Place a pull request on hold and remove it from active queue scheduling */
+        post: operations["holdQueueItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/queues/{owner}/{repo}/items/{pr}/unhold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove hold labels from a pull request and resume queue eligibility */
+        post: operations["unholdQueueItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/queues/{owner}/{repo}/items/{pr}/dequeue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cleanly dequeue a pull request from the merge queue without marking it failed */
+        post: operations["dequeueQueueItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repos/{owner}/{repo}/stacks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List auto-discovered active stacked pull request chains for a repository */
+        get: operations["listRepoStacks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/queues/{owner}/{repo}/items/{pr}/eject": {
         parameters: {
             query?: never;
@@ -2054,6 +2122,8 @@ export interface components {
             ci_flaky_retry_max?: number;
             ci_flaky_retry_max_failed_jobs?: number;
             ci_flaky_retry_job_patterns?: string[];
+            quarantined_checks?: components["schemas"]["QuarantinedCheck"][];
+            lane_carry_green_on_disjoint_base?: boolean;
             reconcile_active_sec: number;
             reconcile_idle_sec: number;
             cancel_superseded_main_ci: boolean;
@@ -2116,6 +2186,8 @@ export interface components {
             ci_flaky_retry_max?: number | null;
             ci_flaky_retry_max_failed_jobs?: number | null;
             ci_flaky_retry_job_patterns?: string[];
+            quarantined_checks?: components["schemas"]["QuarantinedCheck"][];
+            lane_carry_green_on_disjoint_base?: boolean | null;
             cancel_superseded_main_ci?: boolean | null;
             cancel_queued_pr_ci?: boolean | null;
             pr_status_comment_enabled?: boolean | null;
@@ -2746,9 +2818,39 @@ export interface components {
             repo_full_name: string;
             retry_count: number;
             failed_count: number;
+            total_runs?: number;
+            /** Format: float */
+            flake_rate_pct?: number;
+            flaky_tests?: string[];
+            quarantined?: boolean;
             suggested_glob: string;
             /** Format: date-time */
             last_seen_at: string;
+        };
+        QuarantinedCheck: {
+            name: string;
+            reason?: string;
+            /** Format: date-time */
+            expires_at?: string | null;
+        };
+        DequeueRequest: {
+            reason?: string;
+        };
+        PRStack: {
+            id: components["schemas"]["ResourceID"];
+            repo_full_name: string;
+            root_base_branch: string;
+            tip_pr_number: number;
+            member_prs: number[];
+            state: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        PRStackListResponse: {
+            repo_full_name: string;
+            stacks: components["schemas"]["PRStack"][];
         };
         FlakyJobsResponse: {
             window: string;
@@ -4396,6 +4498,159 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    holdQueueItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+                pr: components["parameters"]["PRParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PR placed on hold */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+            /** @description PR not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description PR is not open or has a pending merge intent */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unholdQueueItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+                pr: components["parameters"]["PRParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PR unheld */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+            /** @description PR not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description PR is not open */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    dequeueQueueItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+                pr: components["parameters"]["PRParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DequeueRequest"];
+            };
+        };
+        responses: {
+            /** @description PR dequeued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+            /** @description PR not found in queue */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description PR has a pending merge intent */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listRepoStacks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active stacked PR groups for the repository */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PRStackListResponse"];
                 };
             };
         };

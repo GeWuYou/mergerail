@@ -70,6 +70,10 @@
       "cli": "users delete",
       "mcp": "mq_delete_user"
     },
+    "dequeueQueueItem": {
+      "cli": "queues dequeue",
+      "mcp": "mq_dequeue_pr"
+    },
     "ejectQueueItem": {
       "cli": "queues eject",
       "mcp": "mq_eject_pr"
@@ -140,6 +144,10 @@
       "cli": "webhooks get",
       "mcp": "mq_get_webhook_delivery"
     },
+    "holdQueueItem": {
+      "cli": "queues hold",
+      "mcp": "mq_hold_pr"
+    },
     "linkRepo": {
       "cli": "repos link",
       "mcp": "mq_link_repo",
@@ -203,6 +211,10 @@
     "listRepoOverrides": {
       "cli": "policy repo list",
       "mcp": "mq_list_repo_overrides"
+    },
+    "listRepoStacks": {
+      "cli": "stacks list",
+      "mcp": "mq_list_stacks"
     },
     "listRepos": {
       "cli": "repos list",
@@ -320,6 +332,10 @@
     "testNotificationChannel": {
       "cli": "notify channels test",
       "mcp": "mq_test_notify_channel"
+    },
+    "unholdQueueItem": {
+      "cli": "queues unhold",
+      "mcp": "mq_unhold_pr"
     },
     "unlinkRepo": {
       "cli": "repos unlink",

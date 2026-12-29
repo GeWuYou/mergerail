@@ -96,13 +96,16 @@ func setupConflictFixture(t *testing.T, baseFiles, mainUpdates, prUpdates map[st
 }
 
 func TestIsAllowedLockfile(t *testing.T) {
-	allowed := []string{"go.sum", "backend/go.sum", "frontend/package-lock.json", "web/pnpm-lock.yaml", "crates/Cargo.lock"}
+	allowed := []string{
+		"go.sum", "backend/go.sum", "frontend/package-lock.json", "web/pnpm-lock.yaml",
+		"web/yarn.lock", "web/bun.lock", "web/bun.lockb", "crates/Cargo.lock", "py/uv.lock",
+	}
 	for _, f := range allowed {
 		if !IsAllowedLockfile(f) {
 			t.Errorf("expected %q to be allowed", f)
 		}
 	}
-	disallowed := []string{"main.go", "go.mod", "package.json", "Cargo.toml", "yarn.lock", "GO.SUM", "go.sum.bak", ""}
+	disallowed := []string{"main.go", "go.mod", "package.json", "Cargo.toml", "GO.SUM", "go.sum.bak", ""}
 	for _, f := range disallowed {
 		if IsAllowedLockfile(f) {
 			t.Errorf("expected %q to be rejected", f)

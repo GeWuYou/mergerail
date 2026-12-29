@@ -104,6 +104,8 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 	ciFlakyMax := fs.Int("ci-flaky-retry-max", -1, "0..3")
 	ciFlakyMaxJobs := fs.Int("ci-flaky-retry-max-failed-jobs", 0, "1..5")
 	ciFlakyPatterns := fs.String("ci-flaky-retry-job-patterns", "", "Comma-separated job name glob patterns")
+	quarantinedChecksJSON := fs.String("quarantined-checks", "", "JSON array of quarantined check objects ({name, reason, expires_at})")
+	laneCarryGreen := fs.String("lane-carry-green-on-disjoint-base", "", "true|false")
 	batchEnabled := fs.String("batch-enabled", "", "true|false")
 	batchMax := fs.Int("batch-max-size", 0, "2..10")
 	batchWait := fs.Int("batch-min-wait", -1, "0..300")
@@ -127,6 +129,12 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 	)
 	if err != nil {
 		return railclient.PolicyPatch{}, false, err
+	}
+	if err := parseOptionalBool(*laneCarryGreen, &patch.LaneCarryGreenOnDisjointBase); err != nil {
+		return railclient.PolicyPatch{}, false, fmt.Errorf("--lane-carry-green-on-disjoint-base: %w", err)
+	}
+	if err := setQuarantinedChecksJSONPtr(&patch.QuarantinedChecks, *quarantinedChecksJSON); err != nil {
+		return railclient.PolicyPatch{}, false, fmt.Errorf("--quarantined-checks: %w", err)
 	}
 	return patch, *asJSON, nil
 }
@@ -315,6 +323,8 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	ciFlakyMax := fs.Int("ci-flaky-retry-max", -1, "0..3")
 	ciFlakyMaxJobs := fs.Int("ci-flaky-retry-max-failed-jobs", 0, "1..5")
 	ciFlakyPatterns := fs.String("ci-flaky-retry-job-patterns", "", "Comma-separated job name glob patterns")
+	quarantinedChecksJSON := fs.String("quarantined-checks", "", "JSON array of quarantined check objects ({name, reason, expires_at})")
+	laneCarryGreen := fs.String("lane-carry-green-on-disjoint-base", "", "true|false")
 	cancelMain := fs.String("cancel-superseded-main-ci", "", "true|false")
 	cancelQueued := fs.String("cancel-queued-pr-ci", "", "true|false")
 	prCommands := fs.String("pr-commands-enabled", "", "true|false")
@@ -353,6 +363,12 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	}
 	if err := setLanesJSONPtr(&patch.Lanes, *lanesJSON); err != nil {
 		return "", railclient.RepoOverridePatch{}, false, fmt.Errorf("--lanes: %w", err)
+	}
+	if err := parseOptionalBool(*laneCarryGreen, &patch.LaneCarryGreenOnDisjointBase); err != nil {
+		return "", railclient.RepoOverridePatch{}, false, fmt.Errorf("--lane-carry-green-on-disjoint-base: %w", err)
+	}
+	if err := setQuarantinedChecksJSONPtr(&patch.QuarantinedChecks, *quarantinedChecksJSON); err != nil {
+		return "", railclient.RepoOverridePatch{}, false, fmt.Errorf("--quarantined-checks: %w", err)
 	}
 	return fs.Arg(0), patch, jsonOut, nil
 }

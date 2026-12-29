@@ -50,6 +50,8 @@ var toolMetadataRegistry = map[string]toolMeta{
 	"mq_list_queues":                meta([]auth.Capability{auth.CapQueuesRead}, ann(true, false, true, false)),
 	"mq_get_queue_item_diagnostics": meta([]auth.Capability{auth.CapQueuesRead}, ann(true, false, true, false)),
 	"mq_wait_pr":                    meta([]auth.Capability{auth.CapQueuesRead}, ann(true, false, true, false)),
+	"mq_wait_batch":                 meta([]auth.Capability{auth.CapQueuesRead}, ann(true, false, true, false)),
+	"mq_list_stacks":                meta([]auth.Capability{auth.CapQueuesRead}, ann(true, false, true, false)),
 	"mq_list_queue_history":         meta([]auth.Capability{auth.CapQueuesRead}, ann(true, false, true, false)),
 	"mq_list_events":                meta([]auth.Capability{auth.CapEventsRead}, ann(true, false, true, false)),
 
@@ -74,6 +76,9 @@ var toolMetadataRegistry = map[string]toolMeta{
 	"mq_promote_pr":           meta([]auth.Capability{auth.CapQueuesOperate}, ann(false, false, true, false)),
 	"mq_abort_batch":          meta([]auth.Capability{auth.CapQueuesOperate}, ann(false, true, false, true)),
 	"mq_eject_pr":             meta([]auth.Capability{auth.CapQueuesOperate}, ann(false, true, false, true)),
+	"mq_hold_pr":              meta([]auth.Capability{auth.CapQueuesOperate}, ann(false, false, true, true)),
+	"mq_unhold_pr":            meta([]auth.Capability{auth.CapQueuesOperate}, ann(false, false, true, true)),
+	"mq_dequeue_pr":           meta([]auth.Capability{auth.CapQueuesOperate}, ann(false, false, true, true)),
 
 	// Policies, simulator & runner pools
 	"mq_get_policy":           meta([]auth.Capability{auth.CapPoliciesRead}, ann(true, false, true, false)),

@@ -2,13 +2,10 @@ package resolver
 
 import (
 	"bufio"
-	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
@@ -29,7 +26,11 @@ var allowedLockfileBasenames = map[string]struct{}{
 	"go.sum":            {},
 	"package-lock.json": {},
 	"pnpm-lock.yaml":    {},
+	"yarn.lock":         {},
+	"bun.lock":          {},
+	"bun.lockb":         {},
 	"Cargo.lock":        {},
+	"uv.lock":           {},
 }
 
 // CommandRunner executes an external lockfile regeneration command inside dir.
@@ -286,7 +287,7 @@ func (r *DeterministicLockfileResolver) resolveOneLockfile(ctx context.Context, 
 	switch base {
 	case "go.sum":
 		return r.resolveGoSum(ctx, tmpDir, relPath, fullPath)
-	case "package-lock.json", "pnpm-lock.yaml", "Cargo.lock":
+	case "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "Cargo.lock", "uv.lock":
 		if r.CommandRunner == nil {
 			return fmt.Errorf("%w: cannot safely regenerate %s", errLockfileRegenUnavailable, base)
 		}
@@ -342,13 +343,7 @@ func (r *DeterministicLockfileResolver) runOptionalLockfileRegen(ctx context.Con
 	if r.CommandRunner == nil {
 		return nil
 	}
-	regenCmds := map[string][]string{
-		"go.sum":            {"go", "mod", "tidy"},
-		"package-lock.json": {"npm", "install", "--package-lock-only", "--ignore-scripts"},
-		"pnpm-lock.yaml":    {"pnpm", "install", "--lockfile-only", "--ignore-scripts"},
-		"Cargo.lock":        {"cargo", "generate-lockfile"},
-	}
-	argv := regenCmds[lockfileName]
+	argv := lockfileRegenCommands[lockfileName]
 	if len(argv) == 0 {
 		return nil
 	}
@@ -384,31 +379,6 @@ func (r *DeterministicLockfileResolver) verifyCleanResolution(ctx context.Contex
 	return nil
 }
 
-func scanFileForConflictMarkers(fullPath, relPath string) error {
-	data, err := os.ReadFile(fullPath) //nolint:gosec // G304: fullPath is validated by safeJoinUnder
-	if err != nil {
-		return fmt.Errorf("scan resolved file %s: %w", relPath, err)
-	}
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	lineNo := 0
-	for scanner.Scan() {
-		lineNo++
-		line := scanner.Text()
-		if hasConflictMarkerLine(line) {
-			return fmt.Errorf("conflict marker found in %s at line %d", relPath, lineNo)
-		}
-	}
-	return scanner.Err()
-}
-
-func hasConflictMarkerLine(line string) bool {
-	return strings.HasPrefix(line, "<<<<<<<") ||
-		line == "=======" ||
-		strings.HasPrefix(line, "======= ") ||
-		strings.HasPrefix(line, ">>>>>>>")
-}
-
 func (r *DeterministicLockfileResolver) commitAndPushResolution(ctx context.Context, tmpDir string, req Request) (string, error) {
 	msg := fmt.Sprintf("[mq-auto-resolve] resolve mechanical lockfile conflict for PR #%d", req.PRNumber)
 	if _, err := r.runGit(ctx, tmpDir, false, "commit", "--no-verify", "-m", msg); err != nil {
@@ -438,63 +408,24 @@ func (r *DeterministicLockfileResolver) effectiveTimeout() time.Duration {
 	return defaultResolveTimeout
 }
 
-func (r *DeterministicLockfileResolver) resolveRemoteURL(repoFullName string) string {
-	if r.RemoteURLFunc != nil {
-		return r.RemoteURLFunc(repoFullName)
+func (r *DeterministicLockfileResolver) gitConfig() gitExecConfig {
+	return gitExecConfig{
+		GitBin:          r.GitBin,
+		Token:           r.Token,
+		GitAuthUsername: r.GitAuthUsername,
+		BaseURL:         r.BaseURL,
+		RemoteURLFunc:   r.RemoteURLFunc,
 	}
-	base := strings.TrimRight(strings.TrimSpace(r.BaseURL), "/")
-	base = strings.TrimSuffix(base, "/api/v1")
-	return fmt.Sprintf("%s/%s.git", base, strings.TrimPrefix(strings.TrimSpace(repoFullName), "/"))
+}
+
+func (r *DeterministicLockfileResolver) resolveRemoteURL(repoFullName string) string {
+	return r.gitConfig().resolveRemoteURL(repoFullName)
 }
 
 func (r *DeterministicLockfileResolver) runGit(ctx context.Context, dir string, withAuth bool, args ...string) (string, error) {
-	out, err := r.runGitRaw(ctx, dir, withAuth, args...)
-	return strings.TrimSpace(out), err
+	return r.gitConfig().runGit(ctx, dir, withAuth, args...)
 }
 
 func (r *DeterministicLockfileResolver) runGitRaw(ctx context.Context, dir string, withAuth bool, args ...string) (string, error) {
-	fullArgs := append([]string{"-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0"}, args...)
-	cmd := exec.CommandContext(ctx, defaultStr(r.GitBin, "git"), fullArgs...) //nolint:gosec // G204: invokes configured git binary with explicit argv (no shell)
-	cmd.Dir = dir
-	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	if withAuth && strings.TrimSpace(r.Token) != "" {
-		basic := base64.StdEncoding.EncodeToString([]byte(defaultStr(r.GitAuthUsername, defaultGitAuthUsername) + ":" + strings.TrimSpace(r.Token)))
-		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic "+basic)
-	}
-	cmd.Env = env
-	var buf bytes.Buffer
-	cmd.Stdout = &buf
-	cmd.Stderr = &buf
-	if err := cmd.Run(); err != nil {
-		if trimmed := strings.TrimSpace(buf.String()); trimmed != "" {
-			return buf.String(), fmt.Errorf("%w: %s", err, trimmed)
-		}
-		return buf.String(), err
-	}
-	return buf.String(), nil
-}
-
-func defaultStr(v, fallback string) string {
-	if s := strings.TrimSpace(v); s != "" {
-		return s
-	}
-	return fallback
-}
-
-func safeJoinUnder(baseDir, relPath string) (string, error) {
-	cleanBase := filepath.Clean(baseDir)
-	full := filepath.Clean(filepath.Join(cleanBase, filepath.FromSlash(relPath)))
-	rel, err := filepath.Rel(cleanBase, full)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", errors.New("conflicted file path escapes worktree")
-	}
-	return full, nil
-}
-
-func splitRepoName(full string) (string, string, bool) {
-	parts := strings.SplitN(strings.TrimSpace(full), "/", 2)
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return "", "", false
-	}
-	return parts[0], parts[1], true
+	return r.gitConfig().runGitRaw(ctx, dir, withAuth, args...)
 }

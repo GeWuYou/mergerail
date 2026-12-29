@@ -95,6 +95,7 @@ func (e *Engine) finalizeBatchMember(
 	if deleteBranch && tracked && it.BatchID == batch.ID && strings.EqualFold(pr.HeadSHA, it.HeadSHA) {
 		e.deleteMergedBatchMemberBranch(ctx, owner, repo, repoInfo, batch, pr, it.HeadBranch, prNum)
 	}
+	e.retargetStackedChildren(ctx, owner, repo, pr)
 	if tracked && it.BatchID == batch.ID {
 		it.ForceSerial = false
 		it.MergedByQueue = true

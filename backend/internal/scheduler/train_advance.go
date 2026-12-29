@@ -200,14 +200,14 @@ func (e *Engine) stepTrailingBatchWaitingCI(
 	itemByPR map[int]domain.QueueItem,
 ) bool {
 	now := e.now()
-	eval, err := evaluateVerifiedChecks(ctx, e.forge, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.BatchPRNumber, batch.StateEnteredAt, eff, now)
+	eval, err := e.evaluateBatchChecks(ctx, owner, repo, eff, batch, now)
 	if err != nil {
 		batch.CIObservation = observeChecks(batch.CIObservation, CheckEvaluation{}, batch.BatchHeadSHA, batch.BaseSHA, batch.StateEnteredAt, now)
 		_ = e.store.UpdateBatch(ctx, batch)
 		e.logger.Warn("evaluate trailing batch checks failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return false
 	}
-	eval, retried := e.applyJobResilience(ctx, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.BatchPRNumber, true, batch.StateEnteredAt, eff, eval, now)
+	eval, retried := e.applyJobResilience(ctx, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.BatchPRNumber, e.usesVerifiedBatchChecks(eff, batch), batch.StateEnteredAt, eff, eval, now)
 	if retried {
 		batch.StateEnteredAt = now
 	}

@@ -141,7 +141,11 @@ func (e *Engine) applyJobResilience(
 	eval CheckEvaluation,
 	now time.Time,
 ) (CheckEvaluation, bool) {
-	if eval.Outcome == ChecksPassed || eval.Outcome == ChecksMissing {
+	if eval.Outcome == ChecksMissing {
+		return eval, false
+	}
+	if eval.Outcome == ChecksPassed {
+		e.recordPassedRunTelemetry(ctx, owner, repo, headSHA, prNumber, verifiedOnly, now)
 		return eval, false
 	}
 	inspectForPending := eff.CIEarlyFailFast || eff.CIFlakyRetryMax > 0 || eff.CIQueueWaitTimeoutMin > 0
@@ -322,6 +326,7 @@ func (e *Engine) applyFailedJobResilience(
 			err := diag.RerunFailedActionJobs(ctx, owner, repo, targetRun.ID)
 			if err == nil {
 				invalidateActionRunsCache(ctx)
+				e.recordCIRunTelemetry(ctx, owner, repo, headSHA, targetRun.ID, "retried", failedJobs, nil, now)
 				nextAttempt := retries + 1
 				e.recordFlakyRetryAttempt(fullName, headSHA, targetRun.ID, nextAttempt, now)
 				e.markRetriggerGrace(fullName, headSHA, now)
@@ -363,6 +368,9 @@ func (e *Engine) applyFailedJobResilience(
 		if eval.URL == "" {
 			eval.URL = firstJobOrRunURL(eval.FailedJobs, targetRun.HTMLURL)
 		}
+	}
+	if len(jobsByRun[targetRun.ID]) > 0 {
+		e.recordCIRunTelemetry(ctx, owner, repo, headSHA, targetRun.ID, "completed", jobsByRun[targetRun.ID], eval.FailedJobs, now)
 	}
 	return eval, false
 }

@@ -1693,6 +1693,7 @@ export const en = {
     gitea_oauth: 'Gitea OAuth',
     github_oauth: 'GitHub OAuth',
     gitlab_oauth: 'GitLab OAuth',
+    oidc_oauth: 'OIDC OAuth',
     manual: 'Manual',
   },
   webhookOutcomes: {

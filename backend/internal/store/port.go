@@ -202,6 +202,19 @@ type Store interface {
 	UpdatePasskeyUsage(ctx context.Context, id string, signCount uint32, backupEligible, backupState, cloneWarning bool, credentialJSON string, usedAt time.Time) error
 	RenamePasskey(ctx context.Context, id string, ownerUserID string, allowAny bool, name string) (domain.PasskeyCredential, error)
 	DeletePasskey(ctx context.Context, id string, ownerUserID string, allowAny bool) error
+
+	// Forge App installations, PR stacks, cross-repo dependencies, and CI telemetry
+	UpsertForgeInstallation(ctx context.Context, inst domain.ForgeInstallation) error
+	GetForgeInstallation(ctx context.Context, provider string, installationID int64) (*domain.ForgeInstallation, error)
+	UpsertPRStack(ctx context.Context, stack domain.PRStack) (domain.PRStack, error)
+	ListPRStacksByRepo(ctx context.Context, repoFullName string) ([]domain.PRStack, error)
+	DeletePRStack(ctx context.Context, repoFullName string, tipPR int) error
+	ReplaceCrossRepoDependencies(ctx context.Context, repoFullName string, prNumber int, deps []domain.CrossRepoDependency) error
+	ListCrossRepoDependencies(ctx context.Context, repoFullName string) ([]domain.CrossRepoDependency, error)
+	ListAllCrossRepoDependencies(ctx context.Context) ([]domain.CrossRepoDependency, error)
+	RecordCIRunTelemetry(ctx context.Context, entries []domain.CIRunTelemetry) error
+	ListCIRunTelemetrySinceScoped(ctx context.Context, since *time.Time, repoFilter string, allowedRepos []string) ([]domain.CIRunTelemetry, error)
+	PruneCIRunTelemetry(ctx context.Context, before time.Time) error
 }
 
 // KnownRepoChangeTracker is optionally implemented by Store adapters to report whether

@@ -14,6 +14,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/GeWuYou/mergerail/internal/mcpserver"
+	"github.com/GeWuYou/mergerail/internal/realtime"
 	"github.com/gin-gonic/gin"
 )
 
@@ -28,8 +29,10 @@ const (
 type Handler struct {
 	mcpSrv   *mcpserver.Server
 	authSvc  *auth.Service
+	broker   *realtime.Broker
 	logger   *slog.Logger
 	sessions *sessionStore
+	sseHub   *sseHub
 	now      func() time.Time
 }
 
@@ -43,6 +46,7 @@ func NewHandler(srv *mcpserver.Server, authSvc *auth.Service, logger *slog.Logge
 		authSvc:  authSvc,
 		logger:   logger,
 		sessions: newSessionStore(mcpSessionIdleTTL, mcpSessionMaxEntries),
+		sseHub:   newSSEHub(),
 		now:      func() time.Time { return time.Now().UTC() },
 	}
 }
@@ -80,20 +84,6 @@ func (h *Handler) handleMCPOptions(c *gin.Context) {
 		c.Header("Access-Control-Expose-Headers", "Mcp-Session-Id, MCP-Protocol-Version, WWW-Authenticate")
 	}
 	c.Status(http.StatusNoContent)
-}
-
-func (h *Handler) handleMCPGet(c *gin.Context) {
-	if !h.applyOriginGuard(c) {
-		return
-	}
-	if _, ok := h.authenticateMCP(c); !ok {
-		return
-	}
-	c.Header("Allow", "POST, DELETE, OPTIONS")
-	c.JSON(http.StatusMethodNotAllowed, gin.H{
-		"error":   "method_not_allowed",
-		"message": "GET /mcp SSE streaming is not enabled; send JSON-RPC requests via POST /mcp",
-	})
 }
 
 func (h *Handler) handleMCPDelete(c *gin.Context) {
@@ -137,8 +127,18 @@ func (h *Handler) handleMCPPost(c *gin.Context) {
 		_ = rc.SetWriteDeadline(time.Now().Add(timeout))
 	}
 
-	// Unwrap *gin.Context to immutable http.Request.Context and attach the verified Actor.
+	// Unwrap *gin.Context to immutable http.Request.Context and attach the verified Actor + progress notification sink.
+	var progressEvents [][]byte
+	wantSSE := prefersSSE(c.GetHeader("Accept"))
 	reqCtx := auth.WithActor(c.Request.Context(), actor)
+	reqCtx = mcpserver.WithNotificationSink(reqCtx, func(notifJSON []byte) {
+		if wantSSE {
+			progressEvents = append(progressEvents, append([]byte(nil), notifJSON...))
+		}
+		if hasActiveSession {
+			h.sseHub.publish(activeSession.id, notifJSON)
+		}
+	})
 	respJSON, isNotification, method, negotiatedVersion, parseErr := h.mcpSrv.HandleMessage(reqCtx, body)
 
 	c.Header("Cache-Control", "no-store")
@@ -149,7 +149,7 @@ func (h *Handler) handleMCPPost(c *gin.Context) {
 	if !h.applyMCPSessionHeaders(c, actor, method, negotiatedVersion, activeSession, hasActiveSession, now) {
 		return
 	}
-	writeMCPPostResponse(c, respJSON, isNotification)
+	writeMCPPostResponse(c, respJSON, progressEvents, isNotification)
 }
 
 func (h *Handler) authorizeMCPPost(c *gin.Context) (*auth.Actor, bool) {
@@ -222,7 +222,7 @@ func (h *Handler) applyMCPSessionHeaders(
 	return true
 }
 
-func writeMCPPostResponse(c *gin.Context, respJSON []byte, isNotification bool) {
+func writeMCPPostResponse(c *gin.Context, respJSON []byte, progressEvents [][]byte, isNotification bool) {
 	if isNotification {
 		c.Status(http.StatusAccepted)
 		return
@@ -230,6 +230,11 @@ func writeMCPPostResponse(c *gin.Context, respJSON []byte, isNotification bool) 
 	if prefersSSE(c.GetHeader("Accept")) {
 		c.Header("Content-Type", "text/event-stream; charset=utf-8")
 		c.Status(http.StatusOK)
+		for _, ev := range progressEvents {
+			_, _ = c.Writer.Write([]byte("event: message\ndata: "))
+			_, _ = c.Writer.Write(ev)
+			_, _ = c.Writer.Write([]byte("\n\n"))
+		}
 		_, _ = c.Writer.Write([]byte("event: message\ndata: "))
 		_, _ = c.Writer.Write(respJSON)
 		_, _ = c.Writer.Write([]byte("\n\n"))
@@ -326,7 +331,7 @@ func longRunningMCPToolTimeout(raw []byte) (time.Duration, bool) {
 		return 0, false
 	}
 	switch envelope.Params.Name {
-	case "mq_wait_pr":
+	case "mq_wait_pr", "mq_wait_batch":
 		return mcpWaitToolWriteTimeout, true
 	case "mq_backup_database",
 		"mq_list_system_backups",

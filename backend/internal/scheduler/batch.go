@@ -62,6 +62,10 @@ func evaluateBatchCompatibility(repoInfo forge.Repository, bps []forge.BranchPro
 }
 
 func (e *Engine) checkBatchCompatibility(ctx context.Context, owner, repo string, repoInfo forge.Repository, baseBranch, batchCommitStyle string) (bool, string, int) {
+	caps := forge.CapabilitiesOf(e.forge, e.forgeType)
+	if caps.SupportsTempBranchBatch {
+		return true, "", 0
+	}
 	bps, err := e.forge.ListBranchProtections(ctx, owner, repo)
 	if err != nil {
 		// If branch protections cannot be read, treat as incompatible rather than risking stuck batch PRs.
@@ -182,14 +186,16 @@ func (e *Engine) advanceSingleBatch(
 		e.logger.Warn("fetch base branch for active batch failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return
 	}
-	if batch.State == domain.BatchMerging {
+	if batch.State == domain.BatchMerging && batch.BatchPRNumber > 0 {
 		if !e.reconcileMergingBatchPR(ctx, owner, repo, repoInfo, eff, batch, baseBranch, itemByPR) {
 			return
 		}
 	}
 	if batch.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, batch.BaseSHA) {
-		e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Base branch %s advanced externally to %s; rebuilding batch", batch.BaseBranch, shortSHA(baseBranch.CommitID)), false)
-		return
+		if !e.tryCarryGreenBatchOnDisjointBase(ctx, owner, repo, eff, &batch, baseBranch.CommitID, itemByPR) {
+			e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Base branch %s advanced externally to %s; rebuilding batch", batch.BaseBranch, shortSHA(baseBranch.CommitID)), false)
+			return
+		}
 	}
 	if !e.verifyBatchMembersActive(ctx, owner, repo, eff, batch, prByNum, itemByPR) {
 		return
@@ -366,6 +372,9 @@ func (e *Engine) stepBatchWaitingCI(
 }
 
 func (e *Engine) evaluateBatchChecks(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, batch domain.QueueBatch, now time.Time) (CheckEvaluation, error) {
+	if batch.BatchPRNumber == 0 && e.usesTempBranchBatch() {
+		return evaluateTempBranchChecks(ctx, e.forge, owner, repo, batch, eff, now)
+	}
 	if e.usesVerifiedBatchChecks(eff, batch) {
 		return evaluateVerifiedChecks(ctx, e.forge, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.BatchPRNumber, batch.StateEnteredAt, eff, now)
 	}

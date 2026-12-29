@@ -142,6 +142,13 @@ func (c *Client) ClosePull(ctx context.Context, owner, repo string, number int) 
 	return err
 }
 
+// UpdatePullBase retargets pull request number onto newBase.
+func (c *Client) UpdatePullBase(ctx context.Context, owner, repo string, number int, newBase string) error {
+	p := fmt.Sprintf("/repos/%s/%s/pulls/%d", url.PathEscape(owner), url.PathEscape(repo), number)
+	_, _, err := c.doRaw(ctx, http.MethodPatch, p, map[string]any{"base": strings.TrimSpace(newBase)}, nil)
+	return err
+}
+
 // MarkPullManuallyMerged marks a pull request as manually merged with mergeCommitID.
 func (c *Client) MarkPullManuallyMerged(ctx context.Context, owner, repo string, number int, mergeCommitID string, deleteBranch bool) error {
 	payload := map[string]any{

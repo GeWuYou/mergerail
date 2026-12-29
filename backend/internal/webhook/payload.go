@@ -9,13 +9,20 @@ import (
 )
 
 func isMergeRailCommand(body string) bool {
+	inFence := false
 	for _, rawLine := range strings.Split(body, "\n") {
 		line := strings.TrimSpace(rawLine)
-		if line == "" {
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence || line == "" || strings.HasPrefix(line, ">") {
 			continue
 		}
 		fields := strings.Fields(line)
-		return len(fields) >= 2 && strings.EqualFold(fields[0], "/mergerail")
+		if len(fields) >= 2 && strings.EqualFold(fields[0], "/mergerail") {
+			return true
+		}
 	}
 	return false
 }

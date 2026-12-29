@@ -75,6 +75,19 @@ func setLanesJSONPtr(dst **[]generated.QueueLane, raw string) error {
 	return nil
 }
 
+func setQuarantinedChecksJSONPtr(dst **[]generated.QuarantinedCheck, raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	var checks []generated.QuarantinedCheck
+	if err := json.Unmarshal([]byte(trimmed), &checks); err != nil {
+		return fmt.Errorf("invalid JSON array: %w", err)
+	}
+	*dst = &checks
+	return nil
+}
+
 func setAuthorPriorityWeightsPtr(dst **map[string]int, raw string) error {
 	if strings.TrimSpace(raw) == "" {
 		return nil

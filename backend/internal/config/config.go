@@ -22,45 +22,59 @@ import (
 // Config holds static deployment configuration loaded from environment variables.
 // Secrets are never exposed through APIs or default values.
 type Config struct {
-	HTTPAddr               string
-	ForgeType              string
-	ForgeURL               string
-	ForgePublicURL         string
-	ForgeToken             string
-	PRStatusRepos          []string
-	WebhookSecret          string
-	AllowUnsignedWebhooks  bool
-	NotifyAllowedHosts     []string
-	AdminToken             string
-	PublicURL              string
-	ForgeOAuthClientID     string
-	ForgeOAuthClientSecret string
-	JWTSecret              string
-	TrustedOrigins         []string
-	TrustedProxies         []string
-	WebAuthnEnabled        bool
-	WebAuthnRPID           string
-	WebAuthnRPName         string
-	WebAuthnRPOrigins      []string
-	AccessTokenTTLMin      int
-	RefreshTokenTTLDays    int
-	SQLitePath             string
-	GitCacheDir            string
-	BootstrapConfig        string
-	ConflictResolver       string
-	AutoResolveLockfiles   bool
-	LogLevel               string
-	WebEnabled             bool
-	MetricsEnabled         bool
-	UpdateCheckEnabled     bool
-	UpdateCleanupEnabled   bool
-	UpdateRepo             string
-	UpdateChannel          string
-	UpdateGitHubToken      string
-	UpdateExecutorURL      string
-	UpdateExecutorToken    string
-	UpdateExecutorMode     string
-	UpdateStateDir         string
+	HTTPAddr                string
+	ForgeType               string
+	ForgeURL                string
+	ForgePublicURL          string
+	ForgeToken              string
+	GitHubAppID             int64
+	GitHubAppInstallationID int64
+	GitHubAppPrivateKey     string
+	GitHubAppPrivateKeyPath string
+	PRStatusRepos           []string
+	WebhookSecret           string
+	WebhookSecretSecondary  string
+	AllowUnsignedWebhooks   bool
+	NotifyAllowedHosts      []string
+	AdminToken              string
+	PublicURL               string
+	ForgeOAuthClientID      string
+	ForgeOAuthClientSecret  string
+	ForgeOAuthProvider      string
+	OIDCIssuerURL           string
+	OIDCAuthURL             string
+	OIDCTokenURL            string
+	OIDCUserInfoURL         string
+	OIDCScopes              string
+	JWTSecret               string
+	TrustedOrigins          []string
+	TrustedProxies          []string
+	WebAuthnEnabled         bool
+	WebAuthnRPID            string
+	WebAuthnRPName          string
+	WebAuthnRPOrigins       []string
+	AccessTokenTTLMin       int
+	RefreshTokenTTLDays     int
+	SQLitePath              string
+	GitCacheDir             string
+	BootstrapConfig         string
+	ConflictResolver        string
+	AutoResolveLockfiles    bool
+	LockfileRegenEnabled    bool
+	ResolverWebhookURL      string
+	ResolverWebhookSecret   string
+	LogLevel                string
+	WebEnabled              bool
+	MetricsEnabled          bool
+	UpdateCheckEnabled      bool
+	UpdateCleanupEnabled    bool
+	UpdateRepo              string
+	UpdateChannel           string
+	UpdateGitHubToken       string
+	UpdateExecutorURL       string
+	UpdateExecutorToken     string
+	UpdateExecutorMode      string
+	UpdateStateDir          string
 }
 
 // BootstrapPolicy describes optional YAML policy seeded on initial database boot.
@@ -176,7 +190,7 @@ func LoadWithOptions(opts LoadOptions) (Config, error) {
 		UpdateStateDir:         strings.TrimSpace(os.Getenv("MERGERAIL_UPDATE_STATE_DIR")),
 	}
 	applyDefaultPaths(&cfg)
-	if err := cfg.Validate(); err != nil {
+	if err := finalizeLoadedConfig(&cfg); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
@@ -208,11 +222,8 @@ func (c Config) Validate() error {
 	if err := validateHTTPURL("MERGERAIL_FORGE_URL", c.ForgeURL, true); err != nil {
 		return err
 	}
-	if c.ForgeToken == "" {
-		return errors.New("MERGERAIL_FORGE_TOKEN is required")
-	}
-	if c.WebhookSecret == "" && !c.AllowUnsignedWebhooks {
-		return errors.New("MERGERAIL_WEBHOOK_SECRET is required (or opt in explicitly with --allow-unsigned-webhooks / MERGERAIL_ALLOW_UNSIGNED_WEBHOOKS=true for local development)")
+	if err := c.validateP1Config(); err != nil {
+		return err
 	}
 	if err := validatePRStatusRepos(c.PRStatusRepos); err != nil {
 		return err
@@ -239,9 +250,6 @@ func (c Config) Validate() error {
 	}
 	if _, ok := diagnostics.ParseLevel(c.LogLevel); !ok {
 		return fmt.Errorf("MERGERAIL_LOG_LEVEL must be debug, info, warn, or error: %q", c.LogLevel)
-	}
-	if c.ConflictResolver != "" && c.ConflictResolver != "noop" && c.ConflictResolver != "lockfile" {
-		return fmt.Errorf("MERGERAIL_CONFLICT_RESOLVER must be noop or lockfile: %q", c.ConflictResolver)
 	}
 	if err := validateTrustedProxies(c.TrustedProxies); err != nil {
 		return err

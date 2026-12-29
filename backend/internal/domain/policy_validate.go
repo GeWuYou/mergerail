@@ -76,6 +76,9 @@ func validateGlobalPolicyBounds(p GlobalPolicy) error {
 	if err := ValidateFreezeWindows(p.FreezeWindows); err != nil {
 		return err
 	}
+	if err := ValidateQuarantinedChecks(p.QuarantinedChecks); err != nil {
+		return err
+	}
 	if strings.TrimSpace(p.Labels.Queue) == "" || strings.TrimSpace(p.Labels.Failed) == "" {
 		return fmt.Errorf("%w: labels.queue and labels.failed are required", ErrInvalidPolicy)
 	}
@@ -116,6 +119,9 @@ func validateRepoOverrideBounds(o RepoOverride) error {
 		return err
 	}
 	if err := ValidateQueueLanes(o.Lanes); err != nil {
+		return err
+	}
+	if err := ValidateQuarantinedChecks(o.QuarantinedChecks); err != nil {
 		return err
 	}
 	if o.SpeculativeDepth != nil {
