@@ -254,4 +254,4 @@ just dev-web              # 启动 Vite React 开发服务（内置 API/Webhook 
 
 ## 开源协议
 
-基于 [MIT License](LICENSE) 开源。
+基于 [MIT License](LICENSE) 开源。前端工作台组件库依赖 `@gewuyou/gkit-ui` 采用 Apache License 2.0 协议。

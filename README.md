@@ -252,4 +252,4 @@ just dev-web              # Run Vite React dev server with API/webhook proxy
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE). Third-party frontend workbench primitives (`@gewuyou/gkit-ui`) are licensed under the Apache License, Version 2.0.
