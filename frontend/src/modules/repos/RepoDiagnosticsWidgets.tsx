@@ -199,13 +199,14 @@ export function RepoMobileCard({
         <Button
           size="sm"
           variant="outline"
+          data-action-layout="block"
           className="flex-1 min-w-0"
           onClick={(event) => onOpenOnboarding(r.full_name, event.currentTarget)}
         >
           <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">{t.repos.onboarding.action}</span>
         </Button>
-        <Button size="sm" variant="outline" className="flex-1 min-w-0" asChild>
+        <Button size="sm" variant="outline" data-action-layout="block" className="flex-1 min-w-0" asChild>
           <Link to={`/queues?tab=history&repo=${encodeURIComponent(r.full_name)}`}>
             <History className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{t.repos.viewHistory}</span>

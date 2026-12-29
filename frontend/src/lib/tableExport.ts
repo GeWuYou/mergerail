@@ -1,24 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { downloadText, type DataTableRowKey } from '@gewuyou/gkit-ui'
-
-export function useTableSelection<T>() {
-  const [selectedKeys, setSelectedKeys] = useState<DataTableRowKey[]>([])
-  const [selectedRows, setSelectedRows] = useState<readonly T[]>([])
-  const clearSelection = useCallback(() => {
-    setSelectedKeys([])
-    setSelectedRows([])
-  }, [])
-  const tableSelection = useMemo(
-    () => ({
-      selectedKeys,
-      onSelectionChange: setSelectedKeys,
-      onSelectedRowsChange: setSelectedRows,
-      preserveOffPage: true,
-    }),
-    [selectedKeys],
-  )
-  return { selectedKeys, selectedRows, clearSelection, tableSelection }
-}
+import { useEffect, useState } from 'react'
+import { downloadText } from '@gewuyou/gkit-ui'
 
 export interface ExportColumn<T> {
   key: string

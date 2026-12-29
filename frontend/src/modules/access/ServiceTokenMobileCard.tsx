@@ -118,6 +118,7 @@ export function ServiceTokenMobileCard({
               type="button"
               size="sm"
               variant="outline"
+              data-action-layout="block"
               className="flex-1"
               onClick={() => onRotate(tok)}
               disabled={isRotating || isRevoking}
@@ -130,6 +131,7 @@ export function ServiceTokenMobileCard({
             type="button"
             size="sm"
             variant="danger"
+            data-action-layout="block"
             className="flex-1"
             onClick={() => onRevoke(tok)}
             disabled={isRevoking || isRotating}

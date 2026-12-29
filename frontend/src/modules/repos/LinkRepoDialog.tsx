@@ -157,6 +157,7 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
                       <button
                         key={r.full_name}
                         type="button"
+                        data-action-layout="tile"
                         aria-pressed={active}
                         onClick={() => selectAvailableRepo(r)}
                         className={cn(

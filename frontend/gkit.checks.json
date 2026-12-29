@@ -27,7 +27,7 @@
   "a11y": {
     "buttonTags": ["button", "Button"],
     "forbidNestedTooltipProvider": true,
-    "tooltipProviderRootFiles": ["src/app/App.tsx", "src/components/layout/AuthGate.tsx"]
+    "tooltipProviderRootFiles": ["src/app/App.tsx"]
   },
   "skeleton": {
     "requireLocalSkeletonFile": false,

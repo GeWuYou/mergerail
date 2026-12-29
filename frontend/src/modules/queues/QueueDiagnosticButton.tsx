@@ -162,7 +162,7 @@ function DiagnosticDetails({ repo, pr, attemptId, locale }: DiagnosticProps & { 
   }
 
   const formatDate = (stamp: string) => formatDateTime(stamp, locale)
-  const next = t.actions[data.next_action]
+  const next = data.next_action === 'none' ? '' : t.actions[data.next_action]
   const failedJobs = data.failed_jobs ?? []
   const canRerunFailed = canOperate && attemptId === undefined && data.state === 'WAITING_CI'
   return (

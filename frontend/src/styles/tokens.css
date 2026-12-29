@@ -2,8 +2,8 @@
  * MergeRail Product-Specific Design Tokens
  * Base workbench surfaces, typography, elevation, motion, scrollbar/select layout,
  * and accent presets are provided by @gewuyou/gkit-ui/tokens.css.
- * This file defines MergeRail-specific data-viz chart tokens (accent-independent),
- * auth glass card tokens, and dark-mode contrast overrides.
+ * This file defines MergeRail-specific data-viz chart tokens (accent-independent)
+ * and auth glass card tokens.
  */
 
 :root {
@@ -31,29 +31,10 @@
   --app-auth-card-bg: rgb(255 255 255 / 78%);
   --app-auth-card-border: rgb(227 231 240 / 88%);
   --app-auth-card-shadow: 0 24px 64px rgb(15 23 42 / 12%), 0 2px 10px rgb(15 23 42 / 6%);
-
-  /* Backward-compatible aliases */
-  --bg: var(--app-bg);
-  --bg-subtle: var(--app-surface-muted);
-  --surface: var(--app-surface);
-  --surface-elevated: var(--app-surface-raised);
-  --border: var(--app-border);
-  --border-strong: var(--app-border-strong);
-  --fg: var(--app-fg);
-  --fg-muted: var(--app-fg-muted);
-  --accent: var(--app-primary);
-  --accent-fg: var(--app-on-primary);
-  --success: var(--app-success);
-  --warning: var(--app-warning);
-  --danger: var(--app-danger);
-  --ring: var(--app-ring);
 }
 
 :root[data-theme='dark'],
 :root.dark {
-  /* High-contrast foreground on light-pink dark-mode danger surface */
-  --app-on-danger: #24070b;
-
   /* Fixed Data-Viz Chart Palette (Accent-Independent, Dark) */
   --app-chart-merged: #5dd3a2;
   --app-chart-updates: #38bdf8;

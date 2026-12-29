@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { TooltipProvider } from '@gewuyou/gkit-ui'
 import { AuthGate, buildForgeOAuthStartURL } from './AuthGate'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -39,13 +40,15 @@ describe('AuthGate Forge OAuth2 return_to preservation & glass stage', () => {
     const redirectSpy = vi.fn()
 
     render(
-      <AuthGate
-        oauthForgeEnabled
-        forgeType="gitea"
-        adminTokenEnabled={false}
-        onAuthenticated={vi.fn()}
-        onOAuthRedirect={redirectSpy}
-      />,
+      <TooltipProvider>
+        <AuthGate
+          oauthForgeEnabled
+          forgeType="gitea"
+          adminTokenEnabled={false}
+          onAuthenticated={vi.fn()}
+          onOAuthRedirect={redirectSpy}
+        />
+      </TooltipProvider>,
     )
 
     fireEvent.click(screen.getByRole('button', { name: /Sign in with Gitea/i }))
@@ -57,13 +60,15 @@ describe('AuthGate Forge OAuth2 return_to preservation & glass stage', () => {
     const redirectSpy = vi.fn()
 
     render(
-      <AuthGate
-        oauthForgeEnabled
-        forgeType="forgejo"
-        adminTokenEnabled={false}
-        onAuthenticated={vi.fn()}
-        onOAuthRedirect={redirectSpy}
-      />,
+      <TooltipProvider>
+        <AuthGate
+          oauthForgeEnabled
+          forgeType="forgejo"
+          adminTokenEnabled={false}
+          onAuthenticated={vi.fn()}
+          onOAuthRedirect={redirectSpy}
+        />
+      </TooltipProvider>,
     )
 
     fireEvent.click(screen.getByRole('button', { name: /Sign in with Forgejo/i }))
@@ -71,7 +76,11 @@ describe('AuthGate Forge OAuth2 return_to preservation & glass stage', () => {
   })
 
   it('renders AppearanceMenu and gracefully falls back when WebGL is unavailable in happy-dom', async () => {
-    render(<AuthGate oauthForgeEnabled forgeType="gitea" adminTokenEnabled onAuthenticated={vi.fn()} />)
+    render(
+      <TooltipProvider>
+        <AuthGate oauthForgeEnabled forgeType="gitea" adminTokenEnabled onAuthenticated={vi.fn()} />
+      </TooltipProvider>,
+    )
 
     expect(screen.getByRole('button', { name: /Personalization/i })).toBeInTheDocument()
     await waitFor(() => {
@@ -80,7 +89,11 @@ describe('AuthGate Forge OAuth2 return_to preservation & glass stage', () => {
   })
 
   it('toggles collapsible break-glass admin token form with aria-expanded and inert synchronization', () => {
-    render(<AuthGate oauthForgeEnabled forgeType="gitea" adminTokenEnabled onAuthenticated={vi.fn()} />)
+    render(
+      <TooltipProvider>
+        <AuthGate oauthForgeEnabled forgeType="gitea" adminTokenEnabled onAuthenticated={vi.fn()} />
+      </TooltipProvider>,
+    )
 
     const toggleBtn = screen.getByRole('button', { name: /Emergency MERGERAIL_ADMIN_TOKEN login/i })
     const collapsible = screen.getByTestId('auth-token-collapsible')

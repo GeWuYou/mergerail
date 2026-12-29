@@ -1,11 +1,24 @@
 import path from 'node:path'
-import { createWorkbenchManualChunks } from '@gewuyou/gkit-ui/vite'
+import { createWorkbenchManualChunks, viteAppearanceBootstrapPlugin } from '@gewuyou/gkit-ui/vite'
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    viteAppearanceBootstrapPlugin({
+      storagePrefix: 'mq',
+      defaultTheme: 'light',
+      defaultAccent: 'cobalt',
+      defaultLocale: 'en',
+      detectBrowserLocale: true,
+      setHtmlLang: true,
+      validAccents: ['cobalt', 'sakura', 'astral', 'emerald'],
+      applyDarkClass: true,
+    }),
+    react(),
+    tailwindcss(),
+  ],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -17,13 +30,12 @@ export default defineConfig({
       output: {
         manualChunks: createWorkbenchManualChunks({
           includeOptionalVendors: ['tanstack', 'router', 'charts', 'three', 'state'],
+          splitGKitSubpaths: true,
           extraChunks: [
-            { name: 'vendor-gkit-charts', match: [/@gewuyou\/gkit-ui\/dist\/charts\//] },
-            { name: 'vendor-gkit-data', match: [/@gewuyou\/gkit-ui\/dist\/components\/data\//] },
             {
               name: 'vendor-gkit-forms',
               match: [
-                /@gewuyou\/gkit-ui\/dist\/components\/ui\/(AppCombobox|AppDateRangePicker|AppTimeInput|AppSelect|AppPagination|AppCheckbox|AppSlider|AppCommandPalette|AppTagInput|SettingSwitchList|StickyFormSaveBar|AppInlineEditInput|NumberScrubberInput)/,
+                /@gewuyou\/gkit-ui\/dist\/components\/ui\/(AppCombobox|AppDateRangePicker|AppTimeInput|AppSelect|AppPagination|AppSlider|AppCommandPalette|AppTagInput|SettingSwitchList|StickyFormSaveBar|AppInlineEditInput|NumberScrubberInput)/,
               ],
             },
             {
@@ -32,7 +44,7 @@ export default defineConfig({
             },
             {
               name: 'vendor-radix-forms',
-              match: [/@radix-ui\/react-(select|alert-dialog|tabs|checkbox|slider)/],
+              match: [/@radix-ui\/react-(select|tabs|slider)/],
             },
             { name: 'vendor-zrender', match: ['zrender'] },
           ],

@@ -9,7 +9,16 @@ import {
   type NotificationEventType,
 } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
-import { AppSelect, Badge, Button, ConfirmDialog, DomainCard, EmptyState, Skeleton } from '@gewuyou/gkit-ui'
+import {
+  AppErrorFeedback,
+  AppSelect,
+  Badge,
+  Button,
+  ConfirmDialog,
+  DomainCard,
+  EmptyState,
+  Skeleton,
+} from '@gewuyou/gkit-ui'
 import { cn, formatDateTime } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -129,21 +138,11 @@ export function NotificationChannelsSection({ locale }: { locale: Locale }) {
         }
       >
         {channelsError && !channelsData ? (
-          <div
-            role="alert"
-            className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--app-danger)]"
-          >
-            <span>{t.status.loadFailed}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 text-xs bg-[var(--app-surface)]"
-              onClick={() => void refetchChannels()}
-            >
-              {t.status.retry}
-            </Button>
-          </div>
+          <AppErrorFeedback
+            message={t.status.loadFailed}
+            retryLabel={t.status.retry}
+            onRetry={() => void refetchChannels()}
+          />
         ) : channelsLoading && !channelsData ? (
           <div className="space-y-2.5">
             <Skeleton className="h-16 w-full rounded-xl" />
@@ -240,21 +239,11 @@ export function NotificationChannelsSection({ locale }: { locale: Locale }) {
         }
       >
         {deliveriesError && !deliveriesData ? (
-          <div
-            role="alert"
-            className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--app-danger)]"
-          >
-            <span>{t.status.loadFailed}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 text-xs bg-[var(--app-surface)]"
-              onClick={() => void refetchDeliveries()}
-            >
-              {t.status.retry}
-            </Button>
-          </div>
+          <AppErrorFeedback
+            message={t.status.loadFailed}
+            retryLabel={t.status.retry}
+            onRetry={() => void refetchDeliveries()}
+          />
         ) : deliveriesLoading && !deliveriesData ? (
           <div className="space-y-2">
             <Skeleton className="h-12 w-full rounded-xl" />

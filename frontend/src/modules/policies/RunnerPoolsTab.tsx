@@ -2,7 +2,18 @@ import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Cpu, Pencil, Plus, Trash2 } from 'lucide-react'
 import { api, type RunnerPool } from '@/api/client'
-import { Badge, Button, ConfirmDialog, DomainCard, EmptyState, Input, Label, Skeleton, Switch } from '@gewuyou/gkit-ui'
+import {
+  AppErrorFeedback,
+  Badge,
+  Button,
+  ConfirmDialog,
+  DomainCard,
+  EmptyState,
+  Input,
+  Label,
+  Skeleton,
+  Switch,
+} from '@gewuyou/gkit-ui'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -126,7 +137,12 @@ export function RunnerPoolsTab({ canWritePolicies }: { canWritePolicies: boolean
               </div>
               <div className="flex flex-wrap items-center gap-3 md:col-span-3">
                 <Switch checked={poolEnabled} aria-label={t.policies.enabled} onCheckedChange={setPoolEnabled} />
-                <Button type="submit" className="flex-1 min-w-[7rem]" disabled={savePoolMut.isPending}>
+                <Button
+                  type="submit"
+                  data-action-layout="block"
+                  className="flex-1 min-w-[7rem]"
+                  disabled={savePoolMut.isPending}
+                >
                   <Plus className="h-4 w-4" />
                   <span>{t.policies.addPool}</span>
                 </Button>
@@ -137,15 +153,7 @@ export function RunnerPoolsTab({ canWritePolicies }: { canWritePolicies: boolean
       )}
 
       {isError && !poolsData ? (
-        <div
-          role="alert"
-          className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] p-4 flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--app-danger)]"
-        >
-          <span>{t.status.loadFailed}</span>
-          <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
-            {t.status.retry}
-          </Button>
-        </div>
+        <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={() => void refetch()} />
       ) : isLoading && !poolsData ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Skeleton className="h-32 w-full rounded-xl" />

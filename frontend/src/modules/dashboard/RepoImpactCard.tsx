@@ -265,6 +265,7 @@ export function RepoImpactCard({
           return (
             <button
               type="button"
+              data-action-layout="tile"
               aria-pressed={isSelected}
               onClick={() => onSelectRepo(isSelected ? '' : r.repo_full_name)}
               className={cn(

@@ -325,6 +325,7 @@ export function RepoQueueCard({
                 <Button
                   size="sm"
                   variant="danger"
+                  data-action-layout="block"
                   className="w-full sm:w-auto shrink-0"
                   disabled={isAbortPending}
                   onClick={() => onAbortBatch(q.repo_full_name)}

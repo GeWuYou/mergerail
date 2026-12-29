@@ -71,34 +71,11 @@
       ]
     },
     {
-      "name": "EjectConfirmDialog",
-      "type": "frontend-component",
-      "path": "frontend/src/components/ui/EjectConfirmDialog.tsx",
-      "owner": "frontend",
-      "purpose": "MergeRail queue PR ejection confirmation dialog with optional operator reason input.",
-      "use_when": [
-        "Confirming ejection of an active or queued pull request from Dashboard or Live Queues"
-      ],
-      "do_not_use_when": [
-        "Simple yes/no confirmations without a PR ejection reason input (use ConfirmDialog from @gewuyou/gkit-ui)"
-      ],
-      "examples": [
-        "frontend/src/modules/queues/QueuesPage.tsx",
-        "frontend/src/modules/dashboard/DashboardPage.tsx"
-      ],
-      "related_assets": [
-        "tokens.css"
-      ],
-      "validation_commands": [
-        "just check-frontend"
-      ]
-    },
-    {
       "name": "tokens.css",
       "type": "frontend-contract",
       "path": "frontend/src/styles/tokens.css",
       "owner": "frontend",
-      "purpose": "MergeRail product token authority extending @gewuyou/gkit-ui/tokens.css with accent-independent --app-chart-* visualization tokens, auth glass card tokens, and dark-mode contrast overrides.",
+      "purpose": "MergeRail product token authority extending @gewuyou/gkit-ui/tokens.css with accent-independent --app-chart-* visualization tokens and auth glass card tokens.",
       "use_when": [
         "Defining or referencing any color, elevation, motion, scrollbar, select-width, or chart palette token in frontend/src/"
       ],
@@ -142,7 +119,7 @@
       "type": "governance-validator",
       "path": "frontend/gkit.checks.json",
       "owner": "frontend",
-      "purpose": "Declarative @gewuyou/gkit-ui v0.7.0 gkit-check configuration enforcing scrollbar, select-layout, skeleton, UI hygiene, theme tokens, WCAG AA contrast, AST a11y, design tokens, module boundaries, file size, interaction, mock exclusion, and bundle budgets.",
+      "purpose": "Declarative @gewuyou/gkit-ui v0.8.0 gkit-check configuration enforcing pre-build (scrollbar, select-layout, skeleton, UI hygiene, theme tokens, WCAG AA contrast, AST a11y, design tokens, module boundaries, file size, i18n, mock exclusion, interaction, button-layout, dialog-feedback) and post-build (mock exclusion, bundle budgets) presets.",
       "use_when": [
         "Validating frontend governance invariants via bun --cwd frontend run gkit:check:pre or just check-frontend"
       ],

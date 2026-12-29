@@ -433,9 +433,9 @@ describe('QueuesPage segmented status filter', () => {
       expect(promoteButtons[0]).not.toBeDisabled()
     })
 
-    // Custom reason input in EjectConfirmDialog
+    // Custom reason input in ConfirmDialog reasonField
     fireEvent.click(screen.getByRole('button', { name: 'Eject #403' }))
-    const reasonInput = await screen.findByTestId('eject-reason-input')
+    const reasonInput = await screen.findByLabelText('Reason (optional)')
     fireEvent.change(reasonInput, { target: { value: 'Needs rebase on main' } })
     const ejectSubmit = screen.getByRole('button', { name: 'Eject' })
     fireEvent.click(ejectSubmit)

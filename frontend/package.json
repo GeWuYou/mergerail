@@ -14,8 +14,8 @@
     "dupcode:check": "jscpd --config jscpd.json src",
     "stylelint": "stylelint \"src/**/*.css\"",
     "deadcode:check": "knip",
-    "gkit:check:pre": "gkit-check scrollbar select-layout skeleton ui theme-tokens a11y design-tokens boundaries file-size interaction --config ./gkit.checks.json",
-    "gkit:check:post": "gkit-check mock-exclusion performance-budget --config ./gkit.checks.json",
+    "gkit:check:pre": "gkit-check --preset pre-build --config ./gkit.checks.json",
+    "gkit:check:post": "gkit-check --preset post-build --config ./gkit.checks.json",
     "i18n:check": "bun run checks/check-i18n-governance.ts",
     "event-parity:check": "bun run checks/check-event-kind-parity.ts",
     "identifiers:check": "bun run checks/check-identifiers.ts",
@@ -25,7 +25,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@gewuyou/gkit-ui": "https://github.com/GeWuYou/GKit/releases/download/v0.7.0/gewuyou-gkit-ui-0.7.0.tgz",
+    "@gewuyou/gkit-ui": "https://github.com/GeWuYou/GKit/releases/download/v0.8.0/gewuyou-gkit-ui-0.8.0.tgz",
     "@tanstack/react-query": "^5.76.0",
     "clsx": "^2.1.1",
     "echarts": "^6.1.0",

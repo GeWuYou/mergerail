@@ -8,20 +8,21 @@ import {
   AppSelect,
   AppTableColumnSettings,
   Badge,
-  Button,
   EmptyState,
+  useDataTableSelection,
   type AppDataTableSort,
   type AppliedFilterChip,
   type DataTableColumn,
+  type DataTableRowKey,
 } from '@gewuyou/gkit-ui'
-import { ExternalLink, History, RotateCcw } from 'lucide-react'
+import { History } from 'lucide-react'
 import { api, type EjectCategory, type QueueHistoryItem } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
 import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
-import { sortRowsByAccessor, useDebouncedValue, useTableSelection } from '@/lib/tableExport'
+import { sortRowsByAccessor, useDebouncedValue } from '@/lib/tableExport'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { useServerPageBounds } from '@/lib/useUrlPagination'
@@ -29,13 +30,13 @@ import { cn, formatDateTime, formatDuration, formatRelativeTime, shortSha, split
 import { getMessages } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
-import { QueueDiagnosticButton } from './QueueDiagnosticButton'
 import {
   exportQueueHistoryRows,
   PrTitleLink,
   QueueHistoryConfirmDialogs,
   QueueHistoryMobileCard,
   QueueHistoryOutcomeBadges,
+  QueueHistoryRowActions,
 } from './QueueHistoryMobileCard'
 
 interface QueueHistoryTableProps {
@@ -43,6 +44,8 @@ interface QueueHistoryTableProps {
   initialState?: string
   initialCategory?: string
 }
+
+const getHistoryRowKey = (item: QueueHistoryItem) => item.id
 
 export function QueueHistoryTable({
   initialRepo = '',
@@ -62,7 +65,12 @@ export function QueueHistoryTable({
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'completed', direction: 'desc' })
-  const { selectedKeys, selectedRows, clearSelection, tableSelection } = useTableSelection<QueueHistoryItem>()
+  const [selectedKeys, setSelectedKeys] = useState<DataTableRowKey[]>([])
+  const clearSelection = useCallback(() => setSelectedKeys([]), [])
+  const tableSelection = useMemo(
+    () => ({ selectedKeys, onSelectionChange: setSelectedKeys, preserveOffPage: true }),
+    [selectedKeys],
+  )
   const [retryTarget, setRetryTarget] = useState<QueueHistoryItem | null>(null)
   const [pendingBulkRetry, setPendingBulkRetry] = useState<readonly QueueHistoryItem[] | null>(null)
 
@@ -139,7 +147,8 @@ export function QueueHistoryTable({
     })
   }, [rawItems, categoryFilter, sort])
   const total = categoryFilter ? items.length : (data?.total ?? 0)
-
+  const selectionCtrl = useDataTableSelection(items, getHistoryRowKey, tableSelection)
+  const selectedRows = useMemo(() => selectionCtrl?.selectedRows ?? [], [selectionCtrl?.selectedRows])
   const selectedEjected = useMemo(() => selectedRows.filter((item) => item.state === 'EJECTED'), [selectedRows])
 
   const stateOptions = useMemo(
@@ -299,23 +308,14 @@ export function QueueHistoryTable({
         align: 'right',
         cellClassName: 'whitespace-nowrap',
         render: (item) => (
-          <div className="inline-flex items-center gap-1.5">
-            <QueueDiagnosticButton repo={item.repo_full_name} pr={item.pr_number} attemptId={item.id} />
-            {item.last_ci_url && (
-              <Button variant="ghost" size="sm" asChild>
-                <a href={item.last_ci_url} target="_blank" rel="noreferrer">
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  <span>{t.dashboard.viewCI}</span>
-                </a>
-              </Button>
-            )}
-            {canOperate && item.state === 'EJECTED' && (
-              <Button variant="outline" size="sm" onClick={() => setRetryTarget(item)} disabled={retryMut.isPending}>
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>{t.queues.retry}</span>
-              </Button>
-            )}
-          </div>
+          <QueueHistoryRowActions
+            item={item}
+            canOperate={canOperate}
+            retryPending={retryMut.isPending}
+            viewCiLabel={t.dashboard.viewCI}
+            retryLabel={t.queues.retry}
+            onRetry={setRetryTarget}
+          />
         ),
       },
     ],
@@ -372,7 +372,7 @@ export function QueueHistoryTable({
           columns={columns}
           columnSettings={columnSettings}
           rows={items}
-          rowKey={(item) => item.id}
+          rowKey={getHistoryRowKey}
           sort={sort ?? undefined}
           onSortChange={(key, direction) => setSort({ key, direction })}
           selection={tableSelection}

@@ -128,7 +128,13 @@ export function OnboardingWizardCard({
               <div className="text-xs font-semibold text-[var(--app-fg)]">{step.title}</div>
               <p className="text-[11px] text-[var(--app-fg-muted)] leading-relaxed m-0">{step.desc}</p>
             </div>
-            <Button size="sm" variant={step.done ? 'ghost' : 'outline'} asChild className="w-full justify-between">
+            <Button
+              size="sm"
+              variant={step.done ? 'ghost' : 'outline'}
+              asChild
+              data-action-layout="block"
+              className="w-full justify-between"
+            >
               <Link to={step.to}>
                 <span>{t.p1.dashboard.recommendationGo}</span>
                 <ArrowRight className="h-3 w-3" />

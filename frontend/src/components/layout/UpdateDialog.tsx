@@ -1,15 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AppCheckbox,
   AppReleaseUpdateDialog,
-  Button,
-  useVersionArrivalPoll,
+  useReleaseUpdateController,
   type AppStageProgressProps,
   type ReleaseUpdateCheckStatus,
   type StageProgressStatus,
 } from '@gewuyou/gkit-ui'
-import { AlertTriangle, RefreshCw } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import { api, type UpdateOperationState } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { formatRelativeTime } from '@/lib/utils'
@@ -52,40 +51,71 @@ export function UpdateDialog() {
     refetchInterval: updateModalOpen && !watchingTarget ? 30000 : false,
   })
 
+  const controller = useReleaseUpdateController({
+    check: async () => {
+      try {
+        const next = await api.checkSystemUpdate()
+        qc.setQueryData(['system-update'], next)
+        showToast('info', next.update_available ? `${t.update.updateAvailable}: ${next.latest_tag}` : t.update.upToDate)
+        return {
+          status: next.check_error ? 'check-failed' : next.update_available ? 'available' : 'up-to-date',
+          currentVersion: next.current_version,
+          latestVersion: next.latest_tag,
+          commit: next.git_commit,
+          manifestVerified: next.latest_tag ? Boolean(next.manifest_verified) : null,
+          releaseNotes: next.release_notes ?? null,
+          releaseUrl: next.release_url ?? null,
+          canApply: Boolean(canUpdateSystem && next.can_apply),
+        }
+      } catch (e) {
+        showToast('error', resolveApiErrorMessage(e, t.apiErrors))
+        throw e
+      }
+    },
+    apply: canUpdateSystem
+      ? async (targetVersion) => {
+          try {
+            const op = await api.applySystemUpdate({
+              target_version: info?.latest_version ?? targetVersion ?? undefined,
+              force_when_busy: forceWhenBusy,
+              cleanup_old_artifacts: cleanupOldArtifacts,
+            })
+            setWatchingTarget(op.target_version)
+            setUpgradedReady(false)
+            void qc.invalidateQueries({ queryKey: ['system-update'] })
+            return { targetVersion: op.target_version, awaitArrival: true }
+          } catch (e) {
+            showToast('error', resolveApiErrorMessage(e, t.apiErrors))
+            throw e
+          }
+        }
+      : undefined,
+    pollVersion: async () => {
+      const health = await api.getHealth()
+      return { ok: health.status === 'ok', version: health.version }
+    },
+    pollIntervalMs: 1500,
+    onArrived: () => {
+      setUpgradedReady(true)
+      setWatchingTarget(null)
+      void qc.invalidateQueries({ queryKey: ['system-update'] })
+      void qc.invalidateQueries({ queryKey: ['overview'] })
+    },
+    formatError: (e) => resolveApiErrorMessage(e, t.apiErrors),
+  })
+  const { reset: resetController } = controller
+
   useEffect(() => {
     if (!updateModalOpen) {
       cleanupInitializedForOpenRef.current = false
+      resetController()
       return
     }
     if (!cleanupInitializedForOpenRef.current && typeof info?.cleanup_old_artifacts === 'boolean') {
       setCleanupOldArtifacts(info.cleanup_old_artifacts)
       cleanupInitializedForOpenRef.current = true
     }
-  }, [updateModalOpen, info?.cleanup_old_artifacts])
-
-  const checkMut = useMutation({
-    mutationFn: api.checkSystemUpdate,
-    onSuccess: (next) => {
-      qc.setQueryData(['system-update'], next)
-      showToast('info', next.update_available ? `${t.update.updateAvailable}: ${next.latest_tag}` : t.update.upToDate)
-    },
-    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
-  })
-
-  const applyMut = useMutation({
-    mutationFn: () =>
-      api.applySystemUpdate({
-        target_version: info?.latest_version,
-        force_when_busy: forceWhenBusy,
-        cleanup_old_artifacts: cleanupOldArtifacts,
-      }),
-    onSuccess: (op) => {
-      setWatchingTarget(op.target_version)
-      setUpgradedReady(false)
-      void qc.invalidateQueries({ queryKey: ['system-update'] })
-    },
-    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
-  })
+  }, [updateModalOpen, info?.cleanup_old_artifacts, resetController])
 
   const activeOp = info?.operation
   const operationRunning = Boolean(watchingTarget) || isRunningState(activeOp?.state)
@@ -107,7 +137,7 @@ export function UpdateDialog() {
           setWatchingTarget(null)
         }
       } catch {
-        // Container may be restarting; useVersionArrivalPoll tracks reconnection.
+        // Container may be restarting; controller.arrival tracks reconnection.
       }
     }
     const timer = window.setInterval(() => void poll(), 1500)
@@ -116,24 +146,6 @@ export function UpdateDialog() {
       window.clearInterval(timer)
     }
   }, [updateModalOpen, operationRunning, qc])
-
-  const fetchVersion = useCallback(async () => {
-    const health = await api.getHealth()
-    return { ok: health.status === 'ok', version: health.version }
-  }, [])
-
-  const arrival = useVersionArrivalPoll({
-    active: updateModalOpen && operationRunning,
-    targetVersion: watchingTarget ?? activeOp?.target_version ?? info?.latest_version,
-    fetchVersion,
-    intervalMs: 1500,
-    onArrived: () => {
-      setUpgradedReady(true)
-      setWatchingTarget(null)
-      void qc.invalidateQueries({ queryKey: ['system-update'] })
-      void qc.invalidateQueries({ queryKey: ['overview'] })
-    },
-  })
 
   const manualCommand = useMemo(() => {
     const tag = info?.latest_tag || 'latest'
@@ -189,26 +201,16 @@ export function UpdateDialog() {
         : undefined
     const description = isSucceeded
       ? t.update.succeeded
-      : arrival.reconnecting
+      : controller.arrival.reconnecting
         ? t.update.reconnecting
         : activeOp?.state === 'rolled_back'
           ? `${t.update.rolledBack} ${activeOp.error ?? ''}`
           : activeOp?.error || activeOp?.message
     const footer =
-      (isSucceeded && cleanupSummaryText) || upgradedReady ? (
-        <div className="space-y-2.5">
-          {isSucceeded && cleanupSummaryText && (
-            <p data-testid="update-cleanup-summary" className="text-xs text-[var(--app-fg-muted)]">
-              {cleanupSummaryText}
-            </p>
-          )}
-          {upgradedReady && (
-            <Button size="sm" onClick={() => window.location.reload()}>
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>{t.update.reloadNow}</span>
-            </Button>
-          )}
-        </div>
+      isSucceeded && cleanupSummaryText ? (
+        <p data-testid="update-cleanup-summary" className="text-xs text-[var(--app-fg-muted)]">
+          {cleanupSummaryText}
+        </p>
       ) : undefined
 
     return {
@@ -221,7 +223,7 @@ export function UpdateDialog() {
       description,
       footer,
     }
-  }, [activeOp, arrival.reconnecting, isSucceeded, showProgress, t.update, upgradedReady])
+  }, [activeOp, controller.arrival.reconnecting, isSucceeded, showProgress, t.update])
 
   const status: ReleaseUpdateCheckStatus = info?.check_error
     ? 'check-failed'
@@ -272,6 +274,10 @@ export function UpdateDialog() {
     </div>
   ) : undefined
 
+  const arrivalState = upgradedReady
+    ? { ...controller.arrival, status: 'arrived' as const, arrived: true }
+    : controller.arrival
+
   return (
     <AppReleaseUpdateDialog
       open={updateModalOpen}
@@ -283,22 +289,25 @@ export function UpdateDialog() {
       commit={info?.git_commit}
       channel={info?.channel}
       status={status}
-      checking={isLoading || checkMut.isPending}
+      checking={isLoading || controller.checking}
       manifestVerified={info?.latest_tag ? Boolean(info.manifest_verified) : undefined}
       lastCheckedLabel={
         info?.last_checked_at ? `${t.update.checkedAt} ${formatRelativeTime(info.last_checked_at, locale)}` : undefined
       }
-      checkError={info?.check_error}
+      checkError={info?.check_error ?? controller.checkError}
       releaseNotes={info?.release_notes}
       releaseUrl={info?.release_url}
       manualCommand={info?.update_available && !info.can_apply ? manualCommand : undefined}
       canApply={showApply}
-      applying={applyMut.isPending}
+      applying={controller.applying}
       applyDisabled={Boolean(info && info.active_heads > 0 && !forceWhenBusy)}
       applyLabel={info?.latest_tag ? `${t.update.applyButton} ${info.latest_tag}` : t.update.applyButton}
       progress={progressProps}
-      onCheckNow={canUpdateSystem ? () => checkMut.mutate() : undefined}
-      onApplyNow={showApply ? () => applyMut.mutate() : undefined}
+      arrival={arrivalState}
+      onReload={controller.reload}
+      reloadLabel={t.update.reloadNow}
+      onCheckNow={canUpdateSystem ? () => void controller.checkNow() : undefined}
+      onApplyNow={showApply ? () => void controller.applyNow() : undefined}
       extraContent={extraContent}
     />
   )

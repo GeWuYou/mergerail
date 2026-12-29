@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, UserCheck, Users, UserX } from 'lucide-react'
 import { api, type UserProfile } from '@/api/client'
@@ -14,13 +14,15 @@ import {
   AppTableColumnSettings,
   Badge,
   type DataTableColumn,
+  type DataTableRowKey,
   EmptyState,
   Switch,
+  useDataTableSelection,
 } from '@gewuyou/gkit-ui'
 import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
 import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
-import { sortRowsByAccessor, useTableSelection } from '@/lib/tableExport'
+import { sortRowsByAccessor } from '@/lib/tableExport'
 import { formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { formatUserSource } from '@/locales/runtimeMessages'
@@ -42,6 +44,8 @@ export interface AccessUsersTabProps {
   onRetry?: () => void
 }
 
+const getUserRowKey = (u: UserProfile) => u.id
+
 export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUsersTabProps) {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
@@ -51,7 +55,12 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
   const [roleFilter, setRoleFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [sort, setSort] = useState<AppDataTableSort | null>(null)
-  const { selectedKeys, selectedRows, clearSelection, tableSelection } = useTableSelection<UserProfile>()
+  const [selectedKeys, setSelectedKeys] = useState<DataTableRowKey[]>([])
+  const clearSelection = useCallback(() => setSelectedKeys([]), [])
+  const tableSelection = useMemo(
+    () => ({ selectedKeys, onSelectionChange: setSelectedKeys, preserveOffPage: true }),
+    [selectedKeys],
+  )
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [pendingChange, setPendingChange] = useState<PendingUserChange | null>(null)
@@ -140,6 +149,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
       }),
     [filteredUsers, sort],
   )
+  const selectedRows = useDataTableSelection(sortedUsers, getUserRowKey, tableSelection)?.selectedRows ?? []
 
   const handleExport = (format: 'csv' | 'json', rows: readonly UserProfile[]) => {
     exportUsersRows(format, rows)
@@ -333,7 +343,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
           columns={columns}
           columnSettings={columnSettings}
           rows={sortedUsers}
-          rowKey={(u) => u.id}
+          rowKey={getUserRowKey}
           sort={sort ?? undefined}
           onSortChange={(key, direction) => setSort({ key, direction })}
           selection={tableSelection}

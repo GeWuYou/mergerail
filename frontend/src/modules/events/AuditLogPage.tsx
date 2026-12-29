@@ -10,9 +10,11 @@ import {
   EmptyState,
   PageHeader,
   Tooltip,
+  useDataTableSelection,
   type AdaptiveFilterField,
   type AppDataTableSort,
   type DataTableColumn,
+  type DataTableRowKey,
 } from '@gewuyou/gkit-ui'
 import { ChevronDown, ChevronRight, ScrollText } from 'lucide-react'
 import { api, type AuditEvent } from '@/api/client'
@@ -20,13 +22,7 @@ import { createDateRangeFilterField, ExportBatchBar, ExportMenuButton } from '@/
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
 import { RealtimePauseBanner } from '@/components/layout/AppShellParts'
 import { ALL_EVENT_KINDS, getEventMeta } from '@/lib/eventMeta'
-import {
-  exportRowsAsCsv,
-  exportRowsAsJson,
-  sortRowsByAccessor,
-  useDebouncedValue,
-  useTableSelection,
-} from '@/lib/tableExport'
+import { exportRowsAsCsv, exportRowsAsJson, sortRowsByAccessor, useDebouncedValue } from '@/lib/tableExport'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { useServerPageBounds, useUrlPagination } from '@/lib/useUrlPagination'
 import { cn, formatDateTime, formatRelativeTime, shortSha } from '@/lib/utils'
@@ -42,13 +38,19 @@ import { EventDetailPanel } from './EventDetailPanel'
 
 const PAGE_SIZES = [10, 20, 50, 100] as const
 const DEFAULT_PAGE_SIZE = 50
+const getEventRowKey = (ev: AuditEvent) => ev.id
 
 export function AuditLogPage() {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const [expandedKeys, setExpandedKeys] = useState<(string | number)[]>([])
   const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'time', direction: 'desc' })
-  const { selectedKeys, selectedRows, clearSelection, tableSelection } = useTableSelection<AuditEvent>()
+  const [selectedKeys, setSelectedKeys] = useState<DataTableRowKey[]>([])
+  const clearSelection = useCallback(() => setSelectedKeys([]), [])
+  const tableSelection = useMemo(
+    () => ({ selectedKeys, onSelectionChange: setSelectedKeys, preserveOffPage: true }),
+    [selectedKeys],
+  )
   const expandedKeySet = useMemo(() => new Set(expandedKeys), [expandedKeys])
   const toggleExpandedKey = useCallback((id: string | number) => {
     setExpandedKeys((prev) => (prev.includes(id) ? prev.filter((k) => k !== id) : [...prev, id]))
@@ -97,6 +99,7 @@ export function AuditLogPage() {
     [data?.events, sort],
   )
   const total = data?.total ?? events.length
+  const selectedRows = useDataTableSelection(events, getEventRowKey, tableSelection)?.selectedRows ?? []
 
   const kindOptions = useMemo(
     () => [
@@ -296,7 +299,7 @@ export function AuditLogPage() {
             columns={columns}
             columnSettings={columnSettings}
             rows={events}
-            rowKey={(ev) => ev.id}
+            rowKey={getEventRowKey}
             sort={sort ?? undefined}
             onSortChange={(key, direction) => setSort({ key, direction })}
             selection={tableSelection}

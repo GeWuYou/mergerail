@@ -221,6 +221,7 @@ export function LiveQueuePreviewCard({
                       <Button
                         size="sm"
                         variant="danger"
+                        data-action-layout="block"
                         className="w-full sm:w-auto shrink-0"
                         onClick={() => onEject({ full: q.repo_full_name, pr: q.active_head!.pr_number })}
                       >
