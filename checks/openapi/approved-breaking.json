@@ -41,6 +41,111 @@
       "operation": "GET",
       "reason": "Additive P2 ChatOps channel kinds (`pagerduty`, `msteams`, `wecom`) added to NotificationDelivery.channel_kind.",
       "tracking": "GeWuYou/mergerail#178"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/analytics",
+      "operation": "GET",
+      "reason": "Additive `auto_merge` enum value added to EnrollmentMode for native GitHub/GitLab auto-merge enrollment.",
+      "tracking": "GeWuYou/mergerail#199"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/diagnostics/brief",
+      "operation": "GET",
+      "reason": "Additive `auto_merge` enum value added to EnrollmentMode for native GitHub/GitLab auto-merge enrollment.",
+      "tracking": "GeWuYou/mergerail#199"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/diagnostics/bundle",
+      "operation": "POST",
+      "reason": "Additive `auto_merge` enum value added to EnrollmentMode for native GitHub/GitLab auto-merge enrollment.",
+      "tracking": "GeWuYou/mergerail#199"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/policies/global",
+      "operation": "GET",
+      "reason": "Additive `auto_merge` enum value added to EnrollmentMode for native GitHub/GitLab auto-merge enrollment.",
+      "tracking": "GeWuYou/mergerail#199"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/policies/global",
+      "operation": "PUT",
+      "reason": "Additive `auto_merge` enum value added to EnrollmentMode for native GitHub/GitLab auto-merge enrollment.",
+      "tracking": "GeWuYou/mergerail#199"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/policies/simulate",
+      "operation": "POST",
+      "reason": "Additive `auto_merge` enum value added to EnrollmentMode for native GitHub/GitLab auto-merge enrollment.",
+      "tracking": "GeWuYou/mergerail#199"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/queues",
+      "operation": "GET",
+      "reason": "Additive `auto_merge` enum value added to EnrollmentMode for native GitHub/GitLab auto-merge enrollment.",
+      "tracking": "GeWuYou/mergerail#199"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/queues/{owner}/{repo}",
+      "operation": "GET",
+      "reason": "Additive `auto_merge` enum value added to EnrollmentMode for native GitHub/GitLab auto-merge enrollment.",
+      "tracking": "GeWuYou/mergerail#199"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/repos",
+      "operation": "GET",
+      "reason": "Additive `auto_merge` enum value added to EnrollmentMode for native GitHub/GitLab auto-merge enrollment.",
+      "tracking": "GeWuYou/mergerail#199"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/repos/available",
+      "operation": "GET",
+      "reason": "Additive `auto_merge` enum value added to EnrollmentMode for native GitHub/GitLab auto-merge enrollment.",
+      "tracking": "GeWuYou/mergerail#199"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/repos/{owner}/{repo}/link",
+      "operation": "POST",
+      "reason": "Additive `auto_merge` enum value added to EnrollmentMode for native GitHub/GitLab auto-merge enrollment.",
+      "tracking": "GeWuYou/mergerail#199"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/system/update",
+      "operation": "GET",
+      "reason": "Additive `staging_green` enum value added to UpdateOperationState for staged blue-green pre-verification.",
+      "tracking": "GeWuYou/mergerail#199"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/system/update/apply",
+      "operation": "POST",
+      "reason": "Additive `staging_green` enum value added to UpdateOperationState for staged blue-green pre-verification.",
+      "tracking": "GeWuYou/mergerail#199"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/system/update/check",
+      "operation": "POST",
+      "reason": "Additive `staging_green` enum value added to UpdateOperationState for staged blue-green pre-verification.",
+      "tracking": "GeWuYou/mergerail#199"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/system/update/status",
+      "operation": "GET",
+      "reason": "Additive `staging_green` enum value added to UpdateOperationState for staged blue-green pre-verification.",
+      "tracking": "GeWuYou/mergerail#199"
     }
   ]
 }
