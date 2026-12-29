@@ -286,47 +286,67 @@ func (m *OffsiteManager) Restore(ctx context.Context, key string, verifyOnly boo
 	}
 
 	now := m.now().UTC()
-	var restoreDir, stagedDst string
-	if !verifyOnly {
-		restoreDir, stagedDst, err = resolveOffsiteRestoreTarget(m.targetDB, targetPath, now)
-		if err != nil {
-			return OffsiteRestoreResult{}, err
-		}
-	}
-
 	tmpDir, err := os.MkdirTemp(m.workDir, "mergerail-restore-*")
 	if err != nil {
 		return OffsiteRestoreResult{}, err
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
-	rc, err := m.backend.Get(ctx, cleanKey)
-	if err != nil {
+	encPath := filepath.Join(tmpDir, "download.mrbackup.enc")
+	if err := m.downloadOffsiteArchive(ctx, cleanKey, encPath); err != nil {
 		return OffsiteRestoreResult{}, err
 	}
-	encPath := filepath.Join(tmpDir, "download.mrbackup.enc")
+	plainPath := filepath.Join(tmpDir, "restored.backup")
+	meta, err := DecryptFile(encPath, plainPath, m.cfg.EncryptionKey)
+	if err != nil {
+		return OffsiteRestoreResult{}, fmt.Errorf("%w: %w", domain.ErrInvalidPolicy, err)
+	}
+	return m.verifyAndStageOffsiteBackup(ctx, cleanKey, meta, plainPath, verifyOnly, targetPath, now)
+}
+
+func (m *OffsiteManager) downloadOffsiteArchive(ctx context.Context, cleanKey, encPath string) error {
+	rc, err := m.backend.Get(ctx, cleanKey)
+	if err != nil {
+		return err
+	}
 	encOut, err := os.Create(encPath) //nolint:gosec // G304: managed temp restore directory
 	if err != nil {
 		_ = rc.Close()
-		return OffsiteRestoreResult{}, err
+		return err
 	}
 	_, copyErr := io.Copy(encOut, rc)
 	_ = rc.Close()
 	closeErr := encOut.Close()
 	if copyErr != nil {
-		return OffsiteRestoreResult{}, copyErr
+		return copyErr
 	}
-	if closeErr != nil {
-		return OffsiteRestoreResult{}, closeErr
-	}
+	return closeErr
+}
 
-	plainPath := filepath.Join(tmpDir, "restored.db")
-	meta, err := DecryptFile(encPath, plainPath, m.cfg.EncryptionKey)
-	if err != nil {
-		return OffsiteRestoreResult{}, fmt.Errorf("%w: %w", domain.ErrInvalidPolicy, err)
+func (m *OffsiteManager) verifyAndStageOffsiteBackup(
+	ctx context.Context,
+	cleanKey string,
+	meta EnvelopeMeta,
+	plainPath string,
+	verifyOnly bool,
+	targetPath string,
+	now time.Time,
+) (OffsiteRestoreResult, error) {
+	pgArchive := isPostgresBackupArchive(cleanKey, meta.Filename, m.cfg.StorageDriver)
+	var restoreDir, stagedDst string
+	if !verifyOnly {
+		var err error
+		if pgArchive {
+			restoreDir, stagedDst, err = resolvePostgresOffsiteRestoreTarget(m.workDir, m.targetDB, targetPath, now)
+		} else {
+			restoreDir, stagedDst, err = resolveOffsiteRestoreTarget(m.targetDB, targetPath, now)
+		}
+		if err != nil {
+			return OffsiteRestoreResult{}, err
+		}
 	}
-	if err := VerifyQuickCheck(ctx, plainPath); err != nil {
-		return OffsiteRestoreResult{}, fmt.Errorf("offsite backup integrity check failed: %w", err)
+	if err := m.verifyPlainBackup(ctx, plainPath, pgArchive); err != nil {
+		return OffsiteRestoreResult{}, err
 	}
 
 	res := OffsiteRestoreResult{
@@ -339,12 +359,24 @@ func (m *OffsiteManager) Restore(ctx context.Context, key string, verifyOnly boo
 	if verifyOnly {
 		return res, nil
 	}
-
 	if err := stageRestoredDatabase(plainPath, restoreDir, stagedDst); err != nil {
 		return OffsiteRestoreResult{}, err
 	}
 	res.RestoredTo = stagedDst
 	return res, nil
+}
+
+func (m *OffsiteManager) verifyPlainBackup(ctx context.Context, plainPath string, pgArchive bool) error {
+	if pgArchive {
+		if err := verifyPostgresBackup(ctx, plainPath, m.cfg.PGRestoreBin); err != nil {
+			return fmt.Errorf("offsite postgres backup integrity check failed: %w", err)
+		}
+		return nil
+	}
+	if err := VerifyQuickCheck(ctx, plainPath); err != nil {
+		return fmt.Errorf("offsite backup integrity check failed: %w", err)
+	}
+	return nil
 }
 
 func (m *OffsiteManager) pruneOffsite(ctx context.Context, prefix string) int {

@@ -41,17 +41,28 @@ func appendExpiringTokenRecommendations(
 		return recs
 	}
 	days := max(1, int(soonest.Hours()/24))
+	tokensCSV := strings.Join(expiring, ", ")
+	msgParams := map[string]string{
+		"count":  fmt.Sprintf("%d", len(expiring)),
+		"days":   fmt.Sprintf("%d", days),
+		"tokens": tokensCSV,
+	}
 	return append(recs, generated.DiagnosticRecommendation{
-		Severity:        generated.DiagnosticRecommendationSeverityWarning,
-		Code:            "api_token_expiring",
-		Title:           "Service API token(s) expiring within 14 days",
-		Message:         fmt.Sprintf("%d active API token(s) expire within %d day(s): %s.", len(expiring), days, strings.Join(expiring, ", ")),
-		SuggestedAction: "Rotate expiring API tokens from an interactive browser session in the Access settings console before expiration.",
+		Severity:           generated.DiagnosticRecommendationSeverityWarning,
+		Code:               "api_token_expiring",
+		Title:              "Service API token(s) expiring within 14 days",
+		TitleKey:           strPtrOrNil("rec.api_token_expiring.title"),
+		Message:            fmt.Sprintf("%d active API token(s) expire within %d day(s): %s.", len(expiring), days, tokensCSV),
+		MessageKey:         strPtrOrNil("rec.api_token_expiring.message"),
+		MessageParams:      localizedParamsPtr(msgParams),
+		SuggestedAction:    "Rotate expiring API tokens from an interactive browser session in the Access settings console before expiration.",
+		SuggestedActionKey: strPtrOrNil("rec.api_token_expiring.action"),
 	})
 }
 
 // CreateDiagnosticsBundle assembles a redacted JSON diagnostic snapshot for offline triage and support.
 func (s *Server) CreateDiagnosticsBundle(ctx context.Context, request generated.CreateDiagnosticsBundleRequestObject) (generated.CreateDiagnosticsBundleResponseObject, error) {
+	extendWriteDeadline(ctx, slowAdminWriteDeadline)
 	ctx = requestContext(ctx)
 	window := "7d"
 	repoFilter := ""

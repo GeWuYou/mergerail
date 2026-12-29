@@ -101,10 +101,14 @@ func (s *Store) CreateBatch(ctx context.Context, batch domain.QueueBatch) (domai
 
 // UpdateBatch updates an existing speculative batch row.
 func (s *Store) UpdateBatch(ctx context.Context, batch domain.QueueBatch) error {
+	return updateBatchExecPG(ctx, s.db, batch)
+}
+
+func updateBatchExecPG(ctx context.Context, exec pgExecer, batch domain.QueueBatch) error {
 	if batch.UpdatedAt.IsZero() {
 		batch.UpdatedAt = time.Now().UTC()
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := exec.ExecContext(ctx, `
 		UPDATE queue_batches SET
 			lane=$1, base_sha=$2, parent_batch_id=$3, train_position=$4, initial_train_position=$5,
 			candidate_kind=$6, bisect_parent_id=$7, bisect_side=$8, bisect_depth=$9,
@@ -123,6 +127,24 @@ func (s *Store) UpdateBatch(ctx context.Context, batch domain.QueueBatch) error 
 		marshalJSONString(batch.CIObservation, ""), formatTime(batch.StateEnteredAt), formatTime(batch.UpdatedAt), formatOptionalTime(batch.CompletedAt), batch.ID,
 	)
 	return err
+}
+
+// CommitBatchAndItems atomically persists batch and member queue items in a single PostgreSQL transaction.
+func (s *Store) CommitBatchAndItems(ctx context.Context, batch domain.QueueBatch, items []domain.QueueItem) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, it := range items {
+		if err := updateQueueItemExecPG(ctx, tx, it); err != nil {
+			return err
+		}
+	}
+	if err := updateBatchExecPG(ctx, tx, batch); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // GetActiveBatch fetches the latest active batch for (repoFullName, baseBranch).
@@ -370,8 +392,18 @@ func (s *Store) CountWebhookDeliveriesByOutcome(ctx context.Context) (map[string
 	return out, rows.Err()
 }
 
-// PruneWebhookDeliveries deletes webhook deliveries older than before.
+// PruneWebhookDeliveries deletes webhook deliveries older than before and scrubs
+// payload_json on accepted/ignored rows older than 24h while preserving dedup metadata and DLQ payloads.
 func (s *Store) PruneWebhookDeliveries(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM webhook_deliveries WHERE created_at < $1`, formatTime(before))
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM webhook_deliveries WHERE created_at < $1`, formatTime(before)); err != nil {
+		return err
+	}
+	scrubCutoff := time.Now().UTC().Add(-24 * time.Hour)
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE webhook_deliveries
+		SET payload_json = ''
+		WHERE outcome IN ('accepted', 'ignored')
+		  AND payload_json != ''
+		  AND created_at < $1`, formatTime(scrubCutoff))
 	return err
 }

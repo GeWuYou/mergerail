@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   AppAdaptiveFilterToolbar,
@@ -8,16 +8,13 @@ import {
   Badge,
   EmptyState,
   PageHeader,
-  Tooltip,
   useCopyWithFeedback,
-  useDataTableSelection,
   useDeferredPending,
   type AdaptiveFilterField,
   type AppDataTableSort,
-  type DataTableColumn,
   type DataTableRowKey,
 } from '@gewuyou/gkit-ui'
-import { Check, Copy, Lock, ShieldCheck } from 'lucide-react'
+import { Lock, ShieldCheck } from 'lucide-react'
 import { api, type SecurityAuditCategory, type SecurityAuditLog, type SecurityAuditResult } from '@/api/client'
 import { createDateRangeFilterField, ExportBatchBar, ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
@@ -34,18 +31,11 @@ import { sortRowsByAccessor, useDebouncedValue } from '@/lib/tableExport'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { useServerPageBounds, useUrlPagination } from '@/lib/useUrlPagination'
-import { cn, formatDateTime, formatRelativeTime } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
-import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
-import { AuditMetadataCell } from './AuditMetadataCell'
-import {
-  AuditActorCell,
-  exportSecurityAuditRows,
-  formatAuditTarget,
-  SecurityAuditMobileCard,
-  shortRequestId,
-} from './SecurityAuditMobileCard'
+import { buildSecurityAuditColumns } from './securityAuditColumns'
+import { exportSecurityAuditRows, formatAuditTarget, SecurityAuditMobileCard } from './SecurityAuditMobileCard'
 import { SecurityAuditSiemExportButton } from './SecurityAuditSiemExportButton'
 
 const PAGE_SIZES = [10, 20, 50, 100] as const
@@ -69,6 +59,7 @@ export function SecurityAuditPage() {
 
   const queryFilter = searchParams.get('q') ?? ''
   const [queryInput, setQueryInput] = useState(queryFilter)
+  useEffect(() => setQueryInput(queryFilter), [queryFilter])
   const debouncedQuery = useDebouncedValue(queryInput, 200)
   const categoryRaw = searchParams.get('category') ?? ''
   const categoryFilter = (ALL_AUDIT_CATEGORIES as readonly string[]).includes(categoryRaw)
@@ -84,9 +75,18 @@ export function SecurityAuditPage() {
 
   const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'time', direction: 'desc' })
   const [selectedKeys, setSelectedKeys] = useState<DataTableRowKey[]>([])
-  const clearSelection = useCallback(() => setSelectedKeys([]), [])
+  const [selectedRows, setSelectedRows] = useState<readonly SecurityAuditLog[]>([])
+  const clearSelection = useCallback(() => {
+    setSelectedKeys([])
+    setSelectedRows([])
+  }, [])
   const tableSelection = useMemo(
-    () => ({ selectedKeys, onSelectionChange: setSelectedKeys, preserveOffPage: true }),
+    () => ({
+      selectedKeys,
+      onSelectionChange: setSelectedKeys,
+      onSelectedRowsChange: setSelectedRows,
+      preserveOffPage: true,
+    }),
     [selectedKeys],
   )
 
@@ -133,9 +133,8 @@ export function SecurityAuditPage() {
     [data?.items, sort],
   )
   const total = data?.total ?? items.length
-  const selectedRows = useDataTableSelection(items, getAuditRowKey, tableSelection)?.selectedRows ?? []
 
-  const copyRequestId = useCallback(async (reqId: string) => void copy(reqId, reqId), [copy])
+  const copyRequestId = useCallback((reqId: string) => void copy(reqId, reqId), [copy])
 
   const exportAudit = useCallback(
     (format: 'csv' | 'json', subset: readonly SecurityAuditLog[]) => {
@@ -220,120 +219,14 @@ export function SecurityAuditPage() {
     ],
   )
 
-  const columns = useMemo<DataTableColumn<SecurityAuditLog>[]>(
-    () => [
-      {
-        key: 'time',
-        label: t.audit.time,
-        pinned: true,
-        sortable: true,
-        cellClassName: 'whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums',
-        render: (rec) => (
-          <time dateTime={rec.created_at} title={formatDateTime(rec.created_at, locale)}>
-            {formatRelativeTime(rec.created_at, locale)}
-          </time>
-        ),
-      },
-      {
-        key: 'category',
-        label: t.audit.category,
-        sortable: true,
-        cellClassName: 'whitespace-nowrap',
-        render: (rec) => {
-          const meta = getAuditCategoryMeta(rec.category, locale)
-          return <Badge variant={meta.tone}>{meta.label}</Badge>
-        },
-      },
-      {
-        key: 'action',
-        label: t.audit.action,
-        sortable: true,
-        cellClassName: 'whitespace-nowrap',
-        render: (rec) => {
-          const meta = getAuditActionMeta(rec.action, locale)
-          return (
-            <Badge variant={meta.tone} title={rec.action}>
-              {meta.label}
-            </Badge>
-          )
-        },
-      },
-      {
-        key: 'result',
-        label: t.audit.result,
-        sortable: true,
-        cellClassName: 'whitespace-nowrap',
-        render: (rec) => {
-          const meta = getAuditResultMeta(rec.result, locale)
-          return (
-            <Badge variant={meta.tone} dot>
-              {meta.label}
-            </Badge>
-          )
-        },
-      },
-      {
-        key: 'actor',
-        label: t.audit.actor,
-        sortable: true,
-        cellClassName: 'whitespace-nowrap',
-        render: (rec) => <AuditActorCell record={rec} locale={locale} />,
-      },
-      {
-        key: 'target',
-        label: t.audit.target,
-        cellClassName: 'whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)]',
-        render: (rec) => {
-          const target = formatAuditTarget(rec)
-          return (
-            <span className="block max-w-[240px] truncate" title={target}>
-              {target}
-            </span>
-          )
-        },
-      },
-      {
-        key: 'ip',
-        label: t.audit.ipAddress,
-        cellClassName: 'whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)] tabular-nums',
-        render: (rec) => rec.ip_address || '—',
-      },
-      {
-        key: 'requestId',
-        label: t.audit.requestId,
-        cellClassName: 'whitespace-nowrap',
-        render: (rec) => {
-          if (!rec.request_id) return <span className="text-xs text-[var(--app-fg-faint)]">—</span>
-          const copied = copiedReqId === rec.request_id
-          return (
-            <Tooltip content={`${t.audit.copyRequestId}: ${rec.request_id}`} side="top">
-              <button
-                type="button"
-                onClick={() => void copyRequestId(rec.request_id!)}
-                aria-label={`${t.audit.copyRequestId} ${rec.request_id}`}
-                className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2 py-0.5 font-mono text-xs text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
-              >
-                <span>{shortRequestId(rec.request_id)}</span>
-                {copied ? <Check className="h-3 w-3 text-[var(--app-success)]" /> : <Copy className="h-3 w-3" />}
-              </button>
-            </Tooltip>
-          )
-        },
-      },
-      {
-        key: 'summary',
-        label: t.audit.summary,
-        cellClassName: 'min-w-[16rem]',
-        render: (rec) => (
-          <AuditMetadataCell
-            id={rec.id}
-            summary={resolveLocalizedMessage(rec.summary_key, rec.summary_params, rec.summary, locale)}
-            metadataJson={rec.metadata_json}
-          />
-        ),
-      },
-    ],
-    [copiedReqId, copyRequestId, locale, t.audit],
+  const columns = useMemo(
+    () =>
+      buildSecurityAuditColumns({
+        locale,
+        copiedReqId,
+        onCopyRequestId: copyRequestId,
+      }),
+    [copiedReqId, copyRequestId, locale],
   )
 
   const columnSettings = useTableColumnSettings('security-audit-log', columns)
@@ -395,7 +288,7 @@ export function SecurityAuditPage() {
                   onExportCsv={() => exportAudit('csv', items)}
                   onExportJson={() => exportAudit('json', items)}
                 />
-                <AppTableColumnSettings controller={columnSettings} hideBelow="lg" />
+                <AppTableColumnSettings controller={columnSettings} hideBelow="md" />
               </div>
             }
             onResetAll={() => {

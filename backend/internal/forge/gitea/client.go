@@ -219,7 +219,7 @@ func (c *Client) AddCollaboratorWithToken(ctx context.Context, bearerToken, owne
 // GetFileContent fetches and decodes filePath from owner/repo at ref.
 func (c *Client) GetFileContent(ctx context.Context, owner, repo, filePath, ref string) ([]byte, bool, error) {
 	var fc apiFileContent
-	p := fmt.Sprintf("/repos/%s/%s/contents/%s", url.PathEscape(owner), url.PathEscape(repo), filePath)
+	p := fmt.Sprintf("/repos/%s/%s/contents/%s", url.PathEscape(owner), url.PathEscape(repo), escapeBranchPath(filePath))
 	if ref != "" {
 		p += "?ref=" + url.QueryEscape(ref)
 	}
@@ -280,7 +280,7 @@ func (c *Client) doRawWithAuth(ctx context.Context, authHeader, method, path str
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg := extractErrorMessage(raw, resp.Status)
-		return resp.StatusCode, msg, classifyHTTPError("gitea", method, path, resp.StatusCode, msg)
+		return resp.StatusCode, msg, classifyHTTPError("gitea", method, path, resp.StatusCode, resp.Header, msg)
 	}
 	if out != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
@@ -301,13 +301,16 @@ func classifyTransportError(provider, method, path string, err error) error {
 	return fmt.Errorf("%w: %s %s %s: %w", domain.ErrUpstreamUnavailable, provider, method, path, err)
 }
 
-func classifyHTTPError(provider, method, path string, statusCode int, msg string) error {
+func classifyHTTPError(provider, method, path string, statusCode int, headers http.Header, msg string) error {
+	if forge.IsRateLimitedResponse(provider, statusCode, headers, msg) {
+		return forge.NewRateLimitError(provider, statusCode, headers, msg)
+	}
 	switch {
 	case statusCode == http.StatusNotFound:
 		return fmt.Errorf("%w: %s", domain.ErrNotFound, msg)
 	case statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden:
 		return fmt.Errorf("%w: %s %s %s returned %d: %s", domain.ErrPermissionDenied, provider, method, path, statusCode, msg)
-	case statusCode == http.StatusTooManyRequests || statusCode >= http.StatusInternalServerError:
+	case statusCode >= http.StatusInternalServerError:
 		return fmt.Errorf("%w: %s %s %s returned %d: %s", domain.ErrUpstreamUnavailable, provider, method, path, statusCode, msg)
 	default:
 		return fmt.Errorf("%s %s %s returned %d: %s", provider, method, path, statusCode, msg)

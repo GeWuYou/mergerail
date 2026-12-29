@@ -41,6 +41,7 @@ type OffsiteConfig struct {
 	StorageDriver  string // "sqlite" | "postgres"
 	PostgresDSN    string
 	PGDumpBin      string // optional override for tests; defaults to "pg_dump"
+	PGRestoreBin   string // optional override for tests; defaults to "pg_restore"
 	HTTPClient     *http.Client
 }
 

@@ -151,6 +151,7 @@ const maxManualBackupsToKeep = 10
 
 // CreateSystemBackup creates an on-demand SQLite backup archive.
 func (s *Server) CreateSystemBackup(ctx context.Context, _ generated.CreateSystemBackupRequestObject) (generated.CreateSystemBackupResponseObject, error) {
+	extendWriteDeadline(ctx, slowAdminWriteDeadline)
 	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {
 		return nil, err

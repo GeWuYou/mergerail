@@ -28,7 +28,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 FROM alpine:3.25 AS runtime-base
 RUN apk upgrade --no-cache \
-    && apk add --no-cache git ca-certificates tzdata \
+    && apk add --no-cache git postgresql-client ca-certificates tzdata \
     && addgroup -g 65532 -S nonroot \
     && adduser -u 65532 -S -G nonroot -h /home/nonroot nonroot
 ARG VCS_REF=unknown

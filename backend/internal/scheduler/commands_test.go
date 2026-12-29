@@ -314,8 +314,8 @@ func TestPRCommandAllWriteSubcommandsAndReactionResilience(t *testing.T) {
 		Owner: "acme", Repo: "app", PRNumber: 10, CommentID: 41, Author: "owner", Body: "/mergerail promote",
 	})
 	it, _ := st.GetOpenQueueItem(ctx, "acme/app", 10)
-	if it == nil || it.PriorityWeight != -10 || it.PriorityLabel != "manual/promoted" {
-		t.Fatalf("expected promoted weight -10, got %+v", it)
+	if it == nil || it.PriorityWeight != domain.PriorityManualPromote || it.PriorityLabel != "manual/promoted" {
+		t.Fatalf("expected promoted weight %d, got %+v", domain.PriorityManualPromote, it)
 	}
 
 	assertPRCommandAudits(t, st, 2, "acme/app", 10)

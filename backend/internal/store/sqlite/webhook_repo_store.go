@@ -249,9 +249,19 @@ func (s *Store) CountWebhookDeliveriesByOutcome(ctx context.Context) (map[string
 	return out, rows.Err()
 }
 
-// PruneWebhookDeliveries deletes webhook delivery records older than before.
+// PruneWebhookDeliveries deletes webhook delivery records older than before and scrubs
+// payload_json on accepted/ignored rows older than 24h while preserving dedup metadata and DLQ payloads.
 func (s *Store) PruneWebhookDeliveries(ctx context.Context, before time.Time) error {
-	_, err := s.writeDB.ExecContext(ctx, `DELETE FROM webhook_deliveries WHERE created_at < ?`, formatTime(before.UTC()))
+	if _, err := s.writeDB.ExecContext(ctx, `DELETE FROM webhook_deliveries WHERE created_at < ?`, formatTime(before.UTC())); err != nil {
+		return err
+	}
+	scrubCutoff := time.Now().UTC().Add(-24 * time.Hour)
+	_, err := s.writeDB.ExecContext(ctx, `
+		UPDATE webhook_deliveries
+		SET payload_json = ''
+		WHERE outcome IN ('accepted', 'ignored')
+		  AND payload_json != ''
+		  AND created_at < ?`, formatTime(scrubCutoff))
 	return err
 }
 

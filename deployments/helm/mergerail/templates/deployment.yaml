@@ -54,6 +54,8 @@ spec:
             - secretRef:
                 name: {{ include "mergerail.secretName" . }}
           env:
+            - name: HOME
+              value: /tmp
             - name: MERGERAIL_INSTANCE_ID
               valueFrom:
                 fieldRef:

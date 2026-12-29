@@ -15,6 +15,7 @@ import {
   Switch,
 } from '@gewuyou/gkit-ui'
 import { resolveApiErrorMessage } from '@/api/clientError'
+import { NumericInput } from '@/components/ui/NumericInput'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { csvToList } from './policyHelpers'
@@ -116,14 +117,13 @@ export function RunnerPoolsTab({ canWritePolicies }: { canWritePolicies: boolean
               </div>
               <div className="space-y-1.5 min-w-0 md:col-span-2">
                 <Label htmlFor="pool-max-active">{t.policies.maxActive}</Label>
-                <Input
+                <NumericInput
                   ref={poolMaxInputRef}
                   id="pool-max-active"
-                  type="number"
                   min={1}
                   max={100}
                   value={poolMax}
-                  onChange={(e) => setPoolMax(Number(e.target.value))}
+                  onValueChange={setPoolMax}
                 />
               </div>
               <div className="space-y-1.5 min-w-0 md:col-span-4">
@@ -144,7 +144,7 @@ export function RunnerPoolsTab({ canWritePolicies }: { canWritePolicies: boolean
                   disabled={savePoolMut.isPending}
                 >
                   <Plus className="h-4 w-4" />
-                  <span>{t.policies.addPool}</span>
+                  <span>{editingPoolName ? t.policies.save : t.policies.addPool}</span>
                 </Button>
               </div>
             </form>

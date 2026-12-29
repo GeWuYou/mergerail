@@ -314,7 +314,7 @@ class HelmChartTests(unittest.TestCase):
             )
             # Insecure root UID, privilege escalation allowed, missing probes, leaked private repo & token.
             (chart / "values.yaml").write_text(
-                "replicaCount: 1\n"
+                "replicaCount: 2\n"
                 "image:\n  repository: ghcr.io/gewuyou/private-app\n"
                 "podSecurityContext:\n  runAsNonRoot: false\n  runAsUser: 0\n"
                 "securityContext:\n  allowPrivilegeEscalation: true\n"
@@ -332,7 +332,7 @@ class HelmChartTests(unittest.TestCase):
                 "drop-all-caps",
                 "probe-health",
                 "probe-ready",
-                "ha-replicas",
+                "lightweight-replicas",
                 "template-missing",
                 "template-braces",
                 "hardcoded-secret",

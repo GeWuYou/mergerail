@@ -2,6 +2,7 @@ package gitlab
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -48,6 +49,9 @@ func (c *Client) UpdatePullBranch(ctx context.Context, owner, repo string, numbe
 	status, msg, err := c.doRaw(ctx, http.MethodPut, p, nil, nil)
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, domain.ErrRateLimited) {
+		return err
 	}
 	switch status {
 	case http.StatusConflict, http.StatusUnprocessableEntity:
@@ -109,6 +113,9 @@ func buildMergeMessage(opts forge.MergeOptions) string {
 }
 
 func classifyMergeError(status int, msg string, err error) error {
+	if errors.Is(err, domain.ErrRateLimited) {
+		return err
+	}
 	if status == 0 || status == http.StatusRequestTimeout || status >= 500 {
 		return fmt.Errorf("%w: %w", domain.ErrMergeOutcomeUnknown, err)
 	}
@@ -164,7 +171,8 @@ func (c *Client) MarkPullManuallyMerged(_ context.Context, _, _ string, _ int, _
 	return fmt.Errorf("%w: gitlab does not support manually-merged merge requests", domain.ErrProtectionBlocked)
 }
 
-// ListPullReviews lists merge request approvals and non-system comment notes.
+// ListPullReviews lists merge request approvals (matching each approval against MR version timestamps
+// so stale approvals from earlier commits are not misattributed to the latest head SHA) and comment notes.
 func (c *Client) ListPullReviews(ctx context.Context, owner, repo string, number int) ([]forge.PullReview, error) {
 	out := make([]forge.PullReview, 0)
 	var approvals struct {
@@ -180,57 +188,139 @@ func (c *Client) ListPullReviews(ctx context.Context, owner, repo string, number
 	if err != nil && status != http.StatusNotFound {
 		return nil, err
 	}
-	approvalCommitID := firstNonEmpty(approvals.SHA, approvals.HeadSHA)
-	if approvalCommitID == "" && approvals.DiffRefs != nil {
-		approvalCommitID = strings.TrimSpace(approvals.DiffRefs.HeadSHA)
+	fallbackCommitID := firstNonEmpty(approvals.SHA, approvals.HeadSHA)
+	if fallbackCommitID == "" && approvals.DiffRefs != nil {
+		fallbackCommitID = strings.TrimSpace(approvals.DiffRefs.HeadSHA)
 	}
+
+	var notes []apiMRNote
+	notesPath := fmt.Sprintf("/projects/%s/merge_requests/%d/notes?per_page=100", projectID(owner, repo), number)
+	_ = c.doJSON(ctx, http.MethodGet, notesPath, nil, &notes)
+
+	approvedAtByUser := extractLatestApprovalTimes(notes)
+	versions := c.fetchMRVersions(ctx, owner, repo, number)
+
 	for _, entry := range approvals.ApprovedBy {
 		if entry.User == nil || strings.TrimSpace(entry.User.Username) == "" {
 			continue
 		}
+		user := strings.TrimSpace(entry.User.Username)
+		submittedAt := approvedAtByUser[strings.ToLower(user)]
+		commitID := resolveGitLabApprovalCommitSHA(submittedAt, versions, fallbackCommitID)
 		out = append(out, forge.PullReview{
-			ID:       entry.User.ID,
-			User:     entry.User.Username,
-			State:    "APPROVED",
-			CommitID: approvalCommitID,
+			ID:          entry.User.ID,
+			User:        user,
+			State:       "APPROVED",
+			CommitID:    commitID,
+			SubmittedAt: submittedAt,
 		})
 	}
-	var notes []apiMRNote
-	notesPath := fmt.Sprintf("/projects/%s/merge_requests/%d/notes?per_page=100", projectID(owner, repo), number)
-	if notesErr := c.doJSON(ctx, http.MethodGet, notesPath, nil, &notes); notesErr == nil {
-		for _, n := range notes {
-			if n.System || n.Author == nil || strings.TrimSpace(n.Author.Username) == "" {
-				continue
-			}
-			c.rememberNoteMR(owner, repo, n.ID, number)
-			out = append(out, forge.PullReview{
-				ID:          n.ID,
-				User:        n.Author.Username,
-				State:       "COMMENT",
-				SubmittedAt: parseOptionalRFC3339(n.CreatedAt),
-			})
+	for _, n := range notes {
+		if n.System || n.Author == nil || strings.TrimSpace(n.Author.Username) == "" {
+			continue
 		}
+		c.rememberNoteMR(owner, repo, n.ID, number)
+		out = append(out, forge.PullReview{
+			ID:          n.ID,
+			User:        n.Author.Username,
+			State:       "COMMENT",
+			SubmittedAt: parseOptionalRFC3339(n.CreatedAt),
+		})
 	}
 	return out, nil
 }
 
-// ListPullFiles returns changed file paths for merge request number via /merge_requests/{iid}/changes.
-func (c *Client) ListPullFiles(ctx context.Context, owner, repo string, number int) ([]string, error) {
-	var raw apiMRChanges
-	p := fmt.Sprintf("/projects/%s/merge_requests/%d/changes", projectID(owner, repo), number)
-	if err := c.doJSON(ctx, http.MethodGet, p, nil, &raw); err != nil {
-		return nil, err
+type apiMRVersion struct {
+	ID            int64  `json:"id"`
+	HeadCommitSHA string `json:"head_commit_sha"`
+	CreatedAt     string `json:"created_at"`
+}
+
+func (c *Client) fetchMRVersions(ctx context.Context, owner, repo string, number int) []apiMRVersion {
+	var versions []apiMRVersion
+	p := fmt.Sprintf("/projects/%s/merge_requests/%d/versions?per_page=20", projectID(owner, repo), number)
+	if err := c.doJSON(ctx, http.MethodGet, p, nil, &versions); err != nil {
+		return nil
 	}
-	out := make([]string, 0, len(raw.Changes))
-	seen := make(map[string]struct{}, len(raw.Changes))
-	for _, ch := range raw.Changes {
-		name := firstNonEmpty(ch.NewPath, ch.OldPath)
-		if name == "" {
+	return versions
+}
+
+func extractLatestApprovalTimes(notes []apiMRNote) map[string]time.Time {
+	out := make(map[string]time.Time)
+	for _, n := range notes {
+		if !n.System || n.Author == nil || strings.TrimSpace(n.Author.Username) == "" {
 			continue
 		}
-		if _, ok := seen[name]; !ok {
-			seen[name] = struct{}{}
-			out = append(out, name)
+		if !strings.Contains(strings.ToLower(n.Body), "approved this merge request") {
+			continue
+		}
+		ts := parseOptionalRFC3339(n.CreatedAt)
+		if ts.IsZero() {
+			continue
+		}
+		k := strings.ToLower(strings.TrimSpace(n.Author.Username))
+		if cur, ok := out[k]; !ok || ts.After(cur) {
+			out[k] = ts
+		}
+	}
+	return out
+}
+
+func resolveGitLabApprovalCommitSHA(approvedAt time.Time, versions []apiMRVersion, fallbackCommitID string) string {
+	if approvedAt.IsZero() || len(versions) == 0 {
+		return fallbackCommitID
+	}
+	// GitLab returns versions newest-first; pick the newest version created at or before approvedAt.
+	var bestSHA string
+	var bestAt time.Time
+	for _, v := range versions {
+		sha := strings.TrimSpace(v.HeadCommitSHA)
+		if sha == "" {
+			continue
+		}
+		vt := parseOptionalRFC3339(v.CreatedAt)
+		if vt.IsZero() || vt.After(approvedAt) {
+			continue
+		}
+		if bestSHA == "" || vt.After(bestAt) {
+			bestSHA = sha
+			bestAt = vt
+		}
+	}
+	if bestSHA != "" {
+		return bestSHA
+	}
+	// Approval predates all fetched versions -> mark stale with empty CommitID rather than stamping latest head.
+	return ""
+}
+
+// ListPullFiles returns all changed file paths for merge request number via paginated /merge_requests/{iid}/diffs.
+func (c *Client) ListPullFiles(ctx context.Context, owner, repo string, number int) ([]string, error) {
+	const perPage = 100
+	const maxPages = 20
+	out := make([]string, 0)
+	seen := make(map[string]struct{})
+	for page := 1; page <= maxPages; page++ {
+		var batch []struct {
+			OldPath string `json:"old_path"`
+			NewPath string `json:"new_path"`
+		}
+		p := fmt.Sprintf("/projects/%s/merge_requests/%d/diffs?per_page=%d&page=%d", projectID(owner, repo), number, perPage, page)
+		if err := c.doJSON(ctx, http.MethodGet, p, nil, &batch); err != nil {
+			return nil, err
+		}
+		for _, ch := range batch {
+			name := firstNonEmpty(ch.NewPath, ch.OldPath)
+			if name == "" {
+				continue
+			}
+			if _, ok := seen[name]; !ok {
+				seen[name] = struct{}{}
+				out = append(out, name)
+			}
+		}
+		if len(batch) < perPage {
+			break
 		}
 	}
 	return out, nil

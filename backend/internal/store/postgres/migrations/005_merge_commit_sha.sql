@@ -1,0 +1,1 @@
+ALTER TABLE queue_items ADD COLUMN IF NOT EXISTS merge_commit_sha TEXT NOT NULL DEFAULT '';

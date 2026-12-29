@@ -186,10 +186,8 @@ func (e *Engine) advanceSingleBatch(
 		e.logger.Warn("fetch base branch for active batch failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return
 	}
-	if batch.State == domain.BatchMerging && batch.BatchPRNumber > 0 {
-		if !e.reconcileMergingBatchPR(ctx, owner, repo, repoInfo, eff, batch, baseBranch, itemByPR) {
-			return
-		}
+	if !e.reconcileMergingBatchState(ctx, owner, repo, repoInfo, eff, batch, baseBranch, itemByPR) {
+		return
 	}
 	if batch.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, batch.BaseSHA) {
 		if e.tryCarryGreenBatchOnDisjointBase(ctx, owner, repo, eff, &batch, baseBranch.CommitID, itemByPR) {
@@ -208,6 +206,24 @@ func (e *Engine) advanceSingleBatch(
 	case domain.BatchMerging:
 		e.mergeActiveBatch(ctx, owner, repo, repoInfo, eff, batch, itemByPR)
 	}
+}
+
+func (e *Engine) reconcileMergingBatchState(
+	ctx context.Context,
+	owner, repo string,
+	repoInfo forge.Repository,
+	eff domain.EffectivePolicy,
+	batch domain.QueueBatch,
+	baseBranch forge.Branch,
+	itemByPR map[int]domain.QueueItem,
+) bool {
+	if batch.State != domain.BatchMerging {
+		return true
+	}
+	if batch.BatchPRNumber > 0 {
+		return e.reconcileMergingBatchPR(ctx, owner, repo, repoInfo, eff, batch, baseBranch, itemByPR)
+	}
+	return e.reconcileMergingTempBranchBatch(ctx, owner, repo, repoInfo, eff, batch, baseBranch, itemByPR)
 }
 
 func (e *Engine) reconcileMergingBatchPR(

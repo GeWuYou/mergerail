@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -9,7 +9,6 @@ import {
   AppTableColumnSettings,
   Button,
   Card,
-  ConfirmDialog,
   EmptyState,
   PageHeader,
   Tooltip,
@@ -21,15 +20,15 @@ import { api, type RepoDiagnostic } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
+import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
 import { sortRowsByAccessor, useDebouncedValue } from '@/lib/tableExport'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn, formatDateTime, splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-import { LinkRepoDialog } from './LinkRepoDialog'
 import { createRepoColumns, exportRepoDiagnostics, filterAndCountRepos, isRepoUnprotected } from './repoColumns'
 import { RepoMobileCard, RepoSummaryCards } from './RepoDiagnosticsWidgets'
-import { RepoOnboardingDialog } from './RepoOnboardingDialog'
+import { ReposPageDialogs, type PendingBulkRepoAction } from './ReposPageDialogs'
 
 type RepoStatusFilter = 'all' | 'managed' | 'unprotected' | 'batch_pending'
 
@@ -43,7 +42,8 @@ export function ReposPage() {
   const canWriteRepos = can('repos.write')
   const canLinkRepos = can('repos.write') && can('policies.write')
   const [searchParams, setSearchParams] = useSearchParams()
-  const [queryInput, setQueryInput] = useState(() => searchParams.get('q') ?? '')
+  const urlQuery = searchParams.get('q') ?? ''
+  const [queryInput, setQueryInput] = useState(urlQuery)
   const debouncedQuery = useDebouncedValue(queryInput, 200)
   const statusFilter = (searchParams.get('status') as RepoStatusFilter) || 'all'
   const poolFilter = searchParams.get('pool') ?? ''
@@ -54,9 +54,12 @@ export function ReposPage() {
   const [selectedRows, setSelectedRows] = useState<readonly RepoDiagnostic[]>([])
   const [linkOpen, setLinkOpen] = useState(false)
   const [unlinkTarget, setUnlinkTarget] = useState<string | null>(null)
+  const [pendingBulk, setPendingBulk] = useState<PendingBulkRepoAction | null>(null)
   const [onboardingTarget, setOnboardingTarget] = useState<string | null>(null)
   const [recentlyLinked, setRecentlyLinked] = useState<string | null>(null)
   const onboardingTrigger = useRef<HTMLButtonElement | null>(null)
+
+  useEffect(() => setQueryInput(urlQuery), [urlQuery])
 
   const updateFilterParams = useCallback(
     (patch: Record<string, string | null>) => {
@@ -115,24 +118,33 @@ export function ReposPage() {
   })
 
   const runBulkRepoAction = useMutation({
-    mutationFn: async ({ mode, targets }: { mode: 'sync' | 'batch'; targets: readonly RepoDiagnostic[] }) => {
-      for (const r of targets) {
-        const p = splitRepoPath(r.full_name)
-        if (!p) continue
-        if (mode === 'sync') await api.syncRepoLabels(p.owner, p.repo)
-        else await api.enableRepoBatchPrerequisites(p.owner, p.repo)
-      }
-      return { mode, count: targets.length }
+    mutationFn: async ({ mode, targets }: PendingBulkRepoAction) => {
+      const result = await runSettledBulk(targets, (r) =>
+        withRepoPath<unknown>(r.full_name, mode === 'sync' ? api.syncRepoLabels : api.enableRepoBatchPrerequisites),
+      )
+      return { mode, result }
     },
-    onSuccess: ({ mode, count }) => {
-      setSelectedKeys([])
-      setSelectedRows([])
+    onSuccess: ({ mode, result }) => {
+      setPendingBulk(null)
       const msg = mode === 'sync' ? t.p1.bulkSyncLabelsDone : t.p1.bulkEnableBatchDone
-      showToast('success', msg.replace('{count}', String(count)))
-      void qc.invalidateQueries({ queryKey: ['repos'] })
+      reportSettledBulkResult(result, {
+        showToast,
+        successMessage: (count) => msg.replace('{count}', String(count)),
+        partialMessageTemplate: t.p1.bulkPartialResult,
+        apiErrors: t.apiErrors,
+      })
+      if (result.succeeded > 0) {
+        setSelectedKeys([])
+        setSelectedRows([])
+        void qc.invalidateQueries({ queryKey: ['repos'] })
+      }
     },
-    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
+
+  const eligibleBatchTargets = useMemo(
+    () => selectedRows.filter((r) => !r.batch_compatible && (r.required_approvals ?? 0) === 0),
+    [selectedRows],
+  )
 
   const unlinkMut = useMutation({
     mutationFn: (fullName: string) => withRepoPath(fullName, api.unlinkRepo),
@@ -317,7 +329,7 @@ export function ReposPage() {
                   onExportCsv={() => exportRepos('csv', filtered)}
                   onExportJson={() => exportRepos('json', filtered)}
                 />
-                <AppTableColumnSettings controller={columnSettings} hideBelow="lg" />
+                <AppTableColumnSettings controller={columnSettings} hideBelow="md" />
               </div>
             }
             onResetAll={() => {
@@ -389,18 +401,18 @@ export function ReposPage() {
             ? {
                 label: t.p1.bulkSyncLabels.replace('{count}', String(selectedRows.length)),
                 loading: runBulkRepoAction.isPending,
-                onClick: () => runBulkRepoAction.mutate({ mode: 'sync', targets: selectedRows }),
+                onClick: () => setPendingBulk({ mode: 'sync', targets: selectedRows }),
               }
             : undefined
         }
         secondaryActions={[
-          ...(canWriteRepos
+          ...(canWriteRepos && eligibleBatchTargets.length > 0
             ? [
                 {
                   key: 'bulk-batch',
                   label: t.p1.bulkEnableBatch,
                   loading: runBulkRepoAction.isPending,
-                  onClick: () => runBulkRepoAction.mutate({ mode: 'batch', targets: selectedRows }),
+                  onClick: () => setPendingBulk({ mode: 'batch', targets: eligibleBatchTargets }),
                 },
               ]
             : []),
@@ -412,35 +424,26 @@ export function ReposPage() {
         ]}
       />
 
-      {canLinkRepos && (
-        <LinkRepoDialog
-          open={linkOpen}
-          onOpenChange={setLinkOpen}
-          onLinked={(fullName) => {
-            setRecentlyLinked(fullName)
-            refreshRepoData(fullName)
-          }}
-        />
-      )}
-
-      {onboardingTarget !== null && (
-        <RepoOnboardingDialog
-          initialRepo={onboardingTarget}
-          onClose={() => setOnboardingTarget(null)}
-          onRestoreFocus={() => onboardingTrigger.current?.focus()}
-        />
-      )}
-
-      <ConfirmDialog
-        open={Boolean(unlinkTarget)}
-        onOpenChange={(open) => !open && setUnlinkTarget(null)}
-        title={t.repos.unlinkConfirmTitle}
-        description={unlinkTarget ? `${unlinkTarget} — ${t.repos.unlinkConfirmDesc}` : t.repos.unlinkConfirmDesc}
-        confirmLabel={t.repos.unlinkRepo}
-        cancelLabel={t.status.cancel}
-        danger
-        loading={unlinkMut.isPending}
-        onConfirm={() => unlinkTarget && unlinkMut.mutate(unlinkTarget)}
+      <ReposPageDialogs
+        locale={locale}
+        canLinkRepos={canLinkRepos}
+        linkOpen={linkOpen}
+        onLinkOpenChange={setLinkOpen}
+        onLinked={(fullName) => {
+          setRecentlyLinked(fullName)
+          refreshRepoData(fullName)
+        }}
+        onboardingTarget={onboardingTarget}
+        onCloseOnboarding={() => setOnboardingTarget(null)}
+        onRestoreOnboardingFocus={() => onboardingTrigger.current?.focus()}
+        unlinkTarget={unlinkTarget}
+        unlinkPending={unlinkMut.isPending}
+        onCloseUnlink={() => setUnlinkTarget(null)}
+        onConfirmUnlink={(fullName) => unlinkMut.mutate(fullName)}
+        pendingBulk={pendingBulk}
+        bulkPending={runBulkRepoAction.isPending}
+        onCloseBulk={() => setPendingBulk(null)}
+        onConfirmBulk={(bulk) => runBulkRepoAction.mutate(bulk)}
       />
     </div>
   )

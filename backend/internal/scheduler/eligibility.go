@@ -76,10 +76,12 @@ func (e *Engine) isAutoReadyPREligible(
 	if isWIPTitle(pr.Title) {
 		return false, "PR title indicates WIP/Draft"
 	}
-	if defaultBranch != "" && !strings.EqualFold(pr.BaseBranch, defaultBranch) && !pr.HasLabel(eff.Labels.Queue) {
-		return false, fmt.Sprintf("PR targets non-default branch %q", pr.BaseBranch)
-	}
 	fullName := owner + "/" + repo
+	if defaultBranch != "" && !strings.EqualFold(pr.BaseBranch, defaultBranch) && !pr.HasLabel(eff.Labels.Queue) {
+		if !e.isEnrolledStackParentBranch(ctx, fullName, pr.Number, pr.BaseBranch) {
+			return false, fmt.Sprintf("PR targets non-default branch %q", pr.BaseBranch)
+		}
+	}
 	if eff.Labels.Failed != "" && pr.HasLabel(eff.Labels.Failed) {
 		lastSHA, ok := e.lastEjectedHeadSHA(ctx, fullName, pr.Number)
 		if ok && lastSHA != "" && !strings.EqualFold(lastSHA, pr.HeadSHA) {
@@ -109,6 +111,39 @@ func (e *Engine) lastEjectedHeadSHA(ctx context.Context, fullName string, prNumb
 		return "", false
 	}
 	return events[0].HeadSHA, true
+}
+
+func orderPRsDefaultBaseFirst(openPRs []forge.PullRequest, defaultBranch string) []forge.PullRequest {
+	if defaultBranch == "" || len(openPRs) <= 1 {
+		return openPRs
+	}
+	ordered := make([]forge.PullRequest, 0, len(openPRs))
+	var secondary []forge.PullRequest
+	for _, pr := range openPRs {
+		if strings.EqualFold(pr.BaseBranch, defaultBranch) {
+			ordered = append(ordered, pr)
+		} else {
+			secondary = append(secondary, pr)
+		}
+	}
+	return append(ordered, secondary...)
+}
+
+func (e *Engine) isEnrolledStackParentBranch(ctx context.Context, fullName string, selfPR int, targetBase string) bool {
+	base := strings.TrimSpace(targetBase)
+	if base == "" {
+		return false
+	}
+	openItems, err := e.store.ListOpenQueueItemsByRepo(ctx, fullName)
+	if err != nil {
+		return false
+	}
+	for _, it := range openItems {
+		if it.PRNumber != selfPR && strings.TrimSpace(it.HeadBranch) == base {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) allDepsMerged(ctx context.Context, owner, repo string, deps []int, openPRs map[int]forge.PullRequest) bool {

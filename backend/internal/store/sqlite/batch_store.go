@@ -72,13 +72,17 @@ func (s *Store) CreateBatch(ctx context.Context, batch domain.QueueBatch) (domai
 
 // UpdateBatch persists mutable fields for an existing queue batch.
 func (s *Store) UpdateBatch(ctx context.Context, batch domain.QueueBatch) error {
+	return updateBatchExec(ctx, s.writeDB, batch)
+}
+
+func updateBatchExec(ctx context.Context, exec sqlExecer, batch domain.QueueBatch) error {
 	if batch.UpdatedAt.IsZero() {
 		batch.UpdatedAt = time.Now().UTC()
 	}
 	if batch.CandidateKind == "" {
 		batch.CandidateKind = domain.CandidateKindBatch
 	}
-	_, err := s.writeDB.ExecContext(ctx, `
+	_, err := exec.ExecContext(ctx, `
 		UPDATE queue_batches SET
 			lane = ?, base_sha = ?, parent_batch_id = ?, train_position = ?,
 			candidate_kind = ?, bisect_parent_id = ?, bisect_side = ?, bisect_depth = ?,
@@ -94,6 +98,24 @@ func (s *Store) UpdateBatch(ctx context.Context, batch domain.QueueBatch) error 
 		batch.LastError, batch.LastErrorKey, domain.EncodeMessageParamsJSON(batch.LastErrorParams), batch.LastCISummary, batch.LastCISummaryKey, domain.EncodeMessageParamsJSON(batch.LastCISummaryParams), batch.LastCIURL,
 		formatTime(batch.StateEnteredAt), formatTime(batch.UpdatedAt), formatOptionalTime(batch.CompletedAt), marshalCIObservation(batch.CIObservation), batch.ID)
 	return err
+}
+
+// CommitBatchAndItems atomically persists batch and member queue items in a single SQLite transaction.
+func (s *Store) CommitBatchAndItems(ctx context.Context, batch domain.QueueBatch, items []domain.QueueItem) error {
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, it := range items {
+		if err := updateQueueItemExec(ctx, tx, it); err != nil {
+			return err
+		}
+	}
+	if err := updateBatchExec(ctx, tx, batch); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // GetActiveBatch returns the lead active batch for a repository and base branch, or nil if none exists.

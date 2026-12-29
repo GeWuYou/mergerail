@@ -191,7 +191,9 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
   }
   if (reqQuery.isError || !reqQuery.data) {
     const errMsg =
-      reqQuery.error instanceof ApiError && reqQuery.error.status !== 404 ? reqQuery.error.message : tc.notFoundDesc
+      reqQuery.error instanceof ApiError && reqQuery.error.status !== 404
+        ? resolveApiErrorMessage(reqQuery.error, t.apiErrors)
+        : tc.notFoundDesc
     return <CliAuthorizeNotFoundView tc={tc} errorMessage={errMsg} />
   }
 

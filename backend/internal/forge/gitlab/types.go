@@ -69,13 +69,6 @@ type apiMergeRequest struct {
 	} `json:"diff_refs"`
 }
 
-type apiMRChanges struct {
-	Changes []struct {
-		OldPath string `json:"old_path"`
-		NewPath string `json:"new_path"`
-	} `json:"changes"`
-}
-
 type apiMRApprovals struct {
 	ApprovedBy []struct {
 		User *apiUser `json:"user"`

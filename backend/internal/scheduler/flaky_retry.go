@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -119,7 +118,7 @@ func isFlakyRetryEligible(eff domain.EffectivePolicy, retries int, failedJobs []
 			if pat == "" {
 				continue
 			}
-			if ok, err := path.Match(pat, name); err == nil && ok {
+			if matchSlashAwareGlob(pat, name) {
 				matched = true
 				break
 			}

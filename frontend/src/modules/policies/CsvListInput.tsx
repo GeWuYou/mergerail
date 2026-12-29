@@ -87,6 +87,11 @@ export function CsvListInput({ id, values, disabled, placeholder, className, onC
         const nextRaw = e.target.value
         draftRef.current = nextRaw
         setDraft(nextRaw)
+        const parsed = csvToList(nextRaw)
+        if (!stringListsEqual(parsed, valuesRef.current)) {
+          valuesRef.current = parsed
+          onChangeRef.current(parsed)
+        }
       }}
       onBlur={() => {
         setFocused(false)

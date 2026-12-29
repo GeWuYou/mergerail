@@ -1,18 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  AppErrorFeedback,
-  AppSegmentedControl,
-  AppSelect,
-  Badge,
-  Button,
-  ConfirmDialog,
-  DomainCard,
-  EmptyState,
-  PageHeader,
-} from '@gewuyou/gkit-ui'
-import { AlertTriangle, ArrowRight, Cpu, RefreshCw, Sliders } from 'lucide-react'
+import { AppErrorFeedback, AppSegmentedControl, AppSelect, Button, ConfirmDialog, PageHeader } from '@gewuyou/gkit-ui'
+import { AlertTriangle, ArrowRight, RefreshCw } from 'lucide-react'
 import { api } from '@/api/client'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { buildEjectConfirmProps, useQueueControlMutations } from '@/lib/useQueueControlMutations'
@@ -20,6 +10,7 @@ import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+import { DashboardRunnerPoolsCard } from './DashboardRunnerPoolsCard'
 import { EjectionBreakdownCard } from './EjectionBreakdownCard'
 import { EnginePulseCard } from './EnginePulseCard'
 import { FlakyJobsCard } from './FlakyJobsCard'
@@ -349,60 +340,7 @@ export function DashboardPage() {
             />
           </div>
 
-          <DomainCard
-            title={t.dashboard.runnerPools}
-            description={t.dashboard.runnerPoolsDesc}
-            icon={Cpu}
-            actions={
-              <Button variant="outline" size="sm" asChild>
-                <Link to="/policies?tab=pools">
-                  <Sliders className="h-3.5 w-3.5" />
-                  <span>{t.dashboard.managePools}</span>
-                </Link>
-              </Button>
-            }
-          >
-            {pools.length === 0 ? (
-              <EmptyState icon={Cpu} title={t.dashboard.runnerPools} description={t.dashboard.runnerPoolsDesc} />
-            ) : (
-              <div className="space-y-3">
-                {pools.map((pool) => {
-                  const pct = Math.min(100, Math.round((pool.active_count / Math.max(1, pool.max_active)) * 100))
-                  const saturated = pool.active_count >= pool.max_active
-                  return (
-                    <div
-                      key={pool.name}
-                      className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-semibold font-mono text-[var(--app-fg)]">{pool.name}</span>
-                        <Badge variant={!pool.enabled ? 'neutral' : saturated ? 'warning' : 'success'} dot>
-                          {pool.active_count} / {pool.max_active}
-                        </Badge>
-                      </div>
-                      <div className="h-2 rounded-full bg-[var(--app-border)]/70 overflow-hidden">
-                        <div
-                          className={cn(
-                            'h-full rounded-full transition-all duration-300',
-                            saturated ? 'bg-[var(--app-warning)]' : 'bg-[var(--app-primary)]',
-                          )}
-                          style={{ width: `${Math.max(pct, pool.active_count > 0 ? 8 : 0)}%` }}
-                        />
-                      </div>
-                      <div className="flex items-center justify-between gap-2 text-xs text-[var(--app-fg-muted)]">
-                        <span className="font-mono text-xs truncate">
-                          {(pool.repo_patterns.length ? pool.repo_patterns : ['*']).slice(0, 3).join(', ')}
-                        </span>
-                        <span className="tabular-nums shrink-0">
-                          {pool.queued_count} {t.dashboard.waiting}
-                        </span>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </DomainCard>
+          <DashboardRunnerPoolsCard pools={pools} locale={locale} />
 
           <RunnerPulseCard
             topology={runnersData}

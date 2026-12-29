@@ -66,7 +66,7 @@ func (c *Client) GetActionJobLog(ctx context.Context, owner, repo string, jobID 
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg := extractErrorMessage(raw, resp.Status)
-		return "", classifyHTTPError("gitlab", http.MethodGet, p, resp.StatusCode, msg)
+		return "", classifyHTTPError("gitlab", http.MethodGet, p, resp.StatusCode, resp.Header, msg)
 	}
 	return forge.SanitizeActionJobLogTail(string(raw)), nil
 }

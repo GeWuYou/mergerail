@@ -1941,12 +1941,24 @@ type DiagnosticID = string
 
 // DiagnosticRecommendation defines model for DiagnosticRecommendation.
 type DiagnosticRecommendation struct {
-	Code            string                           `json:"code"`
-	Message         string                           `json:"message"`
-	Repo            *string                          `json:"repo,omitempty"`
-	Severity        DiagnosticRecommendationSeverity `json:"severity"`
-	SuggestedAction string                           `json:"suggested_action"`
-	Title           string                           `json:"title"`
+	Code       string  `json:"code"`
+	Message    string  `json:"message"`
+	MessageKey *string `json:"message_key,omitempty"`
+
+	// MessageParams Optional key-value interpolation parameters paired with a *_key / *_code localization field.
+	MessageParams      *LocalizedParams                 `json:"message_params,omitempty"`
+	Repo               *string                          `json:"repo,omitempty"`
+	Severity           DiagnosticRecommendationSeverity `json:"severity"`
+	SuggestedAction    string                           `json:"suggested_action"`
+	SuggestedActionKey *string                          `json:"suggested_action_key,omitempty"`
+
+	// SuggestedActionParams Optional key-value interpolation parameters paired with a *_key / *_code localization field.
+	SuggestedActionParams *LocalizedParams `json:"suggested_action_params,omitempty"`
+	Title                 string           `json:"title"`
+	TitleKey              *string          `json:"title_key,omitempty"`
+
+	// TitleParams Optional key-value interpolation parameters paired with a *_key / *_code localization field.
+	TitleParams *LocalizedParams `json:"title_params,omitempty"`
 }
 
 // DiagnosticRecommendationSeverity defines model for DiagnosticRecommendation.Severity.
@@ -2843,6 +2855,7 @@ type QueueHistoryItem struct {
 	// LastErrorParams Optional key-value interpolation parameters paired with a *_key / *_code localization field.
 	LastErrorParams *LocalizedParams `json:"last_error_params,omitempty"`
 	LeadTimeSec     *int             `json:"lead_time_sec"`
+	MergeCommitSha  *string          `json:"merge_commit_sha,omitempty"`
 	MergedByQueue   bool             `json:"merged_by_queue"`
 	PrNumber        int              `json:"pr_number"`
 	PromotedAt      *time.Time       `json:"promoted_at,omitempty"`

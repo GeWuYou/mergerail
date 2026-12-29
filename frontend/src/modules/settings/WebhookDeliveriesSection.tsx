@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, Radio, RefreshCw, RotateCcw } from 'lucide-reac
 import { api } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import {
+  AppCodeBlock,
   AppErrorFeedback,
   AppScrollArea,
   AppSelect,
@@ -209,9 +210,10 @@ export function WebhookDeliveriesSection({ locale }: { locale: Locale }) {
                         <p className="text-xs text-[var(--app-fg-muted)] m-0">{t.settings.webhooks.payloadLoading}</p>
                       ) : detail?.payload_json ? (
                         <AppScrollArea orientation="both" viewportClassName="max-h-64">
-                          <pre className="m-0 font-mono text-xs leading-5 text-[var(--app-fg)] whitespace-pre">
-                            {prettyPayload(detail.payload_json)}
-                          </pre>
+                          <AppCodeBlock
+                            code={prettyPayload(detail.payload_json)}
+                            onCopied={() => showToast('success', t.status.copied)}
+                          />
                         </AppScrollArea>
                       ) : (
                         <p className="text-xs text-[var(--app-fg-muted)] m-0">

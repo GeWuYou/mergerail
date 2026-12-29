@@ -5,30 +5,29 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/forge"
 )
 
-// GetCombinedStatus aggregates GitHub Check Runs and Commit Statuses for sha into a normalized CombinedStatus.
+// GetCombinedStatus aggregates GitHub Check Runs (paginated and deduplicated by highest ID per check name)
+// and Commit Statuses for sha into a normalized CombinedStatus.
 func (c *Client) GetCombinedStatus(ctx context.Context, owner, repo, sha string) (forge.CombinedStatus, error) {
 	statusPath := fmt.Sprintf("/repos/%s/%s/commits/%s/status",
 		url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(sha))
 	var legacy apiCombinedStatus
 	legacyErr := c.doJSON(ctx, http.MethodGet, statusPath, nil, &legacy)
 
-	checksPath := fmt.Sprintf("/repos/%s/%s/commits/%s/check-runs?per_page=100",
-		url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(sha))
-	var checkRuns apiCheckRunsResponse
-	checksErr := c.doJSON(ctx, http.MethodGet, checksPath, nil, &checkRuns)
-
+	checkRuns, checksErr := c.listAllCheckRuns(ctx, owner, repo, sha)
 	if legacyErr != nil && checksErr != nil {
 		return forge.CombinedStatus{}, legacyErr
 	}
 
-	statuses := make([]forge.CommitStatus, 0, len(legacy.Statuses)+len(checkRuns.CheckRuns))
+	dedupedRuns := deduplicateLatestCheckRuns(checkRuns)
+	statuses := make([]forge.CommitStatus, 0, len(legacy.Statuses)+len(dedupedRuns))
 	if checksErr == nil {
-		for _, cr := range checkRuns.CheckRuns {
+		for _, cr := range dedupedRuns {
 			statuses = append(statuses, checkRunToCommitStatus(cr))
 		}
 	}
@@ -53,6 +52,52 @@ func (c *Client) GetCombinedStatus(ctx context.Context, owner, repo, sha string)
 		TotalCount: len(statuses),
 		Statuses:   statuses,
 	}, nil
+}
+
+func (c *Client) listAllCheckRuns(ctx context.Context, owner, repo, sha string) ([]apiCheckRun, error) {
+	const perPage = 100
+	const maxPages = 10
+	out := make([]apiCheckRun, 0)
+	for page := 1; page <= maxPages; page++ {
+		checksPath := fmt.Sprintf("/repos/%s/%s/commits/%s/check-runs?per_page=%d&page=%d",
+			url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(sha), perPage, page)
+		var resp apiCheckRunsResponse
+		if err := c.doJSON(ctx, http.MethodGet, checksPath, nil, &resp); err != nil {
+			if page == 1 {
+				return nil, err
+			}
+			break
+		}
+		out = append(out, resp.CheckRuns...)
+		if len(resp.CheckRuns) < perPage || (resp.TotalCount > 0 && len(out) >= resp.TotalCount) {
+			break
+		}
+	}
+	return out, nil
+}
+
+func deduplicateLatestCheckRuns(runs []apiCheckRun) []apiCheckRun {
+	if len(runs) <= 1 {
+		return runs
+	}
+	latestByName := make(map[string]apiCheckRun, len(runs))
+	for _, cr := range runs {
+		key := cr.Name
+		if cur, ok := latestByName[key]; !ok || cr.ID >= cur.ID {
+			latestByName[key] = cr
+		}
+	}
+	out := make([]apiCheckRun, 0, len(latestByName))
+	for _, cr := range latestByName {
+		out = append(out, cr)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].ID != out[j].ID {
+			return out[i].ID > out[j].ID
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
 }
 
 func checkRunToCommitStatus(cr apiCheckRun) forge.CommitStatus {
@@ -139,14 +184,27 @@ func aggregateCombinedState(statuses []forge.CommitStatus, fallback string) stri
 
 // ListActionRuns returns recent GitHub Actions workflow runs for owner/repo.
 func (c *Client) ListActionRuns(ctx context.Context, owner, repo string, limit int) ([]forge.ActionRun, error) {
+	return c.ListBranchActionRuns(ctx, owner, repo, "", "", limit)
+}
+
+// ListBranchActionRuns returns recent GitHub Actions workflow runs optionally filtered by branch and event.
+func (c *Client) ListBranchActionRuns(ctx context.Context, owner, repo, branch, event string, limit int) ([]forge.ActionRun, error) {
 	if limit <= 0 {
 		limit = 30
 	}
 	if limit > 100 {
 		limit = 100
 	}
+	q := url.Values{}
+	q.Set("per_page", fmt.Sprintf("%d", limit))
+	if b := strings.TrimSpace(branch); b != "" {
+		q.Set("branch", b)
+	}
+	if ev := strings.TrimSpace(event); ev != "" {
+		q.Set("event", ev)
+	}
 	var raw apiActionRunsResponse
-	p := fmt.Sprintf("/repos/%s/%s/actions/runs?per_page=%d", url.PathEscape(owner), url.PathEscape(repo), limit)
+	p := fmt.Sprintf("/repos/%s/%s/actions/runs?%s", url.PathEscape(owner), url.PathEscape(repo), q.Encode())
 	if err := c.doJSON(ctx, http.MethodGet, p, nil, &raw); err != nil {
 		return nil, err
 	}

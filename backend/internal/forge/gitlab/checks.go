@@ -65,26 +65,37 @@ func (c *Client) fallbackPipelineStatus(ctx context.Context, owner, repo, sha st
 	}, true
 }
 
-// ListActionRuns returns recent GitLab pipelines mapped into normalized forge.ActionRun values.
-// When a commit has no merge_request_event pipeline, branch push pipelines (source == "push")
-// are normalized as pull_request runs so repositories without MR pipeline rules work cleanly.
+// ListActionRuns returns recent GitLab pipelines mapped into normalized forge.ActionRun values,
+// preserving push pipeline events so red-main circuit breaking and superseded-main CI cancellation work.
 func (c *Client) ListActionRuns(ctx context.Context, owner, repo string, limit int) ([]forge.ActionRun, error) {
+	return c.ListBranchActionRuns(ctx, owner, repo, "", "", limit)
+}
+
+// ListBranchActionRuns returns recent GitLab pipelines optionally filtered server-side by ref and source.
+func (c *Client) ListBranchActionRuns(ctx context.Context, owner, repo, branch, event string, limit int) ([]forge.ActionRun, error) {
 	if limit <= 0 {
 		limit = 30
 	}
 	if limit > 100 {
 		limit = 100
 	}
+	q := url.Values{}
+	q.Set("per_page", fmt.Sprintf("%d", limit))
+	if b := strings.TrimSpace(branch); b != "" {
+		q.Set("ref", b)
+	}
+	if ev := strings.TrimSpace(event); ev != "" {
+		switch strings.ToLower(ev) {
+		case "pull_request":
+			q.Set("source", "merge_request_event")
+		default:
+			q.Set("source", strings.ToLower(ev))
+		}
+	}
 	var raw []apiPipeline
-	p := fmt.Sprintf("/projects/%s/pipelines?per_page=%d", projectID(owner, repo), limit)
+	p := fmt.Sprintf("/projects/%s/pipelines?%s", projectID(owner, repo), q.Encode())
 	if err := c.doJSON(ctx, http.MethodGet, p, nil, &raw); err != nil {
 		return nil, err
-	}
-	hasMRPipelineForSHA := make(map[string]bool, len(raw))
-	for _, pl := range raw {
-		if strings.EqualFold(strings.TrimSpace(pl.Source), "merge_request_event") && strings.TrimSpace(pl.SHA) != "" {
-			hasMRPipelineForSHA[strings.ToLower(strings.TrimSpace(pl.SHA))] = true
-		}
 	}
 	out := make([]forge.ActionRun, 0, len(raw))
 	for _, pl := range raw {
@@ -93,15 +104,11 @@ func (c *Client) ListActionRuns(ctx context.Context, owner, repo string, limit i
 			runNum = pl.ID
 		}
 		status, conclusion := normalizeGitLabPipelineState(pl.Status)
-		event := mapGitLabPipelineSource(pl.Source)
-		if event == "push" && !hasMRPipelineForSHA[strings.ToLower(strings.TrimSpace(pl.SHA))] {
-			event = "pull_request"
-		}
 		out = append(out, forge.ActionRun{
 			ID:         pl.ID,
 			RunNumber:  runNum,
 			Path:       "gitlab-ci",
-			Event:      event,
+			Event:      mapGitLabPipelineSource(pl.Source),
 			Status:     status,
 			Conclusion: conclusion,
 			HeadBranch: pl.Ref,

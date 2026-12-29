@@ -9,6 +9,7 @@ import {
   Badge,
   Button,
   DomainCard,
+  downloadText,
   EmptyState,
   Input,
   Label,
@@ -21,18 +22,6 @@ import { useUIStore } from '@/stores/uiStore'
 import { OffsiteBackupsCard } from './OffsiteBackupsCard'
 
 type BundleWindow = '24h' | '7d' | '30d' | 'all'
-
-function triggerJsonDownload(filename: string, payload: unknown) {
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
-}
 
 export function BackupsAndBundleSection({
   locale,
@@ -75,7 +64,7 @@ export function BackupsAndBundleSection({
       }),
     onSuccess: (bundle) => {
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-      triggerJsonDownload(`mergerail-diagnostics-${stamp}.json`, bundle)
+      downloadText(`mergerail-diagnostics-${stamp}.json`, JSON.stringify(bundle, null, 2))
       showToast('success', t.settings.maintenance.bundleDownloadedToast)
     },
     onError: (err: Error) => showToast('error', resolveApiErrorMessage(err, t.apiErrors)),

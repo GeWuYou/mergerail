@@ -71,6 +71,7 @@ func (s *Server) ListOffsiteBackups(ctx context.Context, _ generated.ListOffsite
 
 // PushOffsiteBackup creates an encrypted SQLite backup, uploads it offsite, and prunes old archives.
 func (s *Server) PushOffsiteBackup(ctx context.Context, _ generated.PushOffsiteBackupRequestObject) (generated.PushOffsiteBackupResponseObject, error) {
+	extendWriteDeadline(ctx, slowAdminWriteDeadline)
 	reqCtx := requestContext(ctx)
 	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {
@@ -127,6 +128,7 @@ func (s *Server) PushOffsiteBackup(ctx context.Context, _ generated.PushOffsiteB
 
 // RestoreOffsiteBackup downloads, decrypts, verifies via PRAGMA quick_check, and optionally restores an offsite backup.
 func (s *Server) RestoreOffsiteBackup(ctx context.Context, request generated.RestoreOffsiteBackupRequestObject) (generated.RestoreOffsiteBackupResponseObject, error) {
+	extendWriteDeadline(ctx, slowAdminWriteDeadline)
 	reqCtx := requestContext(ctx)
 	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {

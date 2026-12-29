@@ -84,6 +84,10 @@ func (q QuarantinedCheck) Matches(checkName string, now time.Time) bool {
 	if pat == val {
 		return true
 	}
+	if !strings.ContainsRune(pat, '\x00') && !strings.ContainsRune(val, '\x00') {
+		ok, err := path.Match(strings.ReplaceAll(pat, "/", "\x00"), strings.ReplaceAll(val, "/", "\x00"))
+		return err == nil && ok
+	}
 	ok, err := path.Match(pat, val)
 	return err == nil && ok
 }

@@ -31,7 +31,13 @@ func (e *Engine) checkRedMainCircuitBreaker(
 	if branch == "" {
 		branch = "main"
 	}
-	runs, err := listActionRunsCached(ctx, e.forge, owner, repo, 30)
+	var runs []forge.ActionRun
+	var err error
+	if lister, ok := e.forge.(forge.BranchActionRunLister); ok {
+		runs, err = lister.ListBranchActionRuns(ctx, owner, repo, branch, "push", 30)
+	} else {
+		runs, err = listActionRunsCached(ctx, e.forge, owner, repo, 30)
+	}
 	if err != nil {
 		e.logger.Debug("red-main check skipped: list action runs failed",
 			"repo", owner+"/"+repo, "branch", branch, "error", err)
@@ -117,7 +123,7 @@ func latestCompletedDefaultPushRuns(runs []forge.ActionRun, defaultBranch string
 		if !strings.EqualFold(strings.TrimSpace(r.Status), "completed") {
 			continue
 		}
-		if r.HeadBranch != "" && !strings.EqualFold(strings.TrimSpace(r.HeadBranch), defaultBranch) {
+		if strings.TrimSpace(r.HeadBranch) == "" || !strings.EqualFold(strings.TrimSpace(r.HeadBranch), defaultBranch) {
 			continue
 		}
 		if len(workflows) > 0 && !matchesWorkflowPath(r.Path, workflows) {

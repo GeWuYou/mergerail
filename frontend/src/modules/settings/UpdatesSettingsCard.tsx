@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, Bell } from 'lucide-react'
 import { api, type SystemUpdateChannel } from '@/api/client'
-import { AppScrollArea, AppSelect, Badge, DomainCard, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
+import { AppCodeBlock, AppSelect, Badge, DomainCard, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -63,14 +63,7 @@ export function UpdatesSettingsCard({
                     </p>
                   </div>
                 </div>
-                <AppScrollArea
-                  orientation="horizontal"
-                  className="w-full min-w-0 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)]"
-                >
-                  <code className="block whitespace-nowrap px-3 py-2 text-xs font-mono text-[var(--app-fg)]">
-                    {SIDECAR_UPDATE_COMMAND}
-                  </code>
-                </AppScrollArea>
+                <AppCodeBlock code={SIDECAR_UPDATE_COMMAND} scrollable />
               </>
             ) : (
               <>

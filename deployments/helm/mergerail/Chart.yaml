@@ -3,7 +3,7 @@ name: mergerail
 description: Production-grade, AI-native Merge Queue control plane for Gitea, Forgejo, GitHub, and GitLab
 type: application
 version: 0.1.0
-appVersion: "0.26.0"
+appVersion: "0.27.0"
 home: https://github.com/GeWuYou/mergerail
 sources:
   - https://github.com/GeWuYou/mergerail

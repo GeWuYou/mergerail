@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, type MouseEvent, type ReactNode } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -9,13 +9,9 @@ import {
   Button,
   lazyWithChunkRecovery,
   Tooltip,
-  useCommandBindings,
-  useMediaQuery,
   useUnsavedChanges,
-  type CommandDefinition,
   type ShellLinkRenderProps,
   type ShellNavGroup,
-  type ShortcutBinding,
 } from '@gewuyou/gkit-ui'
 import { ArrowUpCircle, ChevronRight, Info, Keyboard } from 'lucide-react'
 import { api, type UserProfile } from '@/api/client'
@@ -31,6 +27,7 @@ import { LocaleMenu } from './LocaleMenu'
 import { NotificationCenterTrigger } from './NotificationCenterTrigger'
 import { RealtimeStatusBadge } from './RealtimeStatusBadge'
 import { CONSOLE_ROUTE_ICONS, MOBILE_PRIMARY_ROUTE_IDS } from './routeIcons'
+import { useGlobalShellCommands } from './useGlobalShellCommands'
 import { UserAccountMenu } from './UserAccountMenu'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 
@@ -54,7 +51,11 @@ interface AppShellProps {
 }
 
 function SafeLazyOverlay({ open, children }: { open: boolean; children: ReactNode }) {
-  if (!open) return null
+  const [hasOpened, setHasOpened] = useState(open)
+  useEffect(() => {
+    if (open) setHasOpened(true)
+  }, [open])
+  if (!open && !hasOpened) return null
   return (
     <AppErrorBoundary fallback={null}>
       <Suspense fallback={null}>{children}</Suspense>
@@ -81,7 +82,6 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   const navigate = useNavigate()
   const { isAdmin, isReadOnly } = useAuthCapabilities()
   const { hasUnsavedChanges, confirmNavigation } = useUnsavedChanges()
-  const isDesktop = useMediaQuery('(min-width: 1024px)', true)
   const mainScrollRef = useRef<HTMLDivElement | null>(null)
 
   const navigateGuarded = useCallback(
@@ -135,90 +135,13 @@ export function AppShell({ authRequired, user }: AppShellProps) {
     refetchInterval: 10 * 60_000,
   })
 
-  const globalCommands = useMemo<CommandDefinition[]>(
-    () => [
-      {
-        id: 'nav.dashboard',
-        label: t.shortcuts.goDashboard,
-        group: t.shortcuts.groupNav,
-        execute: () => navigateGuarded('/'),
-      },
-      {
-        id: 'nav.queues',
-        label: t.shortcuts.goQueues,
-        group: t.shortcuts.groupNav,
-        execute: () => navigateGuarded('/queues'),
-      },
-      {
-        id: 'nav.repos',
-        label: t.shortcuts.goRepos,
-        group: t.shortcuts.groupNav,
-        execute: () => navigateGuarded('/repos'),
-      },
-      {
-        id: 'nav.policies',
-        label: t.shortcuts.goPolicies,
-        group: t.shortcuts.groupNav,
-        execute: () => navigateGuarded('/policies'),
-      },
-      {
-        id: 'nav.events',
-        label: t.shortcuts.goEvents,
-        group: t.shortcuts.groupNav,
-        execute: () => navigateGuarded('/events'),
-      },
-      ...(isAdmin
-        ? [
-            {
-              id: 'nav.audit',
-              label: t.shortcuts.goAudit,
-              group: t.shortcuts.groupNav,
-              execute: () => navigateGuarded('/audit'),
-            },
-            {
-              id: 'nav.settings',
-              label: t.shortcuts.goSettings,
-              group: t.shortcuts.groupNav,
-              execute: () => navigateGuarded('/settings'),
-            },
-          ]
-        : []),
-      {
-        id: 'global.command',
-        label: t.shortcuts.openCommand,
-        group: t.shortcuts.groupGlobal,
-        execute: () => setCommandOpen(true),
-      },
-      {
-        id: 'global.shortcuts',
-        label: t.shortcuts.openShortcuts,
-        group: t.shortcuts.groupGlobal,
-        execute: () => setShortcutsOpen(true),
-      },
-    ],
-    [isAdmin, navigateGuarded, setCommandOpen, setShortcutsOpen, t.shortcuts],
-  )
-
-  const globalBindings = useMemo<ShortcutBinding[]>(
-    () => [
-      { command: 'nav.dashboard', keys: ['g d'], category: 'navigation' },
-      { command: 'nav.queues', keys: ['g q'], category: 'navigation' },
-      { command: 'nav.repos', keys: ['g r'], category: 'navigation' },
-      { command: 'nav.policies', keys: ['g p'], category: 'navigation' },
-      { command: 'nav.events', keys: ['g e'], category: 'navigation' },
-      ...(isAdmin
-        ? [
-            { command: 'nav.audit', keys: ['g a'], category: 'navigation' as const },
-            { command: 'nav.settings', keys: ['g s'], category: 'navigation' as const },
-          ]
-        : []),
-      { command: 'global.command', keys: ['mod+k'], category: 'essential' },
-      { command: 'global.shortcuts', keys: ['?'], category: 'essential' },
-    ],
-    [isAdmin],
-  )
-
-  useCommandBindings({ id: 'mergerail-global', kind: 'global' }, globalCommands, globalBindings)
+  useGlobalShellCommands({
+    isAdmin,
+    t,
+    navigateGuarded,
+    setCommandOpen,
+    setShortcutsOpen,
+  })
 
   async function handleLogout() {
     await api.logout()
@@ -270,7 +193,6 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   const displayVersion = updateInfo?.current_version || overview?.version || 'dev'
   const hasUpdate = Boolean(updateInfo?.update_available)
   const botInitial = (overview?.bot_login || 'M').slice(0, 1).toUpperCase()
-  const railCollapsed = isDesktop ? sidebarCollapsed : true
 
   useEffect(() => {
     document.title = `${currentPageLabel} — ${t.brand}`
@@ -285,19 +207,19 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   }, [navGroups])
 
   const renderLink = useCallback(
-    ({ to, className, ariaCurrent, active, onClick, children }: ShellLinkRenderProps) => (
+    ({ to, className, ariaCurrent, active, collapsed, onClick, children }: ShellLinkRenderProps) => (
       <NavLink
         to={to}
         className={className}
         aria-current={ariaCurrent}
-        aria-label={railCollapsed ? navLabelByPath.get(to) : undefined}
+        aria-label={collapsed ? navLabelByPath.get(to) : undefined}
         data-active={active ? 'true' : 'false'}
         onClick={(e) => handleGuardedLinkClick(to, e, onClick)}
       >
         {children}
       </NavLink>
     ),
-    [handleGuardedLinkClick, navLabelByPath, railCollapsed],
+    [handleGuardedLinkClick, navLabelByPath],
   )
 
   return (
@@ -313,18 +235,19 @@ export function AppShell({ authRequired, user }: AppShellProps) {
         renderLink={renderLink}
         mainViewportRef={mainScrollRef}
         mainClassName="max-w-[92rem]"
-        brand={
+        brand={({ collapsed }) => (
           <SidebarBrandSlot
-            collapsed={railCollapsed}
+            collapsed={collapsed}
             displayVersion={displayVersion}
             hasUpdate={hasUpdate}
             latestTag={updateInfo?.latest_tag}
             onOpenUpdateModal={() => setUpdateModalOpen(true)}
+            onGuardedLinkClick={handleGuardedLinkClick}
           />
-        }
-        sidebarFooter={
+        )}
+        sidebarFooter={({ collapsed }) => (
           <SidebarBotFooter
-            collapsed={railCollapsed}
+            collapsed={collapsed}
             botInitial={botInitial}
             botLogin={overview?.bot_login}
             dryRun={overview?.global_dry_run}
@@ -332,7 +255,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
             hasUpdate={hasUpdate}
             onOpenUpdateModal={() => setUpdateModalOpen(true)}
           />
-        }
+        )}
         headerLeading={
           <Link
             to="/"

@@ -1,6 +1,7 @@
 import { ShieldCheck } from 'lucide-react'
 import { DomainCard, Input, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
 import type { GlobalPolicy } from '@/api/client'
+import { NumericInput } from '@/components/ui/NumericInput'
 import type { getMessages } from '@/locales'
 import { CsvListInput } from './CsvListInput'
 import { CodeownersTeamMembersEditor } from './PolicyKeyValueEditors'
@@ -28,9 +29,9 @@ export function GlobalPolicyWave3Section({
     <DomainCard title={w.sectionTitle} description={w.sectionDesc} icon={ShieldCheck}>
       <div data-testid="global-policy-wave3-section" className="space-y-5 min-w-0">
         <div className="space-y-3">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)] m-0">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)] m-0">
             {w.commitStatusGroup}
-          </h4>
+          </h3>
           <SettingSwitchList
             items={[
               {
@@ -60,9 +61,9 @@ export function GlobalPolicyWave3Section({
         </div>
 
         <div className="space-y-3 pt-4 border-t border-[var(--app-border)]">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)] m-0">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)] m-0">
             {w.twoStageCiGroup}
-          </h4>
+          </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
             <div className="space-y-1.5">
               <Label htmlFor="policy-pre-enqueue-checks">{w.preEnqueueChecks}</Label>
@@ -90,9 +91,9 @@ export function GlobalPolicyWave3Section({
         </div>
 
         <div className="space-y-3 pt-4 border-t border-[var(--app-border)]">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)] m-0">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)] m-0">
             {w.codeownersGroup}
-          </h4>
+          </h3>
           <SettingSwitchList
             items={[
               {
@@ -126,9 +127,9 @@ export function GlobalPolicyWave3Section({
         </div>
 
         <div className="space-y-3 pt-4 border-t border-[var(--app-border)]">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)] m-0">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)] m-0">
             {w.redMainGroup}
-          </h4>
+          </h3>
           <SettingSwitchList
             items={[
               {
@@ -165,33 +166,31 @@ export function GlobalPolicyWave3Section({
         </div>
 
         <div className="space-y-3 pt-4 border-t border-[var(--app-border)]">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)] m-0">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)] m-0">
             {w.starvationGroup}
-          </h4>
+          </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
             <div className="space-y-1.5">
               <Label htmlFor="policy-priority-aging-sec">{w.priorityAgingSecPerPoint}</Label>
-              <Input
+              <NumericInput
                 id="policy-priority-aging-sec"
-                type="number"
                 min={0}
                 max={86400}
                 disabled={!canWritePolicies}
                 value={form.priority_aging_sec_per_point ?? 0}
-                onChange={(e) => onChangeForm({ ...form, priority_aging_sec_per_point: Number(e.target.value) })}
+                onValueChange={(v) => onChangeForm({ ...form, priority_aging_sec_per_point: v })}
               />
               <p className="text-xs text-[var(--app-fg-muted)] m-0">{w.priorityAgingSecPerPointHint}</p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="policy-max-preemptions-per-pr">{w.maxPreemptionsPerPr}</Label>
-              <Input
+              <NumericInput
                 id="policy-max-preemptions-per-pr"
-                type="number"
                 min={0}
                 max={100}
                 disabled={!canWritePolicies}
                 value={form.max_preemptions_per_pr ?? 0}
-                onChange={(e) => onChangeForm({ ...form, max_preemptions_per_pr: Number(e.target.value) })}
+                onValueChange={(v) => onChangeForm({ ...form, max_preemptions_per_pr: v })}
               />
               <p className="text-xs text-[var(--app-fg-muted)] m-0">{w.maxPreemptionsPerPrHint}</p>
             </div>

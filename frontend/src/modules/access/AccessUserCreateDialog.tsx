@@ -80,67 +80,66 @@ export function AccessUserCreateDialog({
           <DialogDescription>{t.access.createUserDesc}</DialogDescription>
         </DialogHeader>
 
-        <form id="create-user-form" onSubmit={handleSubmit}>
-          <DialogBody>
-            <div className="space-y-3.5">
-              <div className="space-y-1.5">
-                <Label htmlFor="create-user-username">{t.access.createUserUsername}</Label>
-                <Input
-                  id="create-user-username"
-                  required
-                  value={username}
-                  placeholder={t.access.createUserUsernamePlaceholder}
-                  onChange={(e) => setUsername(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="create-user-display-name">{t.access.createUserDisplayName}</Label>
-                <Input
-                  id="create-user-display-name"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="create-user-email">{t.access.createUserEmail}</Label>
-                <Input id="create-user-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="create-user-role">{t.access.colRole}</Label>
-                <AppSelect
-                  id="create-user-role"
-                  layout="field"
-                  value={role}
-                  ariaLabel={t.access.colRole}
-                  onValueChange={setRole}
-                  options={[...roleOptions]}
-                />
-              </div>
-              <label className="inline-flex items-center gap-2 text-xs text-[var(--app-fg)] cursor-pointer">
-                <Switch
-                  checked={!disabled}
-                  aria-label={t.access.colStatus}
-                  onCheckedChange={(enabled) => setDisabled(!enabled)}
-                />
-                <span>{disabled ? t.access.disabled : t.access.enabled}</span>
-              </label>
+        <DialogBody>
+          <form id="create-user-form" onSubmit={handleSubmit} className="space-y-3.5">
+            <div className="space-y-1.5">
+              <Label htmlFor="create-user-username">{t.access.createUserUsername}</Label>
+              <Input
+                id="create-user-username"
+                required
+                value={username}
+                placeholder={t.access.createUserUsernamePlaceholder}
+                onChange={(e) => setUsername(e.target.value)}
+              />
             </div>
-          </DialogBody>
+            <div className="space-y-1.5">
+              <Label htmlFor="create-user-display-name">{t.access.createUserDisplayName}</Label>
+              <Input
+                id="create-user-display-name"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="create-user-email">{t.access.createUserEmail}</Label>
+              <Input id="create-user-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="create-user-role">{t.access.colRole}</Label>
+              <AppSelect
+                id="create-user-role"
+                layout="field"
+                value={role}
+                ariaLabel={t.access.colRole}
+                onValueChange={setRole}
+                options={[...roleOptions]}
+              />
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs text-[var(--app-fg)] cursor-pointer">
+              <Switch
+                checked={!disabled}
+                aria-label={t.access.colStatus}
+                onCheckedChange={(enabled) => setDisabled(!enabled)}
+              />
+              <span>{disabled ? t.access.disabled : t.access.enabled}</span>
+            </label>
+          </form>
+        </DialogBody>
 
-          <DialogFooter sticky>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              {t.status.cancel}
-            </Button>
-            <Button
-              type="submit"
-              disabled={!username.trim() || createMut.isPending}
-              data-testid="create-user-submit-btn"
-            >
-              <UserPlus className="h-3.5 w-3.5" />
-              <span>{createMut.isPending ? t.access.createUserSubmitting : t.access.createUserSubmit}</span>
-            </Button>
-          </DialogFooter>
-        </form>
+        <DialogFooter sticky>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            {t.status.cancel}
+          </Button>
+          <Button
+            type="submit"
+            form="create-user-form"
+            disabled={!username.trim() || createMut.isPending}
+            data-testid="create-user-submit-btn"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            <span>{createMut.isPending ? t.access.createUserSubmitting : t.access.createUserSubmit}</span>
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

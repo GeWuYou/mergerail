@@ -435,27 +435,37 @@ func (e *Engine) openAndActivateCandidatePR(
 	batchRow.LastError = ""
 	batchRow.StateEnteredAt = startedAt
 	batchRow.UpdatedAt = startedAt
-	if err := e.store.UpdateBatch(ctx, batchRow); err != nil {
-		e.logger.Warn("persist created candidate PR failed", "repo", fullName, "batch", batchRow.ID, "error", err)
-		return true
-	}
 
+	ref := domain.FormatCandidateRef(batchRow.ID)
+	prStr := strconv.Itoa(batchPR.Number)
+	transitions := make([]batchMemberTransition, 0, len(includedPRs))
 	for _, prNum := range includedPRs {
 		if it, ok := candByPR[prNum]; ok {
+			prev := it.State
 			it.BatchID = batchRow.ID
 			it.BaseSHA = baseSHA
 			if it.PromotedAt.IsZero() {
 				it.PromotedAt = startedAt
 			}
 			it.CIStartedAt = startedAt
-			it.LastCISummary = fmt.Sprintf("[%s] Waiting for batch PR #%d CI", domain.FormatCandidateRef(batchRow.ID), batchPR.Number)
+			it.LastCISummary = fmt.Sprintf("[%s] Waiting for batch PR #%d CI", ref, batchPR.Number)
 			it.LastCISummaryKey = "ci.batch_waiting_ci"
-			it.LastCISummaryParams = map[string]string{"ref": domain.FormatCandidateRef(batchRow.ID), "pr": strconv.Itoa(batchPR.Number)}
+			it.LastCISummaryParams = map[string]string{"ref": ref, "pr": prStr}
 			it.LastCIURL = batchPR.HTMLURL
-			e.transitionLocalized(ctx, &it, domain.StateWaitingCI, domain.QueueEventBatchCreated,
-				fmt.Sprintf("Included in %s (PR #%d @ %s)", domain.FormatCandidateRef(batchRow.ID), batchPR.Number, shortSHA(buildRes.BatchHeadSHA)),
-				"event_msg.batch_created", map[string]string{"ref": domain.FormatCandidateRef(batchRow.ID), "pr": strconv.Itoa(batchPR.Number), "sha": shortSHA(buildRes.BatchHeadSHA)})
+			transitions = append(transitions, batchMemberTransition{
+				item:      it,
+				prevState: prev,
+				nextState: domain.StateWaitingCI,
+				kind:      domain.QueueEventBatchCreated,
+				msg:       fmt.Sprintf("Included in %s (PR #%d @ %s)", ref, batchPR.Number, shortSHA(buildRes.BatchHeadSHA)),
+				msgKey:    "event_msg.batch_created",
+				msgParams: map[string]string{"ref": ref, "pr": prStr, "sha": shortSHA(buildRes.BatchHeadSHA)},
+			})
 		}
+	}
+	if err := e.commitBatchAndMemberTransitions(ctx, batchRow, transitions); err != nil {
+		e.logger.Warn("persist created candidate PR failed", "repo", fullName, "batch", batchRow.ID, "error", err)
+		return true
 	}
 
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{

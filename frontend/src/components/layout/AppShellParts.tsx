@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ACCENT_SWATCHES, Badge, Button, Tooltip } from '@gewuyou/gkit-ui'
 import { ArrowUpCircle, Check, Monitor, Moon, Pause, Play, Sun } from 'lucide-react'
@@ -14,12 +15,14 @@ export function SidebarBrandSlot({
   hasUpdate,
   latestTag,
   onOpenUpdateModal,
+  onGuardedLinkClick,
 }: {
   collapsed: boolean
   displayVersion: string
   hasUpdate: boolean
   latestTag?: string
   onOpenUpdateModal: () => void
+  onGuardedLinkClick?: (to: string, e: MouseEvent<HTMLAnchorElement>) => void
 }) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
@@ -30,6 +33,7 @@ export function SidebarBrandSlot({
         <Link
           to="/"
           aria-label={`${t.brand} - ${t.nav.dashboard}`}
+          onClick={(e) => onGuardedLinkClick?.('/', e)}
           className="group relative flex items-center justify-center rounded-xl p-1.5 hover:bg-[var(--app-surface-muted)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
         >
           <BrandMark className="h-9 w-9 rounded-[10px] shadow-2xs group-hover:scale-[1.04] transition-transform" />
@@ -43,6 +47,7 @@ export function SidebarBrandSlot({
       <Link
         to="/"
         aria-label={`${t.brand} - ${t.nav.dashboard}`}
+        onClick={(e) => onGuardedLinkClick?.('/', e)}
         className="group relative h-9 w-9 shrink-0 rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
       >
         <BrandMark className="h-9 w-9 rounded-[10px] shadow-2xs group-hover:scale-[1.04] transition-transform" />
@@ -50,6 +55,7 @@ export function SidebarBrandSlot({
       <div className="min-w-0 flex-1">
         <Link
           to="/"
+          onClick={(e) => onGuardedLinkClick?.('/', e)}
           className="flex items-center min-h-6 text-sm font-semibold tracking-tight text-[var(--app-fg)] hover:text-[var(--app-primary-text)] truncate leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] rounded"
         >
           {t.brand}

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useMemo, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { AppNotificationDrawer, Button, type AppNotificationItem } from '@gewuyou/gkit-ui'
+import { AppNotificationDrawer, Button, useUnsavedChanges, type AppNotificationItem } from '@gewuyou/gkit-ui'
 import { ExternalLink } from 'lucide-react'
 import { api } from '@/api/client'
 import { getEventMeta } from '@/lib/eventMeta'
@@ -21,10 +21,34 @@ export function NotificationCenterDrawer() {
     markNotificationItemRead,
   } = useUIStore()
   const t = getMessages(locale)
+  const location = useLocation()
   const navigate = useNavigate()
+  const { hasUnsavedChanges, confirmNavigation } = useUnsavedChanges()
   const { can } = useAuthCapabilities()
   const canReadEvents = can('events.read')
   const [unreadOnly, setUnreadOnly] = useState(false)
+
+  const navigateGuarded = useCallback(
+    (to: string) => {
+      const current = `${location.pathname}${location.search}`
+      if (to === current) {
+        setNotificationsOpen(false)
+        return
+      }
+      if (!hasUnsavedChanges) {
+        setNotificationsOpen(false)
+        navigate(to)
+        return
+      }
+      void confirmNavigation().then((ok) => {
+        if (ok) {
+          setNotificationsOpen(false)
+          navigate(to)
+        }
+      })
+    },
+    [confirmNavigation, hasUnsavedChanges, location.pathname, location.search, navigate, setNotificationsOpen],
+  )
 
   const { data } = useQuery({
     queryKey: ['notifications-recent-events'],
@@ -44,6 +68,12 @@ export function NotificationCenterDrawer() {
     return events.map((ev) => {
       const meta = getEventMeta(ev.kind, locale)
       const message = resolveLocalizedMessage(ev.message_key, ev.message_params, ev.message, locale)
+      const hasPrTarget = Boolean(ev.repo_full_name) && ev.pr_number > 0
+      const targetUrl = hasPrTarget
+        ? `/queues?inspect_repo=${encodeURIComponent(ev.repo_full_name)}&pr=${ev.pr_number}`
+        : ev.repo_full_name
+          ? `/events?repo=${encodeURIComponent(ev.repo_full_name)}`
+          : '/events'
       return {
         id: ev.id,
         title: (
@@ -57,9 +87,23 @@ export function NotificationCenterDrawer() {
         read: isNotificationEventRead(ev, cutoffMs, readIdSet),
         tone: meta.tone,
         category: meta.label,
+        actionLabel: hasPrTarget ? t.notifications.inspectPr : t.notifications.openEvents,
+        onAction: () => {
+          markNotificationItemRead(ev.id)
+          navigateGuarded(targetUrl)
+        },
       }
     })
-  }, [cutoffMs, events, locale, readIdSet])
+  }, [
+    cutoffMs,
+    events,
+    locale,
+    markNotificationItemRead,
+    navigateGuarded,
+    readIdSet,
+    t.notifications.inspectPr,
+    t.notifications.openEvents,
+  ])
 
   const latestEventAt = useMemo(() => {
     let maxMs = 0
@@ -74,32 +118,13 @@ export function NotificationCenterDrawer() {
     return latestIso
   }, [events])
 
-  useEffect(() => {
-    if (!notificationsOpen || typeof document === 'undefined') return
-    const syncListTestId = () => {
-      const drawerBody = document.querySelector('.mergerail-notification-drawer [data-slot="dialog-body"]')
-      if (!drawerBody) return false
-      const firstList = drawerBody.querySelector('ul')
-      const wrapper = firstList?.closest('.space-y-4')
-      if (wrapper) {
-        wrapper.setAttribute('data-testid', 'notification-center-list')
-        return true
-      }
-      return false
-    }
-    if (syncListTestId()) return
-    const frame = window.requestAnimationFrame(() => {
-      syncListTestId()
-    })
-    return () => window.cancelAnimationFrame(frame)
-  }, [notificationsOpen, items, unreadOnly])
-
   return (
     <AppNotificationDrawer
       open={notificationsOpen}
       onOpenChange={setNotificationsOpen}
       side="right"
       size="md"
+      listTestId="notification-center-list"
       className="mergerail-notification-drawer"
       title={t.notifications.title}
       description={t.notifications.description}
@@ -112,15 +137,7 @@ export function NotificationCenterDrawer() {
       onMarkAllRead={() => markNotificationsRead(latestEventAt ?? new Date().toISOString())}
       footer={
         <div className="flex w-full items-center justify-end gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              setNotificationsOpen(false)
-              navigate('/events')
-            }}
-          >
+          <Button type="button" size="sm" variant="outline" onClick={() => navigateGuarded('/events')}>
             <span>{t.notifications.viewAllEvents}</span>
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>

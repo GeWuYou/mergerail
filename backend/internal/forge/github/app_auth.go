@@ -141,7 +141,7 @@ func (p *AppTokenProvider) exchangeInstallationToken(ctx context.Context, jwtStr
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg := extractErrorMessage(raw, resp.Status)
-		return "", time.Time{}, classifyHTTPError("github", http.MethodPost, "/app/installations/access_tokens", resp.StatusCode, msg)
+		return "", time.Time{}, classifyHTTPError("github", http.MethodPost, "/app/installations/access_tokens", resp.StatusCode, resp.Header, msg)
 	}
 	var res struct {
 		Token     string `json:"token"`

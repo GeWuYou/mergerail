@@ -283,7 +283,11 @@ func (s *Service) FinishPasskeyLogin(
 	}
 
 	now := s.now()
-	s.recordPasskeyLoginUsage(ctx, *matchedUser, *matchedPK, verifiedCred, string(matchedHandle), ip, now)
+	cloneBlocked := verifiedCred != nil && verifiedCred.Authenticator.CloneWarning && matchedPK.SignCount > 0
+	s.recordPasskeyLoginUsage(ctx, *matchedUser, *matchedPK, verifiedCred, string(matchedHandle), ip, now, cloneBlocked)
+	if cloneBlocked {
+		return TokenPair{}, domain.ErrUnauthorized
+	}
 	_ = s.store.TouchUserLastLogin(ctx, matchedUser.ID, now)
 
 	pair, err := s.issueDualTokenSession(ctx, *matchedUser, "passkey", userAgent, ip)
@@ -340,6 +344,7 @@ func (s *Service) recordPasskeyLoginUsage(
 	userHandle string,
 	ip string,
 	now time.Time,
+	blocked bool,
 ) {
 	if verifiedCred == nil {
 		return
@@ -363,20 +368,26 @@ func (s *Service) recordPasskeyLoginUsage(
 	if !verifiedCred.Authenticator.CloneWarning {
 		return
 	}
+	auditResult := domain.AuditResultSuccess
+	summary := fmt.Sprintf("Passkey %q triggered authenticator clone warning during sign-in", pk.Name)
+	if blocked {
+		auditResult = domain.AuditResultDenied
+		summary = fmt.Sprintf("Rejected passkey %q sign-in due to authenticator clone warning", pk.Name)
+	}
 	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
 		Category:      domain.AuditCategoryAuth,
 		Action:        domain.AuditActionPasskeyCloneWarning,
-		Result:        domain.AuditResultSuccess,
+		Result:        auditResult,
 		ActorType:     domain.AuditActorSystem,
 		ActorID:       user.ID,
 		ActorName:     user.Username,
 		TargetType:    "passkey",
 		TargetID:      pk.ID,
 		IPAddress:     ip,
-		Summary:       fmt.Sprintf("Passkey %q triggered authenticator clone warning during sign-in", pk.Name),
+		Summary:       summary,
 		SummaryKey:    "audit_summary.passkey_clone_warning",
 		SummaryParams: map[string]string{"name": pk.Name},
-		MetadataJSON:  MarshalAuditMetadata(map[string]any{"passkey_id": pk.ID, "name": pk.Name, "sign_count": verifiedCred.Authenticator.SignCount, "clone_warning": true}),
+		MetadataJSON:  MarshalAuditMetadata(map[string]any{"passkey_id": pk.ID, "name": pk.Name, "sign_count": verifiedCred.Authenticator.SignCount, "clone_warning": true, "blocked": blocked}),
 	})
 }
 

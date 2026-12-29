@@ -254,6 +254,9 @@ func evaluateVerifiedChecks(
 
 	var successURL string
 	for _, pattern := range required {
+		if isQuarantinedCheck(eff, pattern, "", now) {
+			continue
+		}
 		eval, urlStr, verified, err := evaluateVerifiedContext(ctx, client, owner, repo, pattern, byContext, runs, observedAt, eff, now)
 		if err != nil {
 			return CheckEvaluation{}, err
@@ -294,6 +297,9 @@ func evaluateVerifiedContext(
 	now time.Time,
 ) (CheckEvaluation, string, bool, error) {
 	if st, ok := findStatus(byContext, pattern); ok {
+		if isQuarantinedCheck(eff, pattern, st.Context, now) {
+			return CheckEvaluation{}, st.TargetURL, true, nil
+		}
 		eval, urlStr, matched, verified, err := verifyStatusAgainstRuns(ctx, client, owner, repo, pattern, st, runs)
 		if err != nil || matched {
 			return eval, urlStr, verified, err

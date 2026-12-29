@@ -32,6 +32,11 @@ export function buildRepoOverrideColumns({
       sortable: true,
       render: (ov) => (
         <div className="flex flex-wrap gap-1.5">
+          {ov.red_main_paused && (
+            <Badge variant="danger" dot>
+              {t.queues.redMainPausedBadge}
+            </Badge>
+          )}
           {ov.paused ? (
             <Badge variant="warning" dot>
               {t.status.paused}
@@ -98,9 +103,13 @@ export function buildRepoOverrideColumns({
               {t.p1.policies.rulesCount.replace('{count}', String(ov.rules!.length))}
             </Badge>
           )}
-          {!(ov.lanes?.length || ov.freeze_windows?.length || ov.rules?.length) && (
-            <span className="text-[var(--app-fg-faint)]">—</span>
-          )}
+          {!(
+            (ov.require_codeowners_approval !== null && ov.require_codeowners_approval !== undefined) ||
+            (ov.auto_pause_on_red_main !== null && ov.auto_pause_on_red_main !== undefined) ||
+            ov.lanes?.length ||
+            ov.freeze_windows?.length ||
+            ov.rules?.length
+          ) && <span className="text-[var(--app-fg-faint)]">—</span>}
         </div>
       ),
     },

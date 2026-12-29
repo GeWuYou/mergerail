@@ -106,6 +106,11 @@ func (e *Engine) finalizeBatchMember(
 	if tracked && it.BatchID == batch.ID {
 		it.ForceSerial = false
 		it.MergedByQueue = true
+		effectiveMergeSHA := strings.TrimSpace(pr.MergeCommitSHA)
+		if effectiveMergeSHA == "" {
+			effectiveMergeSHA = strings.TrimSpace(commitSHA)
+		}
+		it.MergeCommitSHA = effectiveMergeSHA
 		clearItemLastError(&it)
 		if !e.transitionLocalized(ctx, &it, domain.StateMerged, domain.QueueEventMerged,
 			fmt.Sprintf("Merged PR #%d via %s (batch_pr=#%d, sha=%s)", prNum, domain.FormatCandidateRef(batch.ID), batch.BatchPRNumber, shortSHA(commitSHA)),
@@ -304,21 +309,31 @@ func (e *Engine) finishBatchAbort(ctx context.Context, owner, repo string, batch
 	setBatchLastError(&batch, reason, "queue_err.raw_detail", rawDetailParams(reason))
 	batch.CompletedAt = now
 	batch.UpdatedAt = now
+	transitions := make([]batchMemberTransition, 0, len(batch.MemberPRs))
 	for _, prNum := range batch.MemberPRs {
 		if it, ok := itemByPR[prNum]; ok && it.BatchID == batch.ID {
+			prev := it.State
 			it.BatchID = ""
 			if forceSerial {
 				it.ForceSerial = true
 			}
-			if !e.transitionLocalized(ctx, &it, domain.StateQueued, domain.QueueEventBatchAborted, reason, "event_msg.batch_aborted", map[string]string{"reason": reason}) {
-				return false
-			}
-			itemByPR[prNum] = it
+			transitions = append(transitions, batchMemberTransition{
+				item:      it,
+				prevState: prev,
+				nextState: domain.StateQueued,
+				kind:      domain.QueueEventBatchAborted,
+				msg:       reason,
+				msgKey:    "event_msg.batch_aborted",
+				msgParams: map[string]string{"reason": reason},
+			})
 		}
 	}
-	if err := e.store.UpdateBatch(ctx, batch); err != nil {
+	if err := e.commitBatchAndMemberTransitions(ctx, batch, transitions); err != nil {
 		e.logger.Warn("persist aborted candidate failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return false
+	}
+	for _, tr := range transitions {
+		itemByPR[tr.item.PRNumber] = tr.item
 	}
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName:  batch.RepoFullName,
@@ -376,11 +391,7 @@ func (e *Engine) fallbackBatch(
 		}
 		useBisect = e.applyFallbackBisectCap(batch, strategy)
 	}
-	if !e.requeueFallbackMembers(ctx, owner, repo, eff, batch, itemByPR, retryOnTimeout, strategy, useBisect, reason, ciURL) {
-		return
-	}
-	if err := e.store.UpdateBatch(ctx, batch); err != nil {
-		e.logger.Warn("persist candidate fallback failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+	if !e.commitFallbackBatchAndMembers(ctx, owner, repo, eff, batch, itemByPR, retryOnTimeout, strategy, useBisect, reason, ciURL) {
 		return
 	}
 	ref := domain.FormatCandidateRef(batch.ID)
@@ -447,41 +458,6 @@ func (e *Engine) fallbackSingleMemberBatch(
 	if err := e.store.UpdateBatch(ctx, batch); err != nil {
 		e.logger.Warn("persist failed single candidate", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 	}
-}
-
-func (e *Engine) requeueFallbackMembers(
-	ctx context.Context, owner, repo string,
-	eff domain.EffectivePolicy, batch domain.QueueBatch,
-	itemByPR map[int]domain.QueueItem,
-	retryOnTimeout bool,
-	strategy string, useBisect bool, reason, ciURL string,
-) bool {
-	ref := domain.FormatCandidateRef(batch.ID)
-	prs := formatPRList(batch.MemberPRs)
-	for _, prNum := range batch.MemberPRs {
-		it, ok := itemByPR[prNum]
-		if !ok || it.BatchID != batch.ID {
-			continue
-		}
-		it.BatchID = ""
-		if !useBisect && !retryOnTimeout {
-			it.ForceSerial = true
-		}
-		msg := fmt.Sprintf("Candidate %s failed CI; falling back to %s isolation (%s)", ref, strategy, reason)
-		msgKey := "event_msg.batch_fallback"
-		msgParams := map[string]string{"ref": ref, "prs": prs, "reason": reason, "strategy": strategy}
-		if retryOnTimeout {
-			msg = fmt.Sprintf("Candidate %s (%s) CI timed out (%s); requeuing for retry without bisecting", ref, prs, reason)
-			msgKey = "event_msg.batch_timeout_retry"
-			msgParams = map[string]string{"ref": ref, "prs": prs, "reason": reason}
-		}
-		if !e.transitionLocalized(ctx, &it, domain.StateQueued, domain.QueueEventBatchFallback, msg, msgKey, msgParams) {
-			return false
-		}
-		itemByPR[prNum] = it
-		e.postBatchFallbackComment(ctx, owner, repo, eff, batch, prNum, retryOnTimeout, useBisect, reason, ciURL)
-	}
-	return true
 }
 
 func (e *Engine) postBatchFallbackComment(

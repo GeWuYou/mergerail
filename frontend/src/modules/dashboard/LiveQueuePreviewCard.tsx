@@ -247,7 +247,7 @@ export function LiveQueuePreviewCard({
                         locale,
                       )}
                     </span>
-                    <div className="flex items-center gap-3 shrink-0 tabular-nums">
+                    <div className="flex flex-wrap items-center gap-3 tabular-nums">
                       <span className="inline-flex items-center gap-1">
                         <Clock className="h-3.5 w-3.5 text-[var(--app-fg-faint)]" />
                         {formatElapsedSince(q.active_head.state_entered_at, nowMs)}

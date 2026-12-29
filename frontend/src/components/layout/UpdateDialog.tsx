@@ -108,14 +108,16 @@ export function UpdateDialog() {
   useEffect(() => {
     if (!updateModalOpen) {
       cleanupInitializedForOpenRef.current = false
-      resetController()
+      if (!watchingTarget && !upgradedReady) {
+        resetController()
+      }
       return
     }
     if (!cleanupInitializedForOpenRef.current && typeof info?.cleanup_old_artifacts === 'boolean') {
       setCleanupOldArtifacts(info.cleanup_old_artifacts)
       cleanupInitializedForOpenRef.current = true
     }
-  }, [updateModalOpen, info?.cleanup_old_artifacts, resetController])
+  }, [updateModalOpen, info?.cleanup_old_artifacts, resetController, upgradedReady, watchingTarget])
 
   const activeOp = info?.operation
   const operationRunning = Boolean(watchingTarget) || isRunningState(activeOp?.state)

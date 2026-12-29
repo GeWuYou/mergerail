@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -27,7 +28,7 @@ func (c *Client) ListOpenPulls(ctx context.Context, owner, repo string) ([]forge
 		}
 		for _, pr := range batch {
 			converted := toPR(pr)
-			c.populateMergeBase(ctx, owner, repo, &converted)
+			c.populateMergeBaseCachedOnly(owner, repo, &converted)
 			out = append(out, converted)
 		}
 		if len(batch) < perPage {
@@ -47,6 +48,25 @@ func (c *Client) GetPull(ctx context.Context, owner, repo string, number int) (f
 	converted := toPR(pr)
 	c.populateMergeBase(ctx, owner, repo, &converted)
 	return converted, nil
+}
+
+func (c *Client) populateMergeBaseCachedOnly(owner, repo string, pr *forge.PullRequest) {
+	if pr == nil || pr.Merged || pr.MergeBase != "" {
+		return
+	}
+	baseSHA := strings.TrimSpace(pr.BaseSHA)
+	headSHA := strings.TrimSpace(pr.HeadSHA)
+	if baseSHA == "" || headSHA == "" {
+		return
+	}
+	if strings.EqualFold(baseSHA, headSHA) {
+		pr.MergeBase = baseSHA
+		return
+	}
+	cacheKey := strings.ToLower(owner+"/"+repo) + "\x00" + strings.ToLower(baseSHA) + "\x00" + strings.ToLower(headSHA)
+	if cached, ok := c.mergeBaseCache.Get(cacheKey); ok {
+		pr.MergeBase = cached
+	}
 }
 
 func (c *Client) populateMergeBase(ctx context.Context, owner, repo string, pr *forge.PullRequest) {
@@ -92,6 +112,9 @@ func (c *Client) UpdatePullBranch(ctx context.Context, owner, repo string, numbe
 	status, msg, err := c.doRaw(ctx, http.MethodPut, p, map[string]any{}, nil)
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, domain.ErrRateLimited) {
+		return err
 	}
 	switch status {
 	case http.StatusConflict:
@@ -178,6 +201,9 @@ func mapGitHubMergeMethod(method string) string {
 }
 
 func classifyMergeError(status int, msg string, err error) error {
+	if errors.Is(err, domain.ErrRateLimited) {
+		return err
+	}
 	if status == 0 || status == http.StatusRequestTimeout || status >= 500 {
 		return fmt.Errorf("%w: %w", domain.ErrMergeOutcomeUnknown, err)
 	}

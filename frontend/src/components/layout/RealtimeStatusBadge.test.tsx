@@ -23,7 +23,7 @@ describe('RealtimeStatusBadge paused state and 1-click resume', () => {
     const invalidateSpy = vi.spyOn(client, 'invalidateQueries')
 
     useUIStore.getState().setRealtimePaused(true)
-    useUIStore.getState().bufferRealtimeTopics(['queues', 'overview'])
+    useUIStore.getState().setBufferedTopics(['queues', 'overview'])
 
     render(
       <TooltipProvider>

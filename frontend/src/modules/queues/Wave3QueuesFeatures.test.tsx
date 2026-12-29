@@ -247,6 +247,7 @@ describe('Wave 3 Queues: Saved Views, Bulk Triage, Red-Main Badge, and Revert PR
         base_branch: 'main',
         head_branch: 'feat/release',
         head_sha: 'deadbeef1234567890',
+        merge_commit_sha: 'aa11bb22cc33dd44ee55',
         title: 'feat: release v2',
         state: 'MERGED',
         branch_update_count: 1,
@@ -295,7 +296,7 @@ describe('Wave 3 Queues: Saved Views, Bulk Triage, Red-Main Badge, and Revert PR
 
     await waitFor(() => {
       expect(revertSpy).toHaveBeenCalledWith('acme', 'core', {
-        commit_sha: 'deadbeef1234567890',
+        commit_sha: 'aa11bb22cc33dd44ee55',
         pr_number: 601,
         reason: 'Regression in checkout',
       })

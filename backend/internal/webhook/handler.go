@@ -234,12 +234,11 @@ func (h *Handler) Handle(c *gin.Context) {
 		return
 	}
 
-	storedPayload := redactAndBoundPayload(body)
 	if meta.Event == "ping" || len(body) == 0 {
 		h.recordDelivery(deliveryRecordMeta{
 			deliveryID: meta.DeliveryID, event: meta.Event, eventType: meta.EventType,
 			outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
-			message: "pong", payloadJSON: storedPayload,
+			message: "pong",
 		})
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "pong"})
 		return
@@ -264,7 +263,7 @@ func (h *Handler) Handle(c *gin.Context) {
 		h.recordDelivery(deliveryRecordMeta{
 			deliveryID: meta.DeliveryID, event: event, eventType: parsed.EventType, action: parsed.Action, repo: parsed.RepoName,
 			outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
-			message: "repository not managed", payloadJSON: storedPayload,
+			message: "repository not managed",
 		})
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "repository not managed"})
 		return
@@ -273,7 +272,7 @@ func (h *Handler) Handle(c *gin.Context) {
 		h.recordDelivery(deliveryRecordMeta{
 			deliveryID: meta.DeliveryID, event: event, eventType: parsed.EventType, action: parsed.Action, repo: parsed.RepoName,
 			outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
-			message: "ignored bot self-event", payloadJSON: storedPayload,
+			message: "ignored bot self-event",
 		})
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "ignored bot self-event"})
 		return
@@ -282,12 +281,12 @@ func (h *Handler) Handle(c *gin.Context) {
 		h.recordDelivery(deliveryRecordMeta{
 			deliveryID: meta.DeliveryID, event: event, eventType: parsed.EventType, action: parsed.Action,
 			outcome: "ignored", httpStatus: http.StatusAccepted, startedAt: startedAt,
-			message: "no repository in payload", payloadJSON: storedPayload,
+			message: "no repository in payload",
 		})
 		c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation queued"})
 		return
 	}
-	if h.dispatchPRCommentIfPresent(c, event, meta.DeliveryID, parsed, storedPayload, startedAt) {
+	if h.dispatchPRCommentIfPresent(c, event, meta.DeliveryID, parsed, startedAt) {
 		return
 	}
 	if h.shouldCoalesceBurstDelivery(event, parsed.EventType, parsed.Action, parsed.RepoName, parsed.BurstSHA) {
@@ -298,19 +297,7 @@ func (h *Handler) Handle(c *gin.Context) {
 		c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation coalesced"})
 		return
 	}
-	if h.notifier != nil {
-		h.notifier.NotifyRepo(parsed.Owner, parsed.Repo)
-	}
-	h.logger.Info("webhook accepted",
-		"provider", parsed.Provider, "event", event, "event_type", parsed.EventType,
-		"action", parsed.Action, "repo", parsed.RepoName,
-	)
-	h.recordDelivery(deliveryRecordMeta{
-		deliveryID: meta.DeliveryID, event: event, eventType: parsed.EventType, action: parsed.Action, repo: parsed.RepoName,
-		outcome: "accepted", httpStatus: http.StatusAccepted, startedAt: startedAt,
-		message: "reconciliation queued", payloadJSON: storedPayload,
-	})
-	c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation queued"})
+	h.acceptAndNotifyWebhook(c, meta.DeliveryID, event, parsed, body, startedAt)
 }
 
 func (h *Handler) readAndVerifyBody(c *gin.Context, parser Parser, meta RequestMeta, startedAt time.Time) ([]byte, bool) {
@@ -344,7 +331,6 @@ func (h *Handler) dispatchPRCommentIfPresent(
 	c *gin.Context,
 	event, deliveryID string,
 	parsed ParsedWebhook,
-	storedPayload string,
 	startedAt time.Time,
 ) bool {
 	if parsed.PRComment == nil {
@@ -352,7 +338,7 @@ func (h *Handler) dispatchPRCommentIfPresent(
 			h.recordDelivery(deliveryRecordMeta{
 				deliveryID: deliveryID, event: event, eventType: parsed.EventType, action: parsed.Action, repo: parsed.RepoName,
 				outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
-				message: "ignored non-command PR comment", payloadJSON: storedPayload,
+				message: "ignored non-command PR comment",
 			})
 			c.JSON(http.StatusOK, gin.H{"ok": true, "message": "ignored non-command PR comment"})
 			return true
@@ -363,7 +349,7 @@ func (h *Handler) dispatchPRCommentIfPresent(
 		h.recordDelivery(deliveryRecordMeta{
 			deliveryID: deliveryID, event: event, eventType: parsed.EventType, action: parsed.Action, repo: parsed.RepoName,
 			outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
-			message: "ignored non-command PR comment", payloadJSON: storedPayload,
+			message: "ignored non-command PR comment",
 		})
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "ignored non-command PR comment"})
 		return true
@@ -372,7 +358,7 @@ func (h *Handler) dispatchPRCommentIfPresent(
 		h.recordDelivery(deliveryRecordMeta{
 			deliveryID: deliveryID, event: event, eventType: parsed.EventType, action: parsed.Action, repo: parsed.RepoName,
 			outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
-			message: "duplicate comment delivery", payloadJSON: storedPayload,
+			message: "duplicate comment delivery",
 		})
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "duplicate comment delivery"})
 		return true

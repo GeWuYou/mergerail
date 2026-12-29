@@ -15,6 +15,7 @@ import (
 
 // CreateRepoRevertPR creates a revert branch and Forge pull request reverting a merged commit on defaultBranch.
 func (s *Server) CreateRepoRevertPR(ctx context.Context, request generated.CreateRepoRevertPRRequestObject) (generated.CreateRepoRevertPRResponseObject, error) {
+	extendWriteDeadline(ctx, slowAdminWriteDeadline)
 	fullName := request.Owner + "/" + request.Repo
 	actor, err := s.authorizeRepo(ctx, auth.CapQueuesOperate, fullName)
 	if err != nil {

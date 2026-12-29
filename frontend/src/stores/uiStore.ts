@@ -53,7 +53,6 @@ export interface UIState {
   setRealtimeStatus: (status: RealtimeConnectionStatus) => void
   setRealtimePaused: (paused: boolean) => void
   setBufferedTopics: (topics: readonly RealtimeTopic[]) => void
-  bufferRealtimeTopics: (topics: readonly RealtimeTopic[]) => void
   consumeBufferedTopics: () => RealtimeTopic[]
   showToast: (kind: ToastKind, text: string) => void
 }
@@ -274,14 +273,6 @@ export const useUIStore = create<UIState>((set, get) => ({
   setRealtimeStatus: (realtimeStatus) => set({ realtimeStatus }),
   setRealtimePaused: (realtimePaused) => set({ realtimePaused }),
   setBufferedTopics: (topics) => set({ bufferedTopics: [...new Set(topics)] }),
-  bufferRealtimeTopics: (topics) => {
-    if (topics.length === 0) return
-    set((state) => {
-      const next = new Set(state.bufferedTopics)
-      for (const t of topics) next.add(t)
-      return { bufferedTopics: [...next] }
-    })
-  },
   consumeBufferedTopics: () => {
     const current = get().bufferedTopics
     if (current.length > 0) set({ bufferedTopics: [] })

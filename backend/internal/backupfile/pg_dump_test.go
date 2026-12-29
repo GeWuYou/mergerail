@@ -2,8 +2,15 @@ package backupfile
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"fmt"
 	"io"
+	"math/big"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -181,4 +188,129 @@ exit 2
 	if !strings.Contains(err.Error(), "[REDACTED]") || !strings.Contains(err.Error(), "sslmode=verify-full") {
 		t.Fatalf("expected redacted password and preserved sslmode diagnostic, got %q", err.Error())
 	}
+}
+
+func TestPGDumpPreservesSSLVarsAndOffsiteRestoreVerifiesViaPGRestore(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fake pg_dump/pg_restore script test")
+	}
+
+	tmp := t.TempDir()
+	captureFile := filepath.Join(tmp, "captured-ssl.txt")
+	fakeDump := filepath.Join(tmp, "fake-pg-dump")
+	dumpScript := fmt.Sprintf(`#!/bin/sh
+set -eu
+{
+  printf 'PGSSLROOTCERT=%%s\n' "${PGSSLROOTCERT:-}"
+  printf 'PGSSLCERT=%%s\n' "${PGSSLCERT:-}"
+  printf 'PGSSLKEY=%%s\n' "${PGSSLKEY:-}"
+} > %q
+for arg in "$@"; do
+  case "$arg" in
+    --file=*) printf 'PGDMP-custom-archive\n' > "${arg#--file=}" ;;
+  esac
+done
+`, captureFile)
+	if err := os.WriteFile(fakeDump, []byte(dumpScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	fakeRestore := filepath.Join(tmp, "fake-pg-restore")
+	restoreScript := `#!/bin/sh
+set -eu
+if [ "$1" != "--list" ] || [ ! -s "$2" ]; then
+  echo "invalid pg_restore args" >&2
+  exit 2
+fi
+echo "; Archive created"
+echo "1; 1259 16384 TABLE public queue_items"
+`
+	if err := os.WriteFile(fakeRestore, []byte(restoreScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	caPath, certPath, keyPath := writeTestTLSCerts(t, tmp)
+	t.Setenv("PGSSLROOTCERT", caPath)
+	t.Setenv("PGSSLCERT", certPath)
+	t.Setenv("PGSSLKEY", keyPath)
+
+	mgr, err := NewOffsiteManager(OffsiteConfig{
+		Enabled:        true,
+		Provider:       "local",
+		Endpoint:       filepath.Join(tmp, "offsite"),
+		Prefix:         "pg-backups",
+		EncryptionKey:  "pg-master-key",
+		RetentionCount: 3,
+		StorageDriver:  "postgres",
+		PostgresDSN:    "postgres://mr:pw@db.example:5432/mr?sslmode=verify-full",
+		PGDumpBin:      fakeDump,
+		PGRestoreBin:   fakeRestore,
+	}, nil, tmp, "", nil)
+	if err != nil {
+		t.Fatalf("NewOffsiteManager: %v", err)
+	}
+	pushRes, err := mgr.Push(context.Background())
+	if err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	captured, err := os.ReadFile(captureFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"PGSSLROOTCERT=" + caPath, "PGSSLCERT=" + certPath, "PGSSLKEY=" + keyPath} {
+		if !strings.Contains(string(captured), want) {
+			t.Fatalf("expected %q preserved in pg_dump env, got:\n%s", want, string(captured))
+		}
+	}
+
+	// Verify-only AND staged restore must dispatch to pg_restore --list (not SQLite PRAGMA quick_check).
+	verifyRes, err := mgr.Restore(context.Background(), pushRes.Key, true, "")
+	if err != nil || !verifyRes.VerifiedOnly || verifyRes.QuickCheck != "ok" {
+		t.Fatalf("Restore(verifyOnly=true) failed: res=%+v err=%v", verifyRes, err)
+	}
+	stageRes, err := mgr.Restore(context.Background(), pushRes.Key, false, "")
+	if err != nil || stageRes.VerifiedOnly || !strings.HasSuffix(stageRes.RestoredTo, ".pgdump") {
+		t.Fatalf("Restore(verifyOnly=false) failed: res=%+v err=%v", stageRes, err)
+	}
+}
+
+func writeTestTLSCerts(t *testing.T, dir string) (caPath, certPath, keyPath string) {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "db.example"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	keyDER, err := x509.MarshalECPrivateKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+
+	caPath = filepath.Join(dir, "ca.pem")
+	certPath = filepath.Join(dir, "client.pem")
+	keyPath = filepath.Join(dir, "client.key")
+	if err := os.WriteFile(caPath, certPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(certPath, certPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyPath, keyPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return caPath, certPath, keyPath
 }
