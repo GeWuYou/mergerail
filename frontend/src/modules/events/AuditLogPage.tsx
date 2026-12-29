@@ -312,7 +312,7 @@ export function AuditLogPage() {
             error={isError ? t.dataTable.errorTitle : undefined}
             onRetry={() => void refetch()}
             empty={<EmptyState icon={ScrollText} title={t.events.empty} />}
-            responsiveBreakpoint="lg"
+            responsiveBreakpoint="md"
             expandable={{
               expandedRowKeys: expandedKeys,
               onExpandedRowKeysChange: setExpandedKeys,

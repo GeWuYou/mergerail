@@ -419,7 +419,7 @@ export function SecurityAuditPage() {
             error={isError ? t.dataTable.errorTitle : undefined}
             onRetry={() => void refetch()}
             empty={<EmptyState icon={ShieldCheck} title={t.audit.empty} />}
-            responsiveBreakpoint="lg"
+            responsiveBreakpoint="md"
             mobileCardsTestId="security-audit-mobile-cards"
             renderMobileCard={(rec) => (
               <SecurityAuditMobileCard record={rec} locale={locale} formatTarget={formatAuditTarget} />

@@ -255,7 +255,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
               : undefined
           }
           loading={isLoading && !overridesData}
-          responsiveBreakpoint="lg"
+          responsiveBreakpoint="md"
           error={isError && !overridesData ? t.status.loadFailed : undefined}
           onRetry={() => void refetch()}
           empty={

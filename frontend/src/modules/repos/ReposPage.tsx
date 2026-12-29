@@ -345,7 +345,7 @@ export function ReposPage() {
             error={isError && !data ? t.repos.snapshotLoadFailed : undefined}
             onRetry={() => void refetch()}
             empty={<EmptyState icon={FolderGit2} title={t.repos.empty} />}
-            responsiveBreakpoint="lg"
+            responsiveBreakpoint="md"
             mobileCardsTestId="repos-mobile-cards"
             renderMobileCard={(r) => (
               <RepoMobileCard

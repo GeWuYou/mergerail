@@ -350,7 +350,7 @@ export function QueueHistoryTable({
           error={isError ? t.dataTable.errorTitle : undefined}
           onRetry={() => void refetch()}
           empty={<EmptyState icon={History} title={t.queues.historyEmpty} />}
-          responsiveBreakpoint="lg"
+          responsiveBreakpoint="md"
           mobileCardsTestId="queue-history-mobile-cards"
           renderMobileCard={(item) => (
             <QueueHistoryMobileCard
