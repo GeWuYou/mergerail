@@ -46,6 +46,21 @@ func (s *Store) GetGlobalPolicy(ctx context.Context) (domain.GlobalPolicy, error
 	if p.AuthorPriorityWeights == nil {
 		p.AuthorPriorityWeights = map[string]int{}
 	}
+	if p.PreEnqueueRequiredChecks == nil {
+		p.PreEnqueueRequiredChecks = []string{}
+	}
+	if p.QueueRequiredChecks == nil {
+		p.QueueRequiredChecks = []string{}
+	}
+	if p.RedMainWorkflows == nil {
+		p.RedMainWorkflows = []string{}
+	}
+	if p.CodeownersTeamMembers == nil {
+		p.CodeownersTeamMembers = map[string][]string{}
+	}
+	if strings.TrimSpace(p.PRCommitStatusContext) == "" {
+		p.PRCommitStatusContext = domain.DefaultPRCommitStatusContext
+	}
 	p.Version = version
 	p.UpdatedAt = parseTime(updatedAt)
 	return p, nil

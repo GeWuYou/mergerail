@@ -1,15 +1,15 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Button, Tooltip } from '@gewuyou/gkit-ui'
-import { Bell } from 'lucide-react'
+import { AppNotificationTrigger, Tooltip } from '@gewuyou/gkit-ui'
 import { api } from '@/api/client'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { getMessages } from '@/locales'
-import { useUIStore } from '@/stores/uiStore'
+import { isNotificationEventRead, useUIStore } from '@/stores/uiStore'
 
 export function NotificationCenterTrigger() {
-  const { locale, notificationsOpen, setNotificationsOpen, notificationsLastReadAt } = useUIStore()
+  const { locale, notificationsOpen, setNotificationsOpen, notificationsLastReadAt, notificationsReadIds } =
+    useUIStore()
   const t = getMessages(locale)
   const { can } = useAuthCapabilities()
   const canReadEvents = can('events.read')
@@ -24,36 +24,25 @@ export function NotificationCenterTrigger() {
 
   const unreadCount = useMemo(() => {
     const events = data?.events ?? []
-    if (!notificationsLastReadAt) return events.length
-    const cutoff = Date.parse(notificationsLastReadAt)
-    if (Number.isNaN(cutoff)) return events.length
-    return events.filter((ev) => Date.parse(ev.created_at) > cutoff).length
-  }, [data?.events, notificationsLastReadAt])
+    const parsedCutoff = notificationsLastReadAt ? Date.parse(notificationsLastReadAt) : 0
+    const cutoffMs = Number.isNaN(parsedCutoff) ? 0 : parsedCutoff
+    const readIdSet = new Set(notificationsReadIds)
+    return events.filter((ev) => !isNotificationEventRead(ev, cutoffMs, readIdSet)).length
+  }, [data?.events, notificationsLastReadAt, notificationsReadIds])
 
   if (!canReadEvents) return null
 
   return (
     <Tooltip content={t.notifications.triggerAria} side="bottom">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="relative"
-        aria-label={t.notifications.triggerAria}
-        aria-expanded={notificationsOpen}
-        data-testid="notification-center-trigger"
-        onClick={() => setNotificationsOpen(true)}
-      >
-        <Bell className="h-4 w-4" aria-hidden="true" />
-        {unreadCount > 0 && (
-          <span
-            data-testid="notification-unread-badge"
-            className="absolute -right-0.5 -top-0.5 inline-flex min-w-4 h-4 px-1 items-center justify-center rounded-full bg-[var(--app-primary)] text-[var(--app-on-primary)] text-[10px] font-semibold tabular-nums"
-          >
-            {unreadCount > 9 ? '9+' : unreadCount}
-          </span>
-        )}
-      </Button>
+      <span className="inline-flex" data-testid="notification-center-trigger">
+        <AppNotificationTrigger
+          count={unreadCount}
+          maxCount={9}
+          active={notificationsOpen}
+          label={t.notifications.triggerAria}
+          onOpen={() => setNotificationsOpen(true)}
+        />
+      </span>
     </Tooltip>
   )
 }

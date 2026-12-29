@@ -41,7 +41,8 @@ func (e *Engine) tryStartBatch(
 	if e.tryStartStackedBatch(ctx, owner, repo, repoInfo, eff, reloaded, activeBatches) {
 		return batchAttemptStarted, nil
 	}
-	groups := selectOrderedBatchBaseGroups(eff, reloaded, activeBatches)
+	now := e.now()
+	groups := selectOrderedBatchBaseGroupsAt(eff, reloaded, activeBatches, now)
 	if len(groups) == 0 {
 		return batchAttemptNone, nil
 	}
@@ -49,7 +50,6 @@ func (e *Engine) tryStartBatch(
 		return batchAttemptBlocked, nil
 	}
 
-	now := e.now()
 	commitStyle := eff.EffectiveBatchCommitStyle()
 	waitingBases := make(map[string]bool)
 	for _, g := range groups {

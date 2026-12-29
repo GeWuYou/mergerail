@@ -80,6 +80,19 @@ func newCLIWave3CTestServer(now time.Time) *httptest.Server {
 			var ov generated.RepoOverride
 			_ = json.NewDecoder(r.Body).Decode(&ov)
 			_ = json.NewEncoder(w).Encode(ov)
+		case "POST /api/v1/repos/acme/app/revert":
+			var req generated.CreateRepoRevertRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(generated.CreateRepoRevertResponse{
+				RepoFullName:    "acme/app",
+				BaseBranch:      "main",
+				RevertedSha:     req.CommitSha,
+				RevertBranch:    "revert/pr-42-deadbee",
+				RevertCommitSha: "feedface9999",
+				PrNumber:        88,
+				Title:           "Revert PR #42 (deadbee)",
+			})
 		default:
 			http.NotFound(w, r)
 		}
@@ -111,7 +124,11 @@ func TestCLIWave3CCommandsAndCompletions(t *testing.T) {
 		{"settings backups alias", []string{"settings", "backups", "--verify", "--json"}, `"/data/backups"`},
 		{"diagnose bundle human", []string{"diagnose", "bundle", "--window", "7d", "--repo", "acme/app"}, "redacted=true"},
 		{"policy set preempt-on-urgent", []string{"policy", "set", "--preempt-on-urgent", "true", "--json"}, `"preempt_on_urgent": true`},
+		{"policy set wave3 flags", []string{"policy", "set", "--pr-commit-status-enabled", "true", "--priority-aging-sec-per-point", "300", "--max-preemptions-per-pr", "2", "--json"}, `"priority_aging_sec_per_point": 300`},
 		{"policy repo set preempt-on-urgent", []string{"policy", "repo", "set", "acme/app", "--preempt-on-urgent", "true", "--json"}, `"preempt_on_urgent": true`},
+		{"policy repo set wave3 flags", []string{"policy", "repo", "set", "acme/app", "--auto-pause-on-red-main", "true", "--require-codeowners-approval", "true", "--json"}, `"auto_pause_on_red_main": true`},
+		{"repos revert human", []string{"repos", "revert", "acme/app", "--sha", "deadbeef1234", "--pr", "42", "--reason", "broke main"}, "revert/pr-42-deadbee"},
+		{"repos revert json", []string{"repos", "revert", "acme/app", "--sha", "deadbeef1234", "--json"}, `"revert_branch": "revert/pr-42-deadbee"`},
 	}
 
 	for _, tc := range cases {

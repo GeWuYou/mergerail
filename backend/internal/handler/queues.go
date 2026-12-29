@@ -437,6 +437,7 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName, defaultBranch
 		RepoFullName:   fullName,
 		PoolName:       eff.PoolName,
 		Paused:         eff.Paused,
+		RedMainPaused:  boolPtr(eff.RedMainPaused),
 		DryRun:         eff.DryRun,
 		EnrollmentMode: generated.EnrollmentMode(eff.EffectiveEnrollmentMode()),
 		BatchEnabled:   boolPtr(eff.BatchEnabled),

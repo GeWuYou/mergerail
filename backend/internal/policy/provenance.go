@@ -104,6 +104,8 @@ func ComputePolicyProvenance(
 		provStrField("delete_branch_after_merge", defaults.DeleteBranchAfterMerge, global.DeleteBranchAfterMerge, layers, func(o *domain.RepoOverride) string { return o.DeleteBranchAfterMerge }),
 		provStrField("required_checks_mode", defaults.RequiredChecksMode, global.RequiredChecksMode, layers, func(o *domain.RepoOverride) string { return o.RequiredChecksMode }),
 		provStrSliceField("explicit_required_checks", defaults.ExplicitRequiredChecks, global.ExplicitRequiredChecks, layers, func(o *domain.RepoOverride) []string { return o.ExplicitRequiredChecks }),
+		provStrSliceField("pre_enqueue_required_checks", defaults.PreEnqueueRequiredChecks, global.PreEnqueueRequiredChecks, layers, func(o *domain.RepoOverride) []string { return o.PreEnqueueRequiredChecks }),
+		provStrSliceField("queue_required_checks", defaults.QueueRequiredChecks, global.QueueRequiredChecks, layers, func(o *domain.RepoOverride) []string { return o.QueueRequiredChecks }),
 		provStrField("on_active_push", defaults.OnActivePush, global.OnActivePush, layers, func(o *domain.RepoOverride) string { return o.OnActivePush }),
 		provPtrField("ci_timeout_min", defaults.CITimeoutMin, global.CITimeoutMin, layers, func(o *domain.RepoOverride) *int { return o.CITimeoutMin }),
 		provPtrField("ci_queue_wait_timeout_min", defaults.CIQueueWaitTimeoutMin, global.CIQueueWaitTimeoutMin, layers, func(o *domain.RepoOverride) *int { return o.CIQueueWaitTimeoutMin }),
@@ -116,8 +118,18 @@ func ComputePolicyProvenance(
 		provPtrField("cancel_superseded_main_ci", defaults.CancelSupersededMainCI, global.CancelSupersededMainCI, layers, func(o *domain.RepoOverride) *bool { return o.CancelSupersededMainCI }),
 		provPtrField("cancel_queued_pr_ci", defaults.CancelQueuedPRCI, global.CancelQueuedPRCI, layers, func(o *domain.RepoOverride) *bool { return o.CancelQueuedPRCI }),
 		provPtrField("pr_status_comment_enabled", defaults.PRStatusCommentEnabled, global.PRStatusCommentEnabled, layers, func(o *domain.RepoOverride) *bool { return o.PRStatusCommentEnabled }),
+		provPtrField("pr_commit_status_enabled", defaults.PRCommitStatusEnabled, global.PRCommitStatusEnabled, layers, func(o *domain.RepoOverride) *bool { return o.PRCommitStatusEnabled }),
+		provStrField("pr_commit_status_context", defaults.PRCommitStatusContext, global.PRCommitStatusContext, layers, func(o *domain.RepoOverride) string { return o.PRCommitStatusContext }),
 		provPtrField("pr_commands_enabled", defaults.PRCommandsEnabled, global.PRCommandsEnabled, layers, func(o *domain.RepoOverride) *bool { return o.PRCommandsEnabled }),
 		provPtrField("require_approvals_before_enqueue", defaults.RequireApprovalsBeforeEnqueue, global.RequireApprovalsBeforeEnqueue, layers, func(o *domain.RepoOverride) *bool { return o.RequireApprovalsBeforeEnqueue }),
+		provPtrField("require_codeowners_approval", defaults.RequireCodeownersApproval, global.RequireCodeownersApproval, layers, func(o *domain.RepoOverride) *bool { return o.RequireCodeownersApproval }),
+		provPtrField("dismiss_stale_approvals_on_head_change", defaults.DismissStaleApprovalsOnHeadChange, global.DismissStaleApprovalsOnHeadChange, layers, func(o *domain.RepoOverride) *bool { return o.DismissStaleApprovalsOnHeadChange }),
+		provStringSliceMapField("codeowners_team_members", defaults.CodeownersTeamMembers, global.CodeownersTeamMembers, layers),
+		provPtrField("auto_pause_on_red_main", defaults.AutoPauseOnRedMain, global.AutoPauseOnRedMain, layers, func(o *domain.RepoOverride) *bool { return o.AutoPauseOnRedMain }),
+		provPtrField("auto_resume_on_green_main", defaults.AutoResumeOnGreenMain, global.AutoResumeOnGreenMain, layers, func(o *domain.RepoOverride) *bool { return o.AutoResumeOnGreenMain }),
+		provStrSliceField("red_main_workflows", defaults.RedMainWorkflows, global.RedMainWorkflows, layers, func(o *domain.RepoOverride) []string { return o.RedMainWorkflows }),
+		provPtrField("priority_aging_sec_per_point", defaults.PriorityAgingSecPerPoint, global.PriorityAgingSecPerPoint, layers, func(o *domain.RepoOverride) *int { return o.PriorityAgingSecPerPoint }),
+		provPtrField("max_preemptions_per_pr", defaults.MaxPreemptionsPerPR, global.MaxPreemptionsPerPR, layers, func(o *domain.RepoOverride) *int { return o.MaxPreemptionsPerPR }),
 		provPtrField("auto_ready_skip_failed_ci", defaults.AutoReadySkipFailedCI, global.AutoReadySkipFailedCI, layers, func(o *domain.RepoOverride) *bool { return o.AutoReadySkipFailedCI }),
 		provPtrField("preempt_on_urgent", defaults.PreemptOnUrgent, global.PreemptOnUrgent, layers, func(o *domain.RepoOverride) *bool { return o.PreemptOnUrgent }),
 		provFreezeWindowsField("freeze_windows", defaults.FreezeWindows, global.FreezeWindows, layers),
@@ -312,6 +324,31 @@ func provIntMapField(
 		}
 		if len(l.override.AuthorPriorityWeights) > 0 {
 			val = cloneIntMap(l.override.AuthorPriorityWeights)
+			src = l.source
+		}
+	}
+	return domain.PolicyFieldProvenance{Field: field, Value: val, Source: src}
+}
+
+func provStringSliceMapField(
+	field string,
+	defVal, globVal map[string][]string,
+	layers []overrideLayer,
+) domain.PolicyFieldProvenance {
+	val := domain.CloneStringSliceMap(globVal)
+	if val == nil {
+		val = map[string][]string{}
+	}
+	src := ProvenanceDefault
+	if !domain.StringSliceMapsEqual(defVal, globVal) {
+		src = ProvenanceGlobal
+	}
+	for _, l := range layers {
+		if l.override == nil {
+			continue
+		}
+		if len(l.override.CodeownersTeamMembers) > 0 {
+			val = domain.CloneStringSliceMap(l.override.CodeownersTeamMembers)
 			src = l.source
 		}
 	}

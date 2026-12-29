@@ -39,6 +39,7 @@
   },
   "boundaries": {
     "detectCycles": true,
+    "cycleEdges": "static",
     "ignoreTypeOnlyCycles": true,
     "generatedDirs": ["src/api/generated"],
     "allowedGeneratedImporters": ["src/api/"],
@@ -77,6 +78,12 @@
     "defaultMaxLines": 450,
     "includeExtensions": [".ts", ".tsx"],
     "exemptPrefixes": ["src/api/generated/", "src/locales/"]
+  },
+  "i18n": {
+    "checkPlaceholderParity": true,
+    "forbidInlineLocaleMap": true,
+    "forbidRawApiErrorToast": true,
+    "checkUnusedKeys": false
   },
   "performanceBudget": {
     "requireDist": true,

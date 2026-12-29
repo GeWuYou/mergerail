@@ -1,6 +1,6 @@
 import { Activity, AlertTriangle, Info, PanelRightOpen } from 'lucide-react'
 import type { RunnerProbeScope, RunnerTopologyResponse } from '@/api/client'
-import { AppErrorFeedback, AppHoverPopover, Badge, Button, DomainCard, Skeleton } from '@gewuyou/gkit-ui'
+import { AppErrorFeedback, AppHoverPopover, AppMeter, Badge, Button, DomainCard, Skeleton } from '@gewuyou/gkit-ui'
 import { cn, formatDuration, formatNumber, formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -45,6 +45,17 @@ export function RunnerPulseCard({
   const allRunners = topology?.runners ?? []
   const visibleRunners = allRunners.slice(0, 4)
   const hiddenRunnerCount = Math.max(0, allRunners.length - visibleRunners.length)
+  const onlineCount = topology?.online_count ?? 0
+  const runningJobs = topology?.running_jobs_total ?? 0
+  const waitingJobs = topology?.waiting_jobs_total ?? 0
+  const observedBusyRunners = allRunners.filter((r) => r.online && r.busy).length
+  const busyCount = allRunners.some((r) => r.online)
+    ? Math.min(onlineCount, observedBusyRunners)
+    : Math.min(onlineCount, runningJobs)
+  const utilizationPct =
+    onlineCount > 0 ? Math.min(100, Math.round((busyCount / onlineCount) * 100)) : runningJobs > 0 ? 100 : 0
+  const totalDemand = runningJobs + waitingJobs
+  const queueSaturationPct = totalDemand > 0 ? Math.min(100, Math.round((waitingJobs / totalDemand) * 100)) : 0
 
   return (
     <DomainCard
@@ -138,6 +149,40 @@ export function RunnerPulseCard({
                 {formatDuration(topology?.max_wait_sec ?? 0)}
               </div>
             </div>
+          </div>
+
+          <div
+            data-testid="runner-utilization-meter"
+            className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/30 px-3 py-2.5 space-y-2.5"
+          >
+            <AppMeter
+              value={utilizationPct}
+              min={0}
+              max={100}
+              size="sm"
+              thresholds={{ warn: 70, danger: 90 }}
+              label={t.dashboard.runnerPulseUtilization}
+              valueText={t.dashboard.runnerPulseUtilizationValue
+                .replace('{pct}', String(utilizationPct))
+                .replace('{busy}', String(busyCount))
+                .replace('{online}', String(onlineCount))}
+              formatValue={(val) => `${Math.round(val)}% (${busyCount}/${onlineCount})`}
+            />
+            {totalDemand > 0 && (
+              <AppMeter
+                value={queueSaturationPct}
+                min={0}
+                max={100}
+                size="sm"
+                thresholds={{ warn: 50, danger: 80 }}
+                label={t.dashboard.runnerPulseQueueSaturation}
+                valueText={t.dashboard.runnerPulseQueueSaturationValue
+                  .replace('{pct}', String(queueSaturationPct))
+                  .replace('{waiting}', String(waitingJobs))
+                  .replace('{running}', String(runningJobs))}
+                formatValue={(val) => `${Math.round(val)}% (${waitingJobs}/${totalDemand})`}
+              />
+            )}
           </div>
 
           {visibleRunners.length > 0 && (

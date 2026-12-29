@@ -27,6 +27,7 @@ def _load(name: str, rel_path: str):
 
 
 image_sec = _load("check_image_security", "checks/repository/check_image_security.py")
+helm_chart = _load("check_helm_chart", "checks/repository/check_helm_chart.py")
 registries = _load("validate_shared_asset_registries", "checks/repository/validate_shared_asset_registries.py")
 check_suite = _load("check_suite", "checks/repository/check_suite.py")
 local_val = _load("local_validation", "checks/repository/local_validation.py")
@@ -292,6 +293,53 @@ class LocalValidationTests(unittest.TestCase):
             bad.write_bytes(b"hello\r\n<<<<<<< HEAD\nworld\n")
             findings = local_val.text_findings(root, ["bad.txt"])
             self.assertEqual(len(findings), 2)
+
+
+class HelmChartTests(unittest.TestCase):
+    def test_repo_helm_chart_passes_and_registered_in_governance_suite(self) -> None:
+        self.assertEqual(helm_chart.validate_helm_chart(REPO_ROOT), [])
+        self.assertEqual(helm_chart.main(["--repo-root", str(REPO_ROOT)]), 0)
+        gov_names = [item.name for item in check_suite.groups()["governance"]]
+        self.assertIn("helm-chart", gov_names)
+
+    def test_negative_cases_detect_missing_templates_security_and_neutrality_leaks(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            chart = root / "deployments/helm/mergerail"
+            tpl = chart / "templates"
+            tpl.mkdir(parents=True)
+            (chart / "Chart.yaml").write_text(
+                "apiVersion: v2\nname: mergerail\ntype: application\nversion: 0.1.0\nappVersion: \"0.26.0\"\n",
+                encoding="utf-8",
+            )
+            # Insecure root UID, privilege escalation allowed, missing probes, leaked private repo & token.
+            (chart / "values.yaml").write_text(
+                "replicaCount: 1\n"
+                "image:\n  repository: ghcr.io/gewuyou/private-app\n"
+                "podSecurityContext:\n  runAsNonRoot: false\n  runAsUser: 0\n"
+                "securityContext:\n  allowPrivilegeEscalation: true\n"
+                "forge:\n  url: https://git.internal.ts.net\n"
+                "secrets:\n  forgeToken: ghp_1234567890abcdefghij123456\n",
+                encoding="utf-8",
+            )
+            (tpl / "_helpers.tpl").write_text("{{- define \"x\" }}broken {{ .Values.foo\n", encoding="utf-8")
+
+            codes = {f.code for f in helm_chart.validate_helm_chart(root)}
+            for expected in (
+                "nonroot-required",
+                "nonroot-uid",
+                "no-priv-escalation",
+                "drop-all-caps",
+                "probe-health",
+                "probe-ready",
+                "ha-replicas",
+                "template-missing",
+                "template-braces",
+                "hardcoded-secret",
+                "private-network-host",
+                "downstream-repo-ref",
+            ):
+                self.assertIn(expected, codes)
 
 
 if __name__ == "__main__":

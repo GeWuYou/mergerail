@@ -105,6 +105,24 @@ func wave3CToolDefinitions() []toolDefinition {
 				},
 			},
 		},
+		revertMergeToolDefinition(),
+	}
+}
+
+func revertMergeToolDefinition() toolDefinition {
+	return toolDefinition{
+		Name:        "mq_revert_merge",
+		Description: "Create a revert branch (git revert --no-edit, with -m 1 for merge commits) and open a Forge pull request targeting the repository's default branch.",
+		InputSchema: map[string]any{
+			"type":     "object",
+			"required": []string{"repo", "commit_sha"},
+			"properties": map[string]any{
+				"repo":       map[string]any{"type": "string", "description": "Repository full name (owner/repo)"},
+				"commit_sha": map[string]any{"type": "string", "description": "Commit SHA on default branch to revert"},
+				"pr_number":  map[string]any{"type": "integer", "minimum": 1, "description": "Optional original merged PR number"},
+				"reason":     map[string]any{"type": "string", "description": "Optional operator reason included in revert PR body"},
+			},
+		},
 	}
 }
 
@@ -118,6 +136,7 @@ func (s *Server) callWave3CTool(ctx context.Context, name string, rawArgs json.R
 		"mq_rotate_api_token":          s.callRotateAPIToken,
 		"mq_list_system_backups":       s.callListSystemBackups,
 		"mq_create_diagnostics_bundle": s.callCreateDiagnosticsBundle,
+		"mq_revert_merge":              s.callRevertMerge,
 	}
 	fn, ok := handlers[name]
 	if !ok {
@@ -245,4 +264,30 @@ func (s *Server) callCreateDiagnosticsBundle(ctx context.Context, rawArgs json.R
 		req.Repo = &r
 	}
 	return s.client.CreateDiagnosticsBundle(ctx, req)
+}
+
+func (s *Server) callRevertMerge(ctx context.Context, rawArgs json.RawMessage) (any, error) {
+	var a struct {
+		Repo      string  `json:"repo"`
+		CommitSHA string  `json:"commit_sha"`
+		PRNumber  *int    `json:"pr_number"`
+		Reason    *string `json:"reason"`
+	}
+	if err := json.Unmarshal(rawArgs, &a); err != nil {
+		return nil, err
+	}
+	owner, repo, ok := splitRepo(a.Repo)
+	if !ok {
+		return nil, fmt.Errorf("invalid repo %q: expected owner/repo", a.Repo)
+	}
+	sha := strings.TrimSpace(a.CommitSHA)
+	if sha == "" {
+		return nil, fmt.Errorf("commit_sha is required")
+	}
+	req := generated.CreateRepoRevertRequest{
+		CommitSha: sha,
+		PrNumber:  a.PRNumber,
+		Reason:    a.Reason,
+	}
+	return s.client.CreateRepoRevertPR(ctx, owner, repo, req)
 }

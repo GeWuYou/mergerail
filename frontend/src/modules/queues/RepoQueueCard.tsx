@@ -1,6 +1,6 @@
 import {
+  AlertTriangle,
   CheckCircle2,
-  Clock,
   ExternalLink,
   GitBranch,
   Layers,
@@ -9,18 +9,19 @@ import {
   Pause,
   Play,
   RefreshCw,
+  Undo2,
   XCircle,
 } from 'lucide-react'
 import type { QueueItem, RepoQueueView } from '@/api/client'
 import { Badge, Button } from '@gewuyou/gkit-ui'
 import { formatCandidateRef } from '@/lib/refs'
-import { cn, formatElapsedSince, formatRelativeTime, shortSha } from '@/lib/utils'
+import { cn, shortSha } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
 import { BisectTree, QueueDependencyGraph, SpeculativeTrainGraph } from './BatchTopologyViews'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
-import { RepoQueueWaitingList } from './RepoQueueWaitingList'
+import { LaneBadge, RepoQueueWaitingList, StageElapsedFooter } from './RepoQueueWaitingList'
 
 export function getActiveBatches(item: RepoQueueView) {
   return item.active_batches && item.active_batches.length > 0
@@ -34,64 +35,6 @@ export function isRepoQueueActive(item: RepoQueueView): boolean {
   return getActiveBatches(item).length > 0 || Boolean(item.active_head) || item.items.length > 0
 }
 
-function LaneBadge({ lane, template }: { lane?: string; template: string }) {
-  if (!lane) return null
-  return (
-    <Badge variant={lane === 'shared' ? 'warning' : 'neutral'} className="font-mono">
-      {template.replace('{lane}', lane)}
-    </Badge>
-  )
-}
-
-function StageElapsedFooter({
-  summary,
-  stateEnteredAt,
-  ciTimeoutMin,
-  ciUrl,
-  updatedAt,
-  nowMs,
-  locale,
-}: {
-  summary: string
-  stateEnteredAt?: string
-  ciTimeoutMin?: number
-  ciUrl?: string
-  updatedAt?: string
-  nowMs: number
-  locale: Locale
-}) {
-  const t = getMessages(locale)
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-2 border-t border-[var(--app-border)]/70 text-xs text-[var(--app-fg-muted)] min-w-0">
-      <span className="min-w-0 max-w-full font-mono break-words line-clamp-2 sm:truncate">{summary}</span>
-      <div className="flex min-w-0 max-w-full items-center flex-wrap gap-x-3 gap-y-1.5 tabular-nums">
-        <span className="inline-flex flex-wrap items-center gap-1 min-w-0">
-          <Clock className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
-          <span>{t.queues.stageElapsed}:</span>
-          <strong className="text-[var(--app-fg)]">{formatElapsedSince(stateEnteredAt, nowMs)}</strong>
-          {Boolean(ciTimeoutMin) && (
-            <span className="text-[var(--app-fg-faint)]">
-              ({t.queues.timeoutLimit} {ciTimeoutMin}m)
-            </span>
-          )}
-        </span>
-        {ciUrl && (
-          <a
-            href={ciUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-[var(--app-primary-text)] font-medium hover:underline whitespace-nowrap"
-          >
-            {t.dashboard.viewCI}
-            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-          </a>
-        )}
-        {updatedAt && <span className="whitespace-nowrap">{formatRelativeTime(updatedAt, locale)}</span>}
-      </div>
-    </div>
-  )
-}
-
 export interface RepoQueueCardProps {
   queue: RepoQueueView
   avgLeadSec?: number
@@ -103,6 +46,9 @@ export interface RepoQueueCardProps {
   promotePending?: boolean
   pendingKey?: string | null
   showDag?: boolean
+  selectedWaitingKeys?: ReadonlySet<string>
+  onToggleWaitingSelect?: (key: string, checked: boolean) => void
+  onRevertCommit?: (full: string) => void
   onInspectItem?: (repo: string, pr: number, item?: QueueItem) => void
   onReconcile: (full: string) => void
   onTogglePause: (full: string, paused: boolean) => void
@@ -122,6 +68,9 @@ export function RepoQueueCard({
   promotePending = false,
   pendingKey = null,
   showDag = false,
+  selectedWaitingKeys,
+  onToggleWaitingSelect,
+  onRevertCommit,
   onInspectItem,
   onReconcile,
   onTogglePause,
@@ -153,6 +102,12 @@ export function RepoQueueCard({
               {t.queues.batchBadge}
             </Badge>
           )}
+          {q.red_main_paused && (
+            <Badge variant="danger" dot data-testid="red-main-paused-badge" title={t.queues.redMainPausedHint}>
+              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+              <span>{t.queues.redMainPausedBadge}</span>
+            </Badge>
+          )}
           {q.paused && (
             <Badge variant="warning" dot>
               {t.status.paused}
@@ -161,7 +116,18 @@ export function RepoQueueCard({
           {q.dry_run && <Badge variant="warning">{t.status.dryRun}</Badge>}
         </div>
         {canOperate && (
-          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
+          <div className="flex flex-wrap sm:items-center gap-2 shrink-0">
+            {onRevertCommit && (
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid={`repo-revert-btn-${q.repo_full_name}`}
+                onClick={() => onRevertCommit(q.repo_full_name)}
+              >
+                <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t.queues.revert.repoTrigger}</span>
+              </Button>
+            )}
             <Button size="sm" variant="outline" onClick={() => onReconcile(q.repo_full_name)} disabled={isReconciling}>
               <RefreshCw className={cn('h-3.5 w-3.5', isReconciling && 'animate-spin')} />
               <span>{t.dashboard.reconcile}</span>
@@ -413,6 +379,8 @@ export function RepoQueueCard({
           canOperate={canOperate}
           promotePending={promotePending}
           pendingKey={pendingKey}
+          selectedKeys={selectedWaitingKeys}
+          onToggleSelect={onToggleWaitingSelect}
           onPromote={onPromote}
           onEject={onEject}
           onInspectItem={onInspectItem}

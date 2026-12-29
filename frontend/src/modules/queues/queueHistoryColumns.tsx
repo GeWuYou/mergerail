@@ -12,12 +12,14 @@ export function buildQueueHistoryColumns({
   retryPending,
   renderOutcomeBadges,
   onRetry,
+  onRevert,
 }: {
   locale: Locale
   canOperate: boolean
   retryPending: boolean
   renderOutcomeBadges: (item: QueueHistoryItem) => ReactNode
   onRetry: (item: QueueHistoryItem) => void
+  onRevert: (item: QueueHistoryItem) => void
 }): DataTableColumn<QueueHistoryItem>[] {
   const t = getMessages(locale)
   return [
@@ -115,7 +117,9 @@ export function buildQueueHistoryColumns({
           retryPending={retryPending}
           viewCiLabel={t.dashboard.viewCI}
           retryLabel={t.queues.retry}
+          revertLabel={t.queues.revert.button}
           onRetry={onRetry}
+          onRevert={onRevert}
         />
       ),
     },

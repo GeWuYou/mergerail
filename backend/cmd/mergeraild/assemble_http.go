@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/auth"
@@ -45,7 +46,11 @@ func assembleHTTP(
 	tracer *telemetry.Tracer,
 	errWriter *httpresponse.Writer,
 	logger *slog.Logger,
-) (*http.Server, *webhook.Handler, error) {
+) (*http.Server, *webhook.Handler, *realtime.PGFanout, error) {
+	pgFanout, err := assemblePGRealtimeFanout(ctx, cfg, rtBroker, logger)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("initialize pg realtime fanout: %w", err)
+	}
 	upd := assembleUpdater(cfg, st, settingsMgr, notifier, rtBroker, logger)
 	if eng != nil && rtBroker != nil {
 		eng.WithOnReconciled(func() {
@@ -53,11 +58,11 @@ func assembleHTTP(
 		})
 	}
 	if err := auth.SetTrustedProxies(cfg.TrustedProxies); err != nil {
-		return nil, nil, fmt.Errorf("configure trusted proxies: %w", err)
+		return nil, nil, pgFanout, fmt.Errorf("configure trusted proxies: %w", err)
 	}
 	authSvc, err := assembleAuthService(cfg, st, settingsMgr, logger)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, pgFanout, err
 	}
 	chatopsSvc := assembleChatOps(cfg, eng, st)
 	sloRecorder := metrics.NewSLORecorder()
@@ -109,7 +114,39 @@ func assembleHTTP(
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
-	}, wh, nil
+	}, wh, pgFanout, nil
+}
+
+func assemblePGRealtimeFanout(
+	ctx context.Context,
+	cfg config.Config,
+	rtBroker *realtime.Broker,
+	logger *slog.Logger,
+) (*realtime.PGFanout, error) {
+	if rtBroker == nil || !strings.EqualFold(strings.TrimSpace(cfg.Storage.Driver), "postgres") {
+		return nil, nil
+	}
+	dsn := strings.TrimSpace(cfg.Storage.PostgresDSN)
+	if dsn == "" {
+		return nil, nil
+	}
+	fanout, err := realtime.NewPGFanout(realtime.PGFanoutConfig{
+		DSN:        dsn,
+		Channel:    realtime.DefaultPGFanoutChannel,
+		InstanceID: cfg.Storage.InstanceID,
+		Logger:     logger,
+	}, rtBroker)
+	if err != nil {
+		return nil, err
+	}
+	fanout.Start(ctx)
+	if logger != nil {
+		logger.Info("postgresql LISTEN/NOTIFY realtime fanout enabled",
+			"channel", realtime.DefaultPGFanoutChannel,
+			"instance_id", cfg.Storage.InstanceID,
+		)
+	}
+	return fanout, nil
 }
 
 func assembleChatOps(cfg config.Config, eng *scheduler.Engine, st store.Store) *chatops.Service {

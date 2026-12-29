@@ -651,9 +651,10 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     fireEvent.change(screen.getByLabelText(/Paused \/ Hold Label/i), { target: { value: 'mq:paused' } })
     fireEvent.change(screen.getByLabelText(/Max Active Push Retries/i), { target: { value: '5' } })
     fireEvent.change(screen.getByLabelText(/Explicit Required Checks/i), { target: { value: 'ci / test, ci / lint' } })
-    fireEvent.change(screen.getByLabelText(/Label Priority Weights/i), {
-      target: { value: 'priority/urgent=0\nhotfix=5' },
-    })
+    const priorityEditor = screen.getByTestId('priority-weights-editor')
+    fireEvent.click(within(priorityEditor).getByRole('button', { name: 'Add weight' }))
+    fireEvent.change(within(priorityEditor).getByLabelText('Label 2'), { target: { value: 'hotfix' } })
+    fireEvent.change(within(priorityEditor).getByLabelText('Weight 2'), { target: { value: '5' } })
 
     fireEvent.click(screen.getByRole('button', { name: 'Save Global Policy' }))
     await waitFor(() => {

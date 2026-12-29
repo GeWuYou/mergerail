@@ -235,6 +235,7 @@ func (m *Manager) DeleteRepoOverride(ctx context.Context, repoFullName string) e
 }
 
 // SetRepoPaused toggles the per-repository pause flag cleanly while preserving other override fields.
+// Manual operator pause/resume always clears any red-main circuit-breaker origin flag.
 func (m *Manager) SetRepoPaused(ctx context.Context, repoFullName string, paused bool) error {
 	existing, err := m.store.GetRepoOverride(ctx, repoFullName)
 	if err != nil {
@@ -247,6 +248,32 @@ func (m *Manager) SetRepoPaused(ctx context.Context, repoFullName string, paused
 	ov.Paused = paused
 	p := paused
 	ov.PausedOverride = &p
+	ov.RedMainPaused = false
+	ov.RedMainFailedSHA = ""
+	_, err = m.UpsertRepoOverride(ctx, ov)
+	return err
+}
+
+// SetRepoRedMainPaused toggles the per-repository pause flag on behalf of the red-main circuit breaker,
+// recording paused origin so auto_resume_on_green_main never resumes manually paused repositories.
+func (m *Manager) SetRepoRedMainPaused(ctx context.Context, repoFullName string, paused bool, failedSHA string) error {
+	existing, err := m.store.GetRepoOverride(ctx, repoFullName)
+	if err != nil {
+		return err
+	}
+	ov := domain.RepoOverride{RepoFullName: repoFullName}
+	if existing != nil {
+		ov = *existing
+	}
+	ov.Paused = paused
+	p := paused
+	ov.PausedOverride = &p
+	ov.RedMainPaused = paused
+	if paused {
+		ov.RedMainFailedSHA = strings.TrimSpace(failedSHA)
+	} else {
+		ov.RedMainFailedSHA = ""
+	}
 	_, err = m.UpsertRepoOverride(ctx, ov)
 	return err
 }

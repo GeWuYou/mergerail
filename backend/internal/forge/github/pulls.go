@@ -398,6 +398,7 @@ func toPullReview(r apiPullReview) forge.PullReview {
 		ID:          r.ID,
 		User:        user,
 		State:       state,
+		CommitID:    strings.TrimSpace(r.CommitID),
 		Dismissed:   dismissed,
 		SubmittedAt: parseOptionalRFC3339(r.SubmittedAt),
 	}

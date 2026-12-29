@@ -76,10 +76,50 @@ func (SerialPoolStrategy) SelectNextAt(
 		return ScheduleDecision{Reason: "no eligible queued items"}
 	}
 	sort.Slice(candidates, func(i, j int) bool {
-		return domain.PriorityLess(candidates[i], candidates[j])
+		return PriorityLessEffective(candidates[i], candidates[j], eff, now)
 	})
 	chosen := candidates[0]
 	return ScheduleDecision{Promote: &chosen}
+}
+
+// EffectivePriorityWeight computes a queue item's aged scheduling weight at now.
+// Urgent (<= 0) and manually promoted items preserve their exact weight so operator/urgent
+// priority semantics remain intact. Non-urgent items linearly age down toward weight 1.
+func EffectivePriorityWeight(it domain.QueueItem, eff domain.EffectivePolicy, now time.Time) int {
+	if it.PriorityWeight <= domain.PriorityUrgent {
+		return it.PriorityWeight
+	}
+	if eff.PriorityAgingSecPerPoint <= 0 || it.EnqueuedAt.IsZero() {
+		return it.PriorityWeight
+	}
+	waitSec := int(now.Sub(it.EnqueuedAt).Seconds())
+	if waitSec <= 0 {
+		return it.PriorityWeight
+	}
+	aged := it.PriorityWeight - waitSec/eff.PriorityAgingSecPerPoint
+	return max(1, aged)
+}
+
+// PriorityLessEffective defines deterministic queue ordering using aged priority weights,
+// breaking ties by earlier EnqueuedAt and then lower PRNumber.
+func PriorityLessEffective(a, b domain.QueueItem, eff domain.EffectivePolicy, now time.Time) bool {
+	wa := EffectivePriorityWeight(a, eff, now)
+	wb := EffectivePriorityWeight(b, eff, now)
+	if wa != wb {
+		return wa < wb
+	}
+	if !a.EnqueuedAt.Equal(b.EnqueuedAt) {
+		return a.EnqueuedAt.Before(b.EnqueuedAt)
+	}
+	return a.PRNumber < b.PRNumber
+}
+
+// CanPreemptQueueItem reports whether a queue item is eligible to be preempted again under MaxPreemptionsPerPR.
+func CanPreemptQueueItem(it domain.QueueItem, eff domain.EffectivePolicy) bool {
+	if eff.MaxPreemptionsPerPR <= 0 {
+		return true
+	}
+	return it.PreemptionCount < eff.MaxPreemptionsPerPR
 }
 
 type timedSchedulingStrategy interface {

@@ -140,6 +140,7 @@ func assembleQueue(
 	eng := scheduler.NewEngine(st, fc, pm, buildConflictResolver(cfg, caps, tokenProvider), logger).
 		WithForgeType(cfg.ForgeType).
 		WithForgeURLs(cfg.ForgeURL, cfg.ForgePublicURL).
+		WithPublicURL(cfg.PublicURL).
 		WithPRStatusRepos(cfg.PRStatusRepos).
 		WithSettingsProvider(settingsMgr).
 		WithNotifier(notifier).

@@ -1,7 +1,16 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, Save, Wrench } from 'lucide-react'
 import type { GlobalPolicy } from '@/api/client'
-import { AppCollapsible, Badge, Button, DomainCard, Input, Label, SettingSwitchList, Textarea } from '@gewuyou/gkit-ui'
+import {
+  AppCollapsible,
+  AppKeyValueEditor,
+  Badge,
+  Button,
+  DomainCard,
+  Input,
+  Label,
+  SettingSwitchList,
+} from '@gewuyou/gkit-ui'
 import { cn } from '@/lib/utils'
 import type { getMessages } from '@/locales'
 import { GlobalPolicyHygieneFields } from './GlobalPolicyHygieneFields'
@@ -13,16 +22,16 @@ interface GlobalPolicyAdvancedSectionProps {
   saving: boolean
   explicitChecksText: string
   flakyJobPatternsText: string
-  priorityWeightsText: string
+  priorityWeights: Record<string, string>
   botAuthorsText: string
-  authorPriorityWeightsText: string
+  authorPriorityWeights: Record<string, string>
   t: ReturnType<typeof getMessages>
   onChangeForm: (next: GlobalPolicy) => void
   onChangeExplicitChecks: (value: string) => void
   onChangeFlakyJobPatterns: (value: string) => void
-  onChangePriorityWeights: (value: string) => void
+  onChangePriorityWeights: (value: Record<string, string>) => void
   onChangeBotAuthors: (value: string) => void
-  onChangeAuthorPriorityWeights: (value: string) => void
+  onChangeAuthorPriorityWeights: (value: Record<string, string>) => void
 }
 
 export function GlobalPolicyAdvancedSection({
@@ -32,9 +41,9 @@ export function GlobalPolicyAdvancedSection({
   saving,
   explicitChecksText,
   flakyJobPatternsText,
-  priorityWeightsText,
+  priorityWeights,
   botAuthorsText,
-  authorPriorityWeightsText,
+  authorPriorityWeights,
   t,
   onChangeForm,
   onChangeExplicitChecks,
@@ -229,16 +238,19 @@ export function GlobalPolicyAdvancedSection({
             />
             <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.explicitRequiredChecksHint}</p>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="policy-priority-weights">{t.policies.priorityWeights}</Label>
-            <Textarea
-              id="policy-priority-weights"
-              rows={4}
-              disabled={!canWritePolicies}
-              value={priorityWeightsText}
-              onChange={(e) => onChangePriorityWeights(e.target.value)}
-              placeholder={'priority/urgent=0\npriority/high=10\npriority/low=80'}
-              className="font-mono text-xs"
+          <div className="space-y-1.5" data-testid="priority-weights-editor">
+            <Label>{t.policies.priorityWeights}</Label>
+            <AppKeyValueEditor
+              value={priorityWeights}
+              onChange={onChangePriorityWeights}
+              readOnly={!canWritePolicies}
+              keyLabel={t.wave3.kvLabelKey}
+              valueLabel={t.wave3.kvWeightValue}
+              keyPlaceholder="priority/urgent"
+              valuePlaceholder="0"
+              addLabel={t.wave3.kvAddWeight}
+              emptyLabel={t.wave3.kvEmptyWeights}
+              validateValue={(val) => (/^-?\d+$/.test(val.trim()) ? null : t.wave3.kvIntegerRequired)}
             />
             <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.priorityWeightsHint}</p>
           </div>
@@ -248,7 +260,7 @@ export function GlobalPolicyAdvancedSection({
           form={form}
           canWritePolicies={canWritePolicies}
           botAuthorsText={botAuthorsText}
-          authorPriorityWeightsText={authorPriorityWeightsText}
+          authorPriorityWeights={authorPriorityWeights}
           t={t}
           onChangeForm={onChangeForm}
           onChangeBotAuthors={onChangeBotAuthors}

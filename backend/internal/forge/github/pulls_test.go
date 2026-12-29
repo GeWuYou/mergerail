@@ -191,3 +191,53 @@ func TestMergePullDeletesHeadBranchWhenRequestedForNonForkOnly(t *testing.T) {
 		t.Fatalf("expected fork PR #11 not to delete branch, got %v", deletedRefs)
 	}
 }
+
+func TestListPullReviewsPopulatesCommitID(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/acme/app/pulls/21/reviews", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode([]map[string]any{
+			{
+				"id":           101,
+				"user":         map[string]any{"id": 1, "login": "alice"},
+				"state":        "APPROVED",
+				"commit_id":    "  sha-approved-1  ",
+				"submitted_at": "2026-12-25T10:00:00Z",
+			},
+			{
+				"id":           102,
+				"user":         map[string]any{"id": 2, "login": "bob"},
+				"state":        "CHANGES_REQUESTED",
+				"commit_id":    "sha-changes-2",
+				"submitted_at": "2026-12-25T11:00:00Z",
+			},
+			{
+				"id":           103,
+				"user":         map[string]any{"id": 3, "login": "carol"},
+				"state":        "DISMISSED",
+				"commit_id":    "sha-old-3",
+				"submitted_at": "2026-12-25T12:00:00Z",
+			},
+		})
+	})
+
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	cli := NewClient(server.URL, "gh-tok", server.Client())
+	reviews, err := cli.ListPullReviews(context.Background(), "acme", "app", 21)
+	if err != nil {
+		t.Fatalf("ListPullReviews failed: %v", err)
+	}
+	if len(reviews) != 3 {
+		t.Fatalf("expected 3 reviews, got %d", len(reviews))
+	}
+	if reviews[0].CommitID != "sha-approved-1" || reviews[0].State != "APPROVED" || reviews[0].Dismissed {
+		t.Fatalf("unexpected review[0]: %+v", reviews[0])
+	}
+	if reviews[1].CommitID != "sha-changes-2" || reviews[1].State != "REQUEST_CHANGES" {
+		t.Fatalf("unexpected review[1]: %+v", reviews[1])
+	}
+	if reviews[2].CommitID != "sha-old-3" || !reviews[2].Dismissed {
+		t.Fatalf("unexpected review[2]: %+v", reviews[2])
+	}
+}

@@ -1867,6 +1867,30 @@ type CreateAPITokenResponse struct {
 	Token      APITokenView `json:"token"`
 }
 
+// CreateRepoRevertRequest defines model for CreateRepoRevertRequest.
+type CreateRepoRevertRequest struct {
+	// CommitSha Commit SHA on the default branch to revert
+	CommitSha string `json:"commit_sha"`
+
+	// PrNumber Optional original merged pull request number associated with the commit
+	PrNumber *int `json:"pr_number,omitempty"`
+
+	// Reason Optional operator reason included in the revert pull request body
+	Reason *string `json:"reason,omitempty"`
+}
+
+// CreateRepoRevertResponse defines model for CreateRepoRevertResponse.
+type CreateRepoRevertResponse struct {
+	BaseBranch      string `json:"base_branch"`
+	PrNumber        int    `json:"pr_number"`
+	PrURL           string `json:"pr_url"`
+	RepoFullName    string `json:"repo_full_name"`
+	RevertBranch    string `json:"revert_branch"`
+	RevertCommitSha string `json:"revert_commit_sha"`
+	RevertedSha     string `json:"reverted_sha"`
+	Title           string `json:"title"`
+}
+
 // CreateRoleRequest defines model for CreateRoleRequest.
 type CreateRoleRequest struct {
 	Description *string   `json:"description,omitempty"`
@@ -2086,7 +2110,9 @@ type FrozenIdentifierEntry struct {
 // GlobalPolicy defines model for GlobalPolicy.
 type GlobalPolicy struct {
 	AuthorPriorityWeights              *map[string]int                    `json:"author_priority_weights,omitempty"`
+	AutoPauseOnRedMain                 *bool                              `json:"auto_pause_on_red_main,omitempty"`
 	AutoReadySkipFailedCi              *bool                              `json:"auto_ready_skip_failed_ci,omitempty"`
+	AutoResumeOnGreenMain              *bool                              `json:"auto_resume_on_green_main,omitempty"`
 	BatchCommitStyle                   *GlobalPolicyBatchCommitStyle      `json:"batch_commit_style,omitempty"`
 	BatchEnabled                       *bool                              `json:"batch_enabled,omitempty"`
 	BatchFallbackStrategy              *GlobalPolicyBatchFallbackStrategy `json:"batch_fallback_strategy,omitempty"`
@@ -2102,7 +2128,9 @@ type GlobalPolicy struct {
 	CiFlakyRetryMaxFailedJobs          *int                               `json:"ci_flaky_retry_max_failed_jobs,omitempty"`
 	CiQueueWaitTimeoutMin              *int                               `json:"ci_queue_wait_timeout_min,omitempty"`
 	CiTimeoutMin                       int                                `json:"ci_timeout_min"`
+	CodeownersTeamMembers              *map[string][]string               `json:"codeowners_team_members,omitempty"`
 	DeleteBranchAfterMerge             GlobalPolicyDeleteBranchAfterMerge `json:"delete_branch_after_merge"`
+	DismissStaleApprovalsOnHeadChange  *bool                              `json:"dismiss_stale_approvals_on_head_change,omitempty"`
 	DryRun                             bool                               `json:"dry_run"`
 	Enabled                            bool                               `json:"enabled"`
 	EnrollmentMode                     EnrollmentMode                     `json:"enrollment_mode"`
@@ -2112,19 +2140,27 @@ type GlobalPolicy struct {
 	Labels                             LabelConfig                        `json:"labels"`
 	LaneCarryGreenOnDisjointBase       *bool                              `json:"lane_carry_green_on_disjoint_base,omitempty"`
 	MaxActivePushRetries               int                                `json:"max_active_push_retries"`
+	MaxPreemptionsPerPr                *int                               `json:"max_preemptions_per_pr,omitempty"`
 	MergeMethod                        GlobalPolicyMergeMethod            `json:"merge_method"`
 	Naming                             *NamingTemplates                   `json:"naming,omitempty"`
 	OnActivePush                       GlobalPolicyOnActivePush           `json:"on_active_push"`
 	PrCommandsEnabled                  *bool                              `json:"pr_commands_enabled,omitempty"`
+	PrCommitStatusContext              *string                            `json:"pr_commit_status_context,omitempty"`
+	PrCommitStatusEnabled              *bool                              `json:"pr_commit_status_enabled,omitempty"`
 	PrStatusCommentEnabled             *bool                              `json:"pr_status_comment_enabled,omitempty"`
+	PreEnqueueRequiredChecks           *[]string                          `json:"pre_enqueue_required_checks,omitempty"`
 	PreemptOnUrgent                    *bool                              `json:"preempt_on_urgent,omitempty"`
+	PriorityAgingSecPerPoint           *int                               `json:"priority_aging_sec_per_point,omitempty"`
 	PriorityWeights                    map[string]int                     `json:"priority_weights"`
 	QuarantinedChecks                  *[]QuarantinedCheck                `json:"quarantined_checks,omitempty"`
+	QueueRequiredChecks                *[]string                          `json:"queue_required_checks,omitempty"`
 	ReconcileActiveSec                 int                                `json:"reconcile_active_sec"`
 	ReconcileIdleSec                   int                                `json:"reconcile_idle_sec"`
+	RedMainWorkflows                   *[]string                          `json:"red_main_workflows,omitempty"`
 	RepoAllowlist                      []string                           `json:"repo_allowlist"`
 	RepoDenylist                       []string                           `json:"repo_denylist"`
 	RequireApprovalsBeforeEnqueue      *bool                              `json:"require_approvals_before_enqueue,omitempty"`
+	RequireCodeownersApproval          *bool                              `json:"require_codeowners_approval,omitempty"`
 	RequiredChecksMode                 GlobalPolicyRequiredChecksMode     `json:"required_checks_mode"`
 	Rules                              *[]PolicyRule                      `json:"rules,omitempty"`
 	RunnerBackpressureEnabled          *bool                              `json:"runner_backpressure_enabled,omitempty"`
@@ -2620,13 +2656,18 @@ type PolicyRule struct {
 
 // PolicyRuleActions defines model for PolicyRuleActions.
 type PolicyRuleActions struct {
-	AutoHold       *bool     `json:"auto_hold"`
-	AutoHoldReason *string   `json:"auto_hold_reason,omitempty"`
-	ExtraApprovals *int      `json:"extra_approvals"`
-	FreezeOverride *bool     `json:"freeze_override"`
-	Lane           *string   `json:"lane,omitempty"`
-	PriorityWeight *int      `json:"priority_weight"`
-	RequiredChecks *[]string `json:"required_checks,omitempty"`
+	AutoHold                          *bool                `json:"auto_hold"`
+	AutoHoldReason                    *string              `json:"auto_hold_reason,omitempty"`
+	CodeownersTeamMembers             *map[string][]string `json:"codeowners_team_members"`
+	DismissStaleApprovalsOnHeadChange *bool                `json:"dismiss_stale_approvals_on_head_change"`
+	ExtraApprovals                    *int                 `json:"extra_approvals"`
+	FreezeOverride                    *bool                `json:"freeze_override"`
+	Lane                              *string              `json:"lane,omitempty"`
+	PreEnqueueRequiredChecks          *[]string            `json:"pre_enqueue_required_checks,omitempty"`
+	PriorityWeight                    *int                 `json:"priority_weight"`
+	QueueRequiredChecks               *[]string            `json:"queue_required_checks,omitempty"`
+	RequireCodeownersApproval         *bool                `json:"require_codeowners_approval"`
+	RequiredChecks                    *[]string            `json:"required_checks,omitempty"`
 }
 
 // PolicyRuleExplanation defines model for PolicyRuleExplanation.
@@ -2660,16 +2701,21 @@ type PolicyRulesEvalRequest struct {
 
 // PolicyRulesEvalResponse defines model for PolicyRulesEvalResponse.
 type PolicyRulesEvalResponse struct {
-	AutoHold           bool                    `json:"auto_hold"`
-	AutoHoldReason     *string                 `json:"auto_hold_reason,omitempty"`
-	Explanations       []PolicyRuleExplanation `json:"explanations"`
-	ExtraApprovals     int                     `json:"extra_approvals"`
-	FreezeOverride     *bool                   `json:"freeze_override"`
-	Lane               *string                 `json:"lane,omitempty"`
-	MatchedRules       []string                `json:"matched_rules"`
-	PriorityWeight     *int                    `json:"priority_weight"`
-	RequiredChecks     []string                `json:"required_checks"`
-	ResolvedCodeowners []string                `json:"resolved_codeowners"`
+	AutoHold                          bool                    `json:"auto_hold"`
+	AutoHoldReason                    *string                 `json:"auto_hold_reason,omitempty"`
+	CodeownersTeamMembers             *map[string][]string    `json:"codeowners_team_members,omitempty"`
+	DismissStaleApprovalsOnHeadChange *bool                   `json:"dismiss_stale_approvals_on_head_change"`
+	Explanations                      []PolicyRuleExplanation `json:"explanations"`
+	ExtraApprovals                    int                     `json:"extra_approvals"`
+	FreezeOverride                    *bool                   `json:"freeze_override"`
+	Lane                              *string                 `json:"lane,omitempty"`
+	MatchedRules                      []string                `json:"matched_rules"`
+	PreEnqueueRequiredChecks          *[]string               `json:"pre_enqueue_required_checks,omitempty"`
+	PriorityWeight                    *int                    `json:"priority_weight"`
+	QueueRequiredChecks               *[]string               `json:"queue_required_checks,omitempty"`
+	RequireCodeownersApproval         *bool                   `json:"require_codeowners_approval"`
+	RequiredChecks                    []string                `json:"required_checks"`
+	ResolvedCodeowners                []string                `json:"resolved_codeowners"`
 }
 
 // PolicySimulateRequest defines model for PolicySimulateRequest.
@@ -2855,6 +2901,7 @@ type QueueItem struct {
 	// LastErrorParams Optional key-value interpolation parameters paired with a *_key / *_code localization field.
 	LastErrorParams *LocalizedParams `json:"last_error_params,omitempty"`
 	PrNumber        int              `json:"pr_number"`
+	PreemptionCount *int             `json:"preemption_count,omitempty"`
 	PriorityLabel   *string          `json:"priority_label,omitempty"`
 	PriorityWeight  int              `json:"priority_weight"`
 	PromotedAt      *time.Time       `json:"promoted_at,omitempty"`
@@ -3012,47 +3059,60 @@ type RepoHealthScoreGrade string
 
 // RepoOverride defines model for RepoOverride.
 type RepoOverride struct {
-	AuthorPriorityWeights              *map[string]int     `json:"author_priority_weights"`
-	AutoReadySkipFailedCi              *bool               `json:"auto_ready_skip_failed_ci"`
-	BatchCommitStyle                   *string             `json:"batch_commit_style,omitempty"`
-	BatchEnabled                       *bool               `json:"batch_enabled"`
-	BatchFallbackStrategy              *string             `json:"batch_fallback_strategy,omitempty"`
-	BatchMaxSize                       *int                `json:"batch_max_size"`
-	BatchMinWaitSec                    *int                `json:"batch_min_wait_sec"`
-	BotAuthors                         *[]string           `json:"bot_authors,omitempty"`
-	CancelQueuedPrCi                   *bool               `json:"cancel_queued_pr_ci"`
-	CancelSupersededMainCi             *bool               `json:"cancel_superseded_main_ci"`
-	CiEarlyFailFast                    *bool               `json:"ci_early_fail_fast"`
-	CiFlakyRetryJobPatterns            *[]string           `json:"ci_flaky_retry_job_patterns,omitempty"`
-	CiFlakyRetryMax                    *int                `json:"ci_flaky_retry_max"`
-	CiFlakyRetryMaxFailedJobs          *int                `json:"ci_flaky_retry_max_failed_jobs"`
-	CiQueueWaitTimeoutMin              *int                `json:"ci_queue_wait_timeout_min"`
-	CiTimeoutMin                       *int                `json:"ci_timeout_min"`
-	DeleteBranchAfterMerge             *string             `json:"delete_branch_after_merge,omitempty"`
-	DryRun                             *bool               `json:"dry_run"`
-	EnrollmentMode                     *string             `json:"enrollment_mode,omitempty"`
-	ExplicitRequiredChecks             *[]string           `json:"explicit_required_checks,omitempty"`
-	FreezeWindows                      *[]FreezeWindow     `json:"freeze_windows,omitempty"`
-	LaneCarryGreenOnDisjointBase       *bool               `json:"lane_carry_green_on_disjoint_base"`
-	Lanes                              *[]QueueLane        `json:"lanes,omitempty"`
-	MergeMethod                        *string             `json:"merge_method,omitempty"`
-	Naming                             *NamingTemplates    `json:"naming,omitempty"`
-	OnActivePush                       *string             `json:"on_active_push,omitempty"`
-	Paused                             bool                `json:"paused"`
-	PrCommandsEnabled                  *bool               `json:"pr_commands_enabled"`
-	PrStatusCommentEnabled             *bool               `json:"pr_status_comment_enabled"`
-	PreemptOnUrgent                    *bool               `json:"preempt_on_urgent"`
-	QuarantinedChecks                  *[]QuarantinedCheck `json:"quarantined_checks,omitempty"`
-	RepoFullName                       string              `json:"repo_full_name"`
-	RequireApprovalsBeforeEnqueue      *bool               `json:"require_approvals_before_enqueue"`
-	RequiredChecksMode                 *string             `json:"required_checks_mode,omitempty"`
-	Rules                              *[]PolicyRule       `json:"rules,omitempty"`
-	RunnerBackpressureEnabled          *bool               `json:"runner_backpressure_enabled"`
-	RunnerBackpressureWaitingThreshold *int                `json:"runner_backpressure_waiting_threshold"`
-	SpeculativeDepth                   *int                `json:"speculative_depth"`
-	SupersededMainWorkflows            *[]string           `json:"superseded_main_workflows,omitempty"`
-	UpdateStyle                        *string             `json:"update_style,omitempty"`
-	UpdatedAt                          *time.Time          `json:"updated_at,omitempty"`
+	AuthorPriorityWeights              *map[string]int      `json:"author_priority_weights"`
+	AutoPauseOnRedMain                 *bool                `json:"auto_pause_on_red_main"`
+	AutoReadySkipFailedCi              *bool                `json:"auto_ready_skip_failed_ci"`
+	AutoResumeOnGreenMain              *bool                `json:"auto_resume_on_green_main"`
+	BatchCommitStyle                   *string              `json:"batch_commit_style,omitempty"`
+	BatchEnabled                       *bool                `json:"batch_enabled"`
+	BatchFallbackStrategy              *string              `json:"batch_fallback_strategy,omitempty"`
+	BatchMaxSize                       *int                 `json:"batch_max_size"`
+	BatchMinWaitSec                    *int                 `json:"batch_min_wait_sec"`
+	BotAuthors                         *[]string            `json:"bot_authors,omitempty"`
+	CancelQueuedPrCi                   *bool                `json:"cancel_queued_pr_ci"`
+	CancelSupersededMainCi             *bool                `json:"cancel_superseded_main_ci"`
+	CiEarlyFailFast                    *bool                `json:"ci_early_fail_fast"`
+	CiFlakyRetryJobPatterns            *[]string            `json:"ci_flaky_retry_job_patterns,omitempty"`
+	CiFlakyRetryMax                    *int                 `json:"ci_flaky_retry_max"`
+	CiFlakyRetryMaxFailedJobs          *int                 `json:"ci_flaky_retry_max_failed_jobs"`
+	CiQueueWaitTimeoutMin              *int                 `json:"ci_queue_wait_timeout_min"`
+	CiTimeoutMin                       *int                 `json:"ci_timeout_min"`
+	CodeownersTeamMembers              *map[string][]string `json:"codeowners_team_members"`
+	DeleteBranchAfterMerge             *string              `json:"delete_branch_after_merge,omitempty"`
+	DismissStaleApprovalsOnHeadChange  *bool                `json:"dismiss_stale_approvals_on_head_change"`
+	DryRun                             *bool                `json:"dry_run"`
+	EnrollmentMode                     *string              `json:"enrollment_mode,omitempty"`
+	ExplicitRequiredChecks             *[]string            `json:"explicit_required_checks,omitempty"`
+	FreezeWindows                      *[]FreezeWindow      `json:"freeze_windows,omitempty"`
+	LaneCarryGreenOnDisjointBase       *bool                `json:"lane_carry_green_on_disjoint_base"`
+	Lanes                              *[]QueueLane         `json:"lanes,omitempty"`
+	MaxPreemptionsPerPr                *int                 `json:"max_preemptions_per_pr"`
+	MergeMethod                        *string              `json:"merge_method,omitempty"`
+	Naming                             *NamingTemplates     `json:"naming,omitempty"`
+	OnActivePush                       *string              `json:"on_active_push,omitempty"`
+	Paused                             bool                 `json:"paused"`
+	PrCommandsEnabled                  *bool                `json:"pr_commands_enabled"`
+	PrCommitStatusContext              *string              `json:"pr_commit_status_context,omitempty"`
+	PrCommitStatusEnabled              *bool                `json:"pr_commit_status_enabled"`
+	PrStatusCommentEnabled             *bool                `json:"pr_status_comment_enabled"`
+	PreEnqueueRequiredChecks           *[]string            `json:"pre_enqueue_required_checks,omitempty"`
+	PreemptOnUrgent                    *bool                `json:"preempt_on_urgent"`
+	PriorityAgingSecPerPoint           *int                 `json:"priority_aging_sec_per_point"`
+	QuarantinedChecks                  *[]QuarantinedCheck  `json:"quarantined_checks,omitempty"`
+	QueueRequiredChecks                *[]string            `json:"queue_required_checks,omitempty"`
+	RedMainPaused                      *bool                `json:"red_main_paused,omitempty"`
+	RedMainWorkflows                   *[]string            `json:"red_main_workflows,omitempty"`
+	RepoFullName                       string               `json:"repo_full_name"`
+	RequireApprovalsBeforeEnqueue      *bool                `json:"require_approvals_before_enqueue"`
+	RequireCodeownersApproval          *bool                `json:"require_codeowners_approval"`
+	RequiredChecksMode                 *string              `json:"required_checks_mode,omitempty"`
+	Rules                              *[]PolicyRule        `json:"rules,omitempty"`
+	RunnerBackpressureEnabled          *bool                `json:"runner_backpressure_enabled"`
+	RunnerBackpressureWaitingThreshold *int                 `json:"runner_backpressure_waiting_threshold"`
+	SpeculativeDepth                   *int                 `json:"speculative_depth"`
+	SupersededMainWorkflows            *[]string            `json:"superseded_main_workflows,omitempty"`
+	UpdateStyle                        *string              `json:"update_style,omitempty"`
+	UpdatedAt                          *time.Time           `json:"updated_at,omitempty"`
 }
 
 // RepoOverrideListResponse defines model for RepoOverrideListResponse.
@@ -3071,6 +3131,7 @@ type RepoQueueView struct {
 	Items          []QueueItem        `json:"items"`
 	Paused         bool               `json:"paused"`
 	PoolName       string             `json:"pool_name"`
+	RedMainPaused  *bool              `json:"red_main_paused,omitempty"`
 	RepoFullName   string             `json:"repo_full_name"`
 }
 
@@ -3720,6 +3781,9 @@ type EjectQueueItemJSONRequestBody = EjectRequest
 // LinkRepoJSONRequestBody defines body for LinkRepo for application/json ContentType.
 type LinkRepoJSONRequestBody = LinkRepoRequest
 
+// CreateRepoRevertPRJSONRequestBody defines body for CreateRepoRevertPR for application/json ContentType.
+type CreateRepoRevertPRJSONRequestBody = CreateRepoRevertRequest
+
 // CreateRoleJSONRequestBody defines body for CreateRole for application/json ContentType.
 type CreateRoleJSONRequestBody = CreateRoleRequest
 
@@ -3974,6 +4038,9 @@ type ServerInterface interface {
 	// LinkRepo Link a Forge repository into the merge queue with optional bot collaborator grant, override, pool, and prerequisites
 	// (POST /api/v1/repos/{owner}/{repo}/link)
 	LinkRepo(c *gin.Context, owner OwnerParam, repo RepoParam)
+	// CreateRepoRevertPR Create a revert branch and pull request reverting a merged commit on the default branch
+	// (POST /api/v1/repos/{owner}/{repo}/revert)
+	CreateRepoRevertPR(c *gin.Context, owner OwnerParam, repo RepoParam)
 	// ListRepoStacks List auto-discovered active stacked pull request chains for a repository
 	// (GET /api/v1/repos/{owner}/{repo}/stacks)
 	ListRepoStacks(c *gin.Context, owner OwnerParam, repo RepoParam)
@@ -6116,6 +6183,40 @@ func (siw *ServerInterfaceWrapper) LinkRepo(c *gin.Context) {
 	siw.Handler.LinkRepo(c, owner, repo)
 }
 
+// CreateRepoRevertPR operation middleware
+func (siw *ServerInterfaceWrapper) CreateRepoRevertPR(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner OwnerParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", c.Param("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter owner: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo RepoParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", c.Param("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateRepoRevertPR(c, owner, repo)
+}
+
 // ListRepoStacks operation middleware
 func (siw *ServerInterfaceWrapper) ListRepoStacks(c *gin.Context) {
 
@@ -6826,6 +6927,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/link", wrapper.LinkRepo)
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/sync-labels", wrapper.SyncRepoLabels)
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/enable-batch-prerequisites", wrapper.EnableRepoBatchPrerequisites)
+	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/revert", wrapper.CreateRepoRevertPR)
 	router.GET(options.BaseURL+"/api/v1/events", wrapper.ListEvents)
 	router.GET(options.BaseURL+"/api/v1/audit-logs/export", wrapper.ExportSecurityAuditLogs)
 	router.GET(options.BaseURL+"/api/v1/audit-logs", wrapper.ListSecurityAuditLogs)
@@ -9431,6 +9533,58 @@ func (response LinkRepo200JSONResponse) VisitLinkRepoResponse(w http.ResponseWri
 	return err
 }
 
+type CreateRepoRevertPRRequestObject struct {
+	Owner OwnerParam `json:"owner"`
+	Repo  RepoParam  `json:"repo"`
+	Body  *CreateRepoRevertPRJSONRequestBody
+}
+
+type CreateRepoRevertPRResponseObject interface {
+	VisitCreateRepoRevertPRResponse(w http.ResponseWriter) error
+}
+
+type CreateRepoRevertPR201JSONResponse CreateRepoRevertResponse
+
+func (response CreateRepoRevertPR201JSONResponse) VisitCreateRepoRevertPRResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRepoRevertPR400JSONResponse ErrorResponse
+
+func (response CreateRepoRevertPR400JSONResponse) VisitCreateRepoRevertPRResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRepoRevertPR409JSONResponse ErrorResponse
+
+func (response CreateRepoRevertPR409JSONResponse) VisitCreateRepoRevertPRResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListRepoStacksRequestObject struct {
 	Owner OwnerParam `json:"owner"`
 	Repo  RepoParam  `json:"repo"`
@@ -10930,6 +11084,9 @@ type StrictServerInterface interface {
 	// LinkRepo Link a Forge repository into the merge queue with optional bot collaborator grant, override, pool, and prerequisites
 	// (POST /api/v1/repos/{owner}/{repo}/link)
 	LinkRepo(ctx context.Context, request LinkRepoRequestObject) (LinkRepoResponseObject, error)
+	// CreateRepoRevertPR Create a revert branch and pull request reverting a merged commit on the default branch
+	// (POST /api/v1/repos/{owner}/{repo}/revert)
+	CreateRepoRevertPR(ctx context.Context, request CreateRepoRevertPRRequestObject) (CreateRepoRevertPRResponseObject, error)
 	// ListRepoStacks List auto-discovered active stacked pull request chains for a repository
 	// (GET /api/v1/repos/{owner}/{repo}/stacks)
 	ListRepoStacks(ctx context.Context, request ListRepoStacksRequestObject) (ListRepoStacksResponseObject, error)
@@ -13434,6 +13591,51 @@ func (sh *strictHandler) LinkRepo(ctx *gin.Context, owner OwnerParam, repo RepoP
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(LinkRepoResponseObject); ok {
 		if err := validResponse.VisitLinkRepoResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateRepoRevertPR operation middleware
+func (sh *strictHandler) CreateRepoRevertPR(ctx *gin.Context, owner OwnerParam, repo RepoParam) {
+	var request CreateRepoRevertPRRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+
+	var body CreateRepoRevertPRJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.CreateRepoRevertPR(ctx, request.(CreateRepoRevertPRRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRepoRevertPR")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(CreateRepoRevertPRResponseObject); ok {
+		if err := validResponse.VisitCreateRepoRevertPRResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

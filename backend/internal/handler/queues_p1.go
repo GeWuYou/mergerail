@@ -244,6 +244,7 @@ func (s *Server) toQueueItemDTO(it domain.QueueItem, ciTimeoutMin int) generated
 		ConflictCheckCount:  intPtr(it.ConflictCheckCount),
 		AutoResolveCount:    autoResolveCount,
 		BranchUpdateCount:   intPtr(it.BranchUpdateCount),
+		PreemptionCount:     intPtr(it.PreemptionCount),
 		BatchID:             strPtrOrNil(it.BatchID),
 		ForceSerial:         boolPtr(it.ForceSerial),
 		EjectCategory:       ejectCat,

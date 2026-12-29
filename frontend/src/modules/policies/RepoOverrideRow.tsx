@@ -67,6 +67,22 @@ export function buildRepoOverrideColumns({
       sortable: true,
       render: (ov) => (
         <div className="flex flex-wrap gap-1 text-xs">
+          {ov.require_codeowners_approval !== null && ov.require_codeowners_approval !== undefined && (
+            <Badge variant={ov.require_codeowners_approval ? 'info' : 'neutral'}>
+              {t.wave3.badgeCodeowners.replace(
+                '{value}',
+                ov.require_codeowners_approval ? t.policies.optionTrue : t.policies.optionFalse,
+              )}
+            </Badge>
+          )}
+          {ov.auto_pause_on_red_main !== null && ov.auto_pause_on_red_main !== undefined && (
+            <Badge variant={ov.auto_pause_on_red_main ? 'danger' : 'neutral'}>
+              {t.wave3.badgeRedMainCircuit.replace(
+                '{value}',
+                ov.auto_pause_on_red_main ? t.policies.optionTrue : t.policies.optionFalse,
+              )}
+            </Badge>
+          )}
           {(ov.lanes?.length ?? 0) > 0 && (
             <Badge variant="info" className="font-mono">
               {t.p1.policies.lanesCount.replace('{count}', String(ov.lanes!.length))}
@@ -147,6 +163,11 @@ export function RepoOverrideRow({
     <div className="app-surface-card px-4 sm:px-5 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3">
       <div className="flex min-w-0 items-center flex-wrap gap-2">
         <span className="font-mono text-sm font-semibold text-[var(--app-fg)] break-all">{ov.repo_full_name}</span>
+        {ov.red_main_paused && (
+          <Badge variant="danger" dot>
+            {t.queues.redMainPausedBadge}
+          </Badge>
+        )}
         {ov.paused && (
           <Badge variant="warning" dot>
             {t.status.paused}
@@ -294,6 +315,22 @@ export function RepoOverrideRow({
             {t.policies.badgeAuthorPriorityWeights.replace(
               '{count}',
               String(Object.keys(ov.author_priority_weights).length),
+            )}
+          </Badge>
+        )}
+        {ov.require_codeowners_approval !== null && ov.require_codeowners_approval !== undefined && (
+          <Badge variant={ov.require_codeowners_approval ? 'info' : 'neutral'}>
+            {t.wave3.badgeCodeowners.replace(
+              '{value}',
+              ov.require_codeowners_approval ? t.policies.optionTrue : t.policies.optionFalse,
+            )}
+          </Badge>
+        )}
+        {ov.auto_pause_on_red_main !== null && ov.auto_pause_on_red_main !== undefined && (
+          <Badge variant={ov.auto_pause_on_red_main ? 'danger' : 'neutral'}>
+            {t.wave3.badgeRedMainCircuit.replace(
+              '{value}',
+              ov.auto_pause_on_red_main ? t.policies.optionTrue : t.policies.optionFalse,
             )}
           </Badge>
         )}

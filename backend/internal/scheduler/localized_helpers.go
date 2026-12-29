@@ -137,6 +137,7 @@ func (e *Engine) transitionLocalizedWithDetails(
 		DetailsJSON:   detailsJSON,
 		CreatedAt:     now,
 	})
+	e.publishTransitionCommitStatus(ctx, *item, next, msg)
 	if next.IsTerminal() && e.prStatuses != nil {
 		if owner, repo, ok := splitRepoFullName(item.RepoFullName); ok {
 			eff := e.policy.EffectiveLocal(owner, repo, item.BaseBranch)

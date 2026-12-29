@@ -134,9 +134,12 @@ func TestAssembleHTTPStrictForgeWebhookBindingAndTrustedProxies(t *testing.T) {
 		t.Fatalf("policy.NewManager: %v", err)
 	}
 	eng := scheduler.NewEngine(st, nil, pm, nil, logger)
-	httpSrv, wh, err := assembleHTTP(ctx, cfg, st, pm, eng, nil, nil, nil, rtBroker, nil, nil, httpresponse.NewWriter(logger), logger)
+	httpSrv, wh, pgFanout, err := assembleHTTP(ctx, cfg, st, pm, eng, nil, nil, nil, rtBroker, nil, nil, httpresponse.NewWriter(logger), logger)
 	if err != nil {
 		t.Fatalf("assembleHTTP: %v", err)
+	}
+	if pgFanout != nil {
+		t.Fatalf("expected nil pgFanout for sqlite storage driver, got %+v", pgFanout)
 	}
 	defer func() { _ = wh.Shutdown(ctx) }()
 

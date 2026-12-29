@@ -46,6 +46,7 @@ export const RUNTIME_MESSAGES_EN = {
   'audit_summary.repo_override_updated': 'Updated repository policy override for {repo}',
   'audit_summary.repo_paused': 'Paused merge queue for {repo}',
   'audit_summary.repo_resumed': 'Resumed merge queue for {repo}',
+  'audit_summary.repo_revert_created': 'Created revert PR #{pr} for {repo} commit {sha}',
   'audit_summary.repo_unlinked': 'Unlinked repository {repo}',
   'audit_summary.role_created': 'Created custom role {slug} ({name}) with {count} permissions',
   'audit_summary.role_deleted': 'Deleted custom role {slug} ({name})',
@@ -131,6 +132,8 @@ export const RUNTIME_MESSAGES_EN = {
   'event_msg.head_drifted_before_merge': 'PR head SHA changed before merge; returning to CI verification',
   'event_msg.main_ci_cancelled':
     'Cancelled intermediate {base} push run #{run} ({path}) while queue still has waiting PRs',
+  'event_msg.main_ci_failed': 'Main branch {branch} CI run #{run} ({path}) failed; auto-paused merge queue',
+  'event_msg.main_ci_recovered': 'Main branch {branch} CI run #{run} ({path}) recovered; auto-resumed merge queue',
   'event_msg.manual_promote': 'Manually promoted to queue head',
   'event_msg.manual_rerun_failed': 'Manually triggered rerun of failed jobs in Actions run #{run} for PR #{pr}',
   'event_msg.manual_retry': 'Manually retried and re-enqueued',
@@ -143,6 +146,7 @@ export const RUNTIME_MESSAGES_EN = {
   'event_msg.queued_pr_ci_cancelled':
     'Cancelled preempted PR #{pr} CI run #{run} ({path}) while active head/batch holds {base}',
   'event_msg.queued_pr_ci_retriggered': 'Retriggered previously preempted CI run #{run} ({path}) for promoted PR #{pr}',
+  'event_msg.revert_pr_created': 'Created revert PR #{pr} for commit {sha}',
   'event_msg.train_promoted':
     'Promoted {ref} ({prs}) from train slot {from_slot} to slot {to_slot} after predecessor merged ({sha})',
   'event_msg.up_to_date': 'PR is already up to date with {base}; evaluating CI',

@@ -38,6 +38,9 @@ type OffsiteConfig struct {
 	EncryptionKey  string
 	Schedule       string
 	RetentionCount int
+	StorageDriver  string // "sqlite" | "postgres"
+	PostgresDSN    string
+	PGDumpBin      string // optional override for tests; defaults to "pg_dump"
 	HTTPClient     *http.Client
 }
 

@@ -36,6 +36,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 	})
 
 	eff := e.policy.Effective(ctx, owner, repo, repoInfo.DefaultBranch)
+	eff = e.checkRedMainCircuitBreaker(ctx, owner, repo, repoInfo.DefaultBranch, eff)
 	if e.prStatusEnabledForRepo(eff, fullName) {
 		defer e.submitLivePRStatuses(ctx, fullName, repoInfo.DefaultBranch, eff)
 	}
@@ -114,7 +115,7 @@ func (e *Engine) syncEligiblePRs(
 			ineligibleReason[pr.Number] = reason
 			continue
 		}
-		if !alreadyTracked && e.shouldSkipAutoReadyFailedHead(ctx, owner, repo, fullName, eff, pr, &runsCache, ineligibleReason) {
+		if !alreadyTracked && e.shouldBlockPreEnqueueCI(ctx, owner, repo, fullName, eff, pr, ruleEval.PreEnqueueRequiredChecks, &runsCache, ineligibleReason) {
 			continue
 		}
 		weight, prioLabel := eff.ResolvePriorityForPR(pr.LabelNames(), pr.Author)
@@ -278,6 +279,7 @@ func (e *Engine) enqueueNewPullRequest(
 		return
 	}
 	itemByPR[pr.Number] = created
+	e.publishPRCommitStatus(ctx, owner, repo, eff, pr.Number, pr.HeadSHA, "pending", "Queued in MergeRail", false)
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName: fullName, PRNumber: pr.Number, Kind: string(domain.QueueEventEnqueued),
 		ToState: string(initialState), HeadSHA: pr.HeadSHA,

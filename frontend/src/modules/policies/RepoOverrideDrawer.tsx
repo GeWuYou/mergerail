@@ -23,6 +23,7 @@ import { RepoOverrideLanesEditor } from './RepoOverrideLanesEditor'
 import { RepoOverrideNamingFields } from './RepoOverrideNamingFields'
 import { PolicyRulesDryRunDialog } from './PolicyRulesDryRunDialog'
 import { PolicyRulesEditor } from './RepoOverrideRulesEditor'
+import { RepoOverrideWave3Fields } from './RepoOverrideWave3Fields'
 import { type TriSelectValue, type useRepoOverrideForm } from './useRepoOverrideForm'
 
 type OverrideFormController = ReturnType<typeof useRepoOverrideForm>
@@ -381,6 +382,7 @@ export function RepoOverrideDrawer({
               prCommandsEnabled={draft.prCommandsEnabled}
               botAuthors={draft.botAuthors}
               authorPriorityWeights={draft.authorPriorityWeights}
+              canWritePolicies={canWritePolicies}
               t={t}
               onChangeAutoReadySkipFailedCI={draft.setAutoReadySkipFailedCI}
               onChangePRCommandsEnabled={draft.setPRCommandsEnabled}
@@ -389,6 +391,13 @@ export function RepoOverrideDrawer({
             />
           </div>
         </div>
+
+        <RepoOverrideWave3Fields
+          value={draft.wave3}
+          canWritePolicies={canWritePolicies}
+          t={t}
+          onChange={draft.setWave3}
+        />
 
         <RepoOverrideNamingFields
           repo={draft.repo}

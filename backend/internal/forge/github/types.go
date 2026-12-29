@@ -85,6 +85,7 @@ type apiPullReview struct {
 	ID          int64    `json:"id"`
 	User        *apiUser `json:"user"`
 	State       string   `json:"state"`
+	CommitID    string   `json:"commit_id"`
 	SubmittedAt string   `json:"submitted_at"`
 }
 

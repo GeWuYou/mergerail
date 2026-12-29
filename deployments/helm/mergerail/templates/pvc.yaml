@@ -1,0 +1,17 @@
+{{- if and (eq .Values.storage.driver "sqlite") .Values.storage.sqlitePersistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "mergerail.fullname" . }}-data
+  labels:
+    {{- include "mergerail.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - {{ .Values.storage.sqlitePersistence.accessMode }}
+  {{- if .Values.storage.sqlitePersistence.storageClass }}
+  storageClassName: {{ .Values.storage.sqlitePersistence.storageClass | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.storage.sqlitePersistence.size }}
+{{- end }}

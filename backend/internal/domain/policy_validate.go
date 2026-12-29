@@ -49,41 +49,44 @@ func validateGlobalPolicyBounds(p GlobalPolicy) error {
 			return err
 		}
 	}
-	if p.CIFlakyRetryMaxFailedJobs != 0 {
-		if err := validateIntRange("ci_flaky_retry_max_failed_jobs", p.CIFlakyRetryMaxFailedJobs, 1, 5); err != nil {
-			return err
+	optionalBounds := []struct {
+		name            string
+		val, minV, maxV int
+	}{
+		{"ci_flaky_retry_max_failed_jobs", p.CIFlakyRetryMaxFailedJobs, 1, 5},
+		{"batch_max_size", p.BatchMaxSize, 2, 10},
+		{"runner_backpressure_waiting_threshold", p.RunnerBackpressureWaitingThreshold, 1, 200},
+	}
+	for _, b := range optionalBounds {
+		if b.val != 0 {
+			if err := validateIntRange(b.name, b.val, b.minV, b.maxV); err != nil {
+				return err
+			}
 		}
 	}
-	if err := validateJobPatterns("ci_flaky_retry_job_patterns", p.CIFlakyRetryJobPatterns); err != nil {
-		return err
-	}
-	if p.BatchMaxSize != 0 {
-		if err := validateIntRange("batch_max_size", p.BatchMaxSize, 2, 10); err != nil {
-			return err
-		}
-	}
-	if p.RunnerBackpressureWaitingThreshold != 0 {
-		if err := validateIntRange("runner_backpressure_waiting_threshold", p.RunnerBackpressureWaitingThreshold, 1, 200); err != nil {
-			return err
-		}
-	}
-	if err := validateAuthorPriorityWeights("author_priority_weights", p.AuthorPriorityWeights); err != nil {
-		return err
-	}
-	if err := validateBotAuthors("bot_authors", p.BotAuthors); err != nil {
-		return err
-	}
-	if err := ValidateFreezeWindows(p.FreezeWindows); err != nil {
-		return err
-	}
-	if err := ValidateQuarantinedChecks(p.QuarantinedChecks); err != nil {
-		return err
-	}
-	if err := ValidatePolicyRules(p.Rules); err != nil {
+	if err := validateGlobalPolicyCollections(p); err != nil {
 		return err
 	}
 	if strings.TrimSpace(p.Labels.Queue) == "" || strings.TrimSpace(p.Labels.Failed) == "" {
 		return fmt.Errorf("%w: labels.queue and labels.failed are required", ErrInvalidPolicy)
+	}
+	return nil
+}
+
+func validateGlobalPolicyCollections(p GlobalPolicy) error {
+	validators := []func() error{
+		func() error { return validateJobPatterns("ci_flaky_retry_job_patterns", p.CIFlakyRetryJobPatterns) },
+		func() error { return validateAuthorPriorityWeights("author_priority_weights", p.AuthorPriorityWeights) },
+		func() error { return validateBotAuthors("bot_authors", p.BotAuthors) },
+		func() error { return ValidateFreezeWindows(p.FreezeWindows) },
+		func() error { return ValidateQuarantinedChecks(p.QuarantinedChecks) },
+		func() error { return ValidatePolicyRules(p.Rules) },
+		func() error { return validateWave3GlobalPolicy(p) },
+	}
+	for _, fn := range validators {
+		if err := fn(); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -128,6 +131,9 @@ func validateRepoOverrideBounds(o RepoOverride) error {
 		return err
 	}
 	if err := ValidatePolicyRules(o.Rules); err != nil {
+		return err
+	}
+	if err := validateWave3RepoOverride(o); err != nil {
 		return err
 	}
 	if o.SpeculativeDepth != nil {

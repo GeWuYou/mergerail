@@ -29,7 +29,19 @@ type PolicyPatch struct {
 	CancelSupersededMainCI             *bool
 	CancelQueuedPRCI                   *bool
 	PRCommandsEnabled                  *bool
+	PRCommitStatusEnabled              *bool
+	PRCommitStatusContext              *string
+	PreEnqueueRequiredChecks           *[]string
+	QueueRequiredChecks                *[]string
 	RequireApprovalsBeforeEnqueue      *bool
+	RequireCodeownersApproval          *bool
+	DismissStaleApprovalsOnHeadChange  *bool
+	CodeownersTeamMembers              *map[string][]string
+	AutoPauseOnRedMain                 *bool
+	AutoResumeOnGreenMain              *bool
+	RedMainWorkflows                   *[]string
+	PriorityAgingSecPerPoint           *int
+	MaxPreemptionsPerPR                *int
 	AutoReadySkipFailedCI              *bool
 	PreemptOnUrgent                    *bool
 	FreezeWindows                      *[]generated.FreezeWindow
@@ -70,7 +82,19 @@ type RepoOverridePatch struct {
 	CancelSupersededMainCI             *bool
 	CancelQueuedPRCI                   *bool
 	PRCommandsEnabled                  *bool
+	PRCommitStatusEnabled              *bool
+	PRCommitStatusContext              *string
+	PreEnqueueRequiredChecks           *[]string
+	QueueRequiredChecks                *[]string
 	RequireApprovalsBeforeEnqueue      *bool
+	RequireCodeownersApproval          *bool
+	DismissStaleApprovalsOnHeadChange  *bool
+	CodeownersTeamMembers              *map[string][]string
+	AutoPauseOnRedMain                 *bool
+	AutoResumeOnGreenMain              *bool
+	RedMainWorkflows                   *[]string
+	PriorityAgingSecPerPoint           *int
+	MaxPreemptionsPerPR                *int
 	AutoReadySkipFailedCI              *bool
 	PreemptOnUrgent                    *bool
 	FreezeWindows                      *[]generated.FreezeWindow
@@ -93,6 +117,7 @@ type RepoOverridePatch struct {
 func ApplyGlobalPolicyPatch(cur generated.GlobalPolicy, patch PolicyPatch) generated.GlobalPolicy {
 	next := cur
 	applyGlobalPolicyCorePatch(&next, patch)
+	applyGlobalPolicyWave3Patch(&next, patch)
 	applyGlobalPolicyBatchPatch(&next, patch)
 	return next
 }
@@ -101,6 +126,7 @@ func ApplyGlobalPolicyPatch(cur generated.GlobalPolicy, patch PolicyPatch) gener
 func ApplyRepoOverridePatch(cur generated.RepoOverride, patch RepoOverridePatch) generated.RepoOverride {
 	next := cur
 	applyRepoOverrideCorePatch(&next, patch)
+	applyRepoOverrideWave3Patch(&next, patch)
 	applyRepoOverrideBatchPatch(&next, patch)
 	return next
 }
@@ -222,6 +248,7 @@ func (c *Client) PatchRepoOverride(ctx context.Context, owner, repo string, patc
 	}
 	cur.RepoFullName = fullName
 	applyRepoOverrideCorePatch(&cur, patch)
+	applyRepoOverrideWave3Patch(&cur, patch)
 	applyRepoOverrideBatchPatch(&cur, patch)
 	return c.UpsertRepoOverride(ctx, owner, repo, cur)
 }

@@ -2046,6 +2046,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ActionResult'
+  /api/v1/repos/{owner}/{repo}/revert:
+    post:
+      tags: [repos]
+      operationId: createRepoRevertPR
+      summary: Create a revert branch and pull request reverting a merged commit on the default branch
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRepoRevertRequest'
+      responses:
+        '201':
+          description: Revert pull request created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateRepoRevertResponse'
+        '400':
+          description: Invalid revert request parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Revert conflicted cleanly against the target branch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/events:
     get:
       tags: [events]
@@ -3697,6 +3732,9 @@ components:
           type: integer
         branch_update_count:
           type: integer
+        preemption_count:
+          type: integer
+          minimum: 0
         batch_id:
           $ref: '#/components/schemas/ResourceID'
         force_serial:
@@ -3901,6 +3939,8 @@ components:
         pool_name:
           type: string
         paused:
+          type: boolean
+        red_main_paused:
           type: boolean
         dry_run:
           type: boolean
@@ -4342,6 +4382,14 @@ components:
           type: array
           items:
             type: string
+        pre_enqueue_required_checks:
+          type: array
+          items:
+            type: string
+        queue_required_checks:
+          type: array
+          items:
+            type: string
         on_active_push:
           type: string
           enum: [reverify, requeue_tail, eject]
@@ -4385,10 +4433,40 @@ components:
           type: boolean
         pr_status_comment_enabled:
           type: boolean
+        pr_commit_status_enabled:
+          type: boolean
+        pr_commit_status_context:
+          type: string
         pr_commands_enabled:
           type: boolean
         require_approvals_before_enqueue:
           type: boolean
+        require_codeowners_approval:
+          type: boolean
+        dismiss_stale_approvals_on_head_change:
+          type: boolean
+        codeowners_team_members:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        auto_pause_on_red_main:
+          type: boolean
+        auto_resume_on_green_main:
+          type: boolean
+        red_main_workflows:
+          type: array
+          items:
+            type: string
+        priority_aging_sec_per_point:
+          type: integer
+          minimum: 0
+          maximum: 86400
+        max_preemptions_per_pr:
+          type: integer
+          minimum: 0
+          maximum: 100
         auto_ready_skip_failed_ci:
           type: boolean
         preempt_on_urgent:
@@ -4489,6 +4567,9 @@ components:
           type: string
         paused:
           type: boolean
+        red_main_paused:
+          type: boolean
+          readOnly: true
         dry_run:
           type: boolean
           nullable: true
@@ -4503,6 +4584,14 @@ components:
         required_checks_mode:
           type: string
         explicit_required_checks:
+          type: array
+          items:
+            type: string
+        pre_enqueue_required_checks:
+          type: array
+          items:
+            type: string
+        queue_required_checks:
           type: array
           items:
             type: string
@@ -4549,11 +4638,49 @@ components:
         pr_status_comment_enabled:
           type: boolean
           nullable: true
+        pr_commit_status_enabled:
+          type: boolean
+          nullable: true
+        pr_commit_status_context:
+          type: string
         pr_commands_enabled:
           type: boolean
           nullable: true
         require_approvals_before_enqueue:
           type: boolean
+          nullable: true
+        require_codeowners_approval:
+          type: boolean
+          nullable: true
+        dismiss_stale_approvals_on_head_change:
+          type: boolean
+          nullable: true
+        codeowners_team_members:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          nullable: true
+        auto_pause_on_red_main:
+          type: boolean
+          nullable: true
+        auto_resume_on_green_main:
+          type: boolean
+          nullable: true
+        red_main_workflows:
+          type: array
+          items:
+            type: string
+        priority_aging_sec_per_point:
+          type: integer
+          minimum: 0
+          maximum: 86400
+          nullable: true
+        max_preemptions_per_pr:
+          type: integer
+          minimum: 0
+          maximum: 100
           nullable: true
         auto_ready_skip_failed_ci:
           type: boolean
@@ -6653,6 +6780,27 @@ components:
           type: array
           items:
             type: string
+        pre_enqueue_required_checks:
+          type: array
+          items:
+            type: string
+        queue_required_checks:
+          type: array
+          items:
+            type: string
+        require_codeowners_approval:
+          type: boolean
+          nullable: true
+        dismiss_stale_approvals_on_head_change:
+          type: boolean
+          nullable: true
+        codeowners_team_members:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          nullable: true
         auto_hold:
           type: boolean
           nullable: true
@@ -6743,6 +6891,26 @@ components:
           type: array
           items:
             type: string
+        pre_enqueue_required_checks:
+          type: array
+          items:
+            type: string
+        queue_required_checks:
+          type: array
+          items:
+            type: string
+        require_codeowners_approval:
+          type: boolean
+          nullable: true
+        dismiss_stale_approvals_on_head_change:
+          type: boolean
+          nullable: true
+        codeowners_team_members:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
         auto_hold:
           type: boolean
         auto_hold_reason:
@@ -6754,6 +6922,40 @@ components:
           type: array
           items:
             type: string
+    CreateRepoRevertRequest:
+      type: object
+      required: [commit_sha]
+      properties:
+        commit_sha:
+          type: string
+          description: Commit SHA on the default branch to revert
+        pr_number:
+          type: integer
+          minimum: 1
+          description: Optional original merged pull request number associated with the commit
+        reason:
+          type: string
+          description: Optional operator reason included in the revert pull request body
+    CreateRepoRevertResponse:
+      type: object
+      required: [repo_full_name, base_branch, reverted_sha, revert_branch, revert_commit_sha, pr_number, pr_url, title]
+      properties:
+        repo_full_name:
+          type: string
+        base_branch:
+          type: string
+        reverted_sha:
+          type: string
+        revert_branch:
+          type: string
+        revert_commit_sha:
+          type: string
+        pr_number:
+          type: integer
+        pr_url:
+          type: string
+        title:
+          type: string
     OffsiteBackupObject:
       type: object
       required: [key, size_bytes, last_modified]

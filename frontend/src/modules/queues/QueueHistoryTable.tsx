@@ -15,7 +15,7 @@ import {
   type DataTableRowKey,
 } from '@gewuyou/gkit-ui'
 import { History } from 'lucide-react'
-import { api, type EjectCategory, type QueueHistoryItem } from '@/api/client'
+import { api, type CreateRepoRevertResponse, type EjectCategory, type QueueHistoryItem } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
@@ -35,6 +35,7 @@ import {
   QueueHistoryMobileCard,
   QueueHistoryOutcomeBadges,
 } from './QueueHistoryMobileCard'
+import { CreatedRevertBanner, RevertHistoryConfirmDialog } from './RevertCommitDialog'
 
 interface QueueHistoryTableProps {
   initialRepo?: string
@@ -109,6 +110,8 @@ export function QueueHistoryTable({
     [selectedKeys],
   )
   const [retryTarget, setRetryTarget] = useState<QueueHistoryItem | null>(null)
+  const [revertTarget, setRevertTarget] = useState<QueueHistoryItem | null>(null)
+  const [createdRevert, setCreatedRevert] = useState<CreateRepoRevertResponse | null>(null)
   const [pendingBulkRetry, setPendingBulkRetry] = useState<readonly QueueHistoryItem[] | null>(null)
 
   const historyPollMs = useAdaptiveRefetchInterval(10_000)
@@ -272,6 +275,7 @@ export function QueueHistoryTable({
         retryPending: retryMut.isPending,
         renderOutcomeBadges,
         onRetry: setRetryTarget,
+        onRevert: setRevertTarget,
       }),
     [canOperate, locale, renderOutcomeBadges, retryMut.isPending],
   )
@@ -337,6 +341,8 @@ export function QueueHistoryTable({
         />
       }
     >
+      <CreatedRevertBanner result={createdRevert} locale={locale} onDismiss={() => setCreatedRevert(null)} />
+
       <div className={cn('transition-opacity duration-[var(--app-motion-ui)]', isPlaceholderData && 'opacity-60')}>
         <AppDataTable
           columns={columns}
@@ -360,6 +366,7 @@ export function QueueHistoryTable({
               retryPending={retryMut.isPending}
               renderOutcomeBadges={renderOutcomeBadges}
               onRetry={setRetryTarget}
+              onRevert={setRevertTarget}
             />
           )}
           pagination={{
@@ -409,6 +416,12 @@ export function QueueHistoryTable({
         retryingBulk={bulkRetryMut.isPending}
         onCloseBulkRetry={() => setPendingBulkRetry(null)}
         onConfirmBulkRetry={(targets) => bulkRetryMut.mutate(targets)}
+      />
+      <RevertHistoryConfirmDialog
+        target={revertTarget}
+        locale={locale}
+        onClose={() => setRevertTarget(null)}
+        onCreated={setCreatedRevert}
       />
     </AppListPanel>
   )

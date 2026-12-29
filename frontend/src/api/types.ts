@@ -135,3 +135,5 @@ export type OffsiteBackupPushResponse = components['schemas']['OffsiteBackupPush
 export type OffsiteBackupRestoreRequest = components['schemas']['OffsiteBackupRestoreRequest']
 export type OffsiteBackupRestoreResponse = components['schemas']['OffsiteBackupRestoreResponse']
 export type ChatOpsStatusResponse = components['schemas']['ChatOpsStatusResponse']
+export type CreateRepoRevertRequest = components['schemas']['CreateRepoRevertRequest']
+export type CreateRepoRevertResponse = components['schemas']['CreateRepoRevertResponse']

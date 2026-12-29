@@ -2,65 +2,23 @@ import type { FreezeWindow, GlobalPolicy, PolicyRule, QueueLane, RepoOverride } 
 import type { NamingTemplates } from '@/api/naming'
 import { type SettingSwitchRowItem } from '@gewuyou/gkit-ui'
 import type { getMessages } from '@/locales'
+import {
+  buildWave3OverridePayload,
+  csvToList,
+  normalizeWave3GlobalFields,
+  triBoolToSelect,
+  type TriSelectValue,
+  type Wave3OverrideDraft,
+} from './wave3PolicyHelpers'
+
+export { csvToList, triBoolToSelect }
 
 export type PoliciesTab = 'global' | 'pools' | 'repos'
-type TriSelectValue = 'inherit' | 'true' | 'false'
 type PoliciesMessages = ReturnType<typeof getMessages>['policies']
-
-export function csvToList(v: string): string[] {
-  return v
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-}
-
-export function formatPriorityWeights(weights?: Record<string, number>): string {
-  if (!weights) return ''
-  return Object.entries(weights)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([k, v]) => `${k}=${v}`)
-    .join('\n')
-}
-
-export function parsePriorityWeights(raw: string): { ok: true; value: Record<string, number> } | { ok: false } {
-  const out: Record<string, number> = {}
-  const lines = raw
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean)
-  for (const line of lines) {
-    const eq = line.indexOf('=')
-    if (eq <= 0) return { ok: false }
-    const key = line.slice(0, eq).trim()
-    const numStr = line.slice(eq + 1).trim()
-    if (!key || !/^-?\d+$/.test(numStr)) return { ok: false }
-    out[key] = Number(numStr)
-  }
-  return { ok: true, value: out }
-}
-
-export function parseAuthorPriorityWeights(raw: string): { ok: true; value: Record<string, number> } | { ok: false } {
-  const parsed = parsePriorityWeights(raw)
-  if (!parsed.ok) return parsed
-  const seen = new Set<string>()
-  for (const [k, v] of Object.entries(parsed.value)) {
-    const lower = k.toLowerCase()
-    if (seen.has(lower) || v < 0 || v > 1000) return { ok: false }
-    seen.add(lower)
-  }
-  if (seen.size > 50) return { ok: false }
-  return parsed
-}
 
 export function parsePoliciesTab(raw: string | null): PoliciesTab {
   if (raw === 'pools' || raw === 'repos') return raw
   return 'global'
-}
-
-export function triBoolToSelect(val: boolean | null | undefined): 'inherit' | 'true' | 'false' {
-  if (val === true) return 'true'
-  if (val === false) return 'false'
-  return 'inherit'
 }
 
 function selectToTriBool(val: TriSelectValue): boolean | null {
@@ -134,6 +92,7 @@ export interface RepoOverrideDraftInput {
   lanes?: QueueLane[]
   freezeWindows?: FreezeWindow[]
   rules?: PolicyRule[]
+  wave3?: Wave3OverrideDraft
 }
 
 export function countNamingOverrides(naming?: NamingTemplates): number {
@@ -192,12 +151,14 @@ export function buildRepoOverridePayload(input: RepoOverrideDraftInput): RepoOve
     lanes: input.lanes && input.lanes.length > 0 ? input.lanes : undefined,
     freeze_windows: input.freezeWindows && input.freezeWindows.length > 0 ? input.freezeWindows : undefined,
     rules: input.rules && input.rules.length > 0 ? input.rules : undefined,
+    ...buildWave3OverridePayload(input.wave3),
   }
 }
 
 export function normalizeGlobalBaseline(syncedGlobal: GlobalPolicy) {
   return {
     ...syncedGlobal,
+    ...normalizeWave3GlobalFields(syncedGlobal),
     require_approvals_before_enqueue: Boolean(syncedGlobal.require_approvals_before_enqueue),
     preempt_on_urgent: Boolean(syncedGlobal.preempt_on_urgent),
     freeze_windows: syncedGlobal.freeze_windows ?? [],

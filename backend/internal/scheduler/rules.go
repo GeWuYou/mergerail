@@ -85,7 +85,8 @@ func (e *Engine) applyBatchMemberRuleChecks(
 	if len(eff.Rules) == 0 || len(batch.MemberPRs) == 0 {
 		return eff, nil
 	}
-	var unioned []string
+	var unionedRequired []string
+	var unionedQueue []string
 	for _, prNum := range batch.MemberPRs {
 		pr, err := e.forge.GetPull(ctx, owner, repo, prNum)
 		if err != nil {
@@ -95,40 +96,28 @@ func (e *Engine) applyBatchMemberRuleChecks(
 		if err != nil {
 			return eff, err
 		}
-		unioned = mergeUniqueCI(unioned, ruleEval.RequiredChecks)
+		unionedRequired = mergeUniqueCI(unionedRequired, ruleEval.RequiredChecks)
+		unionedQueue = mergeUniqueCI(unionedQueue, ruleEval.QueueRequiredChecks)
 	}
-	return applyRuleChecksToPolicy(eff, unioned), nil
+	return applyRuleChecksToPolicy(eff, unionedRequired, unionedQueue), nil
 }
 
-// applyRuleRequiredChecks returns a shallow copy of eff with rule-required checks merged into ExplicitRequiredChecks
-// or passed through for check evaluation.
-func applyRuleChecksToPolicy(eff domain.EffectivePolicy, ruleChecks []string) domain.EffectivePolicy {
-	if len(ruleChecks) == 0 {
+// applyRuleChecksToPolicy returns a shallow copy of eff with rule-required checks merged into
+// QueueRequiredChecks (when two-stage queue checks are active) or ExplicitRequiredChecks.
+func applyRuleChecksToPolicy(eff domain.EffectivePolicy, ruleChecks, ruleQueueChecks []string) domain.EffectivePolicy {
+	combined := mergeUniqueCI(ruleChecks, ruleQueueChecks)
+	if len(combined) == 0 {
 		return eff
 	}
-	seen := make(map[string]struct{}, len(eff.ExplicitRequiredChecks)+len(ruleChecks))
-	merged := make([]string, 0, len(eff.ExplicitRequiredChecks)+len(ruleChecks))
-	for _, c := range eff.ExplicitRequiredChecks {
-		trimmed := strings.TrimSpace(c)
-		if trimmed == "" {
-			continue
+	if len(eff.QueueRequiredChecks) > 0 || len(ruleQueueChecks) > 0 {
+		base := eff.QueueRequiredChecks
+		if len(base) == 0 {
+			base = eff.ExplicitRequiredChecks
 		}
-		seen[strings.ToLower(trimmed)] = struct{}{}
-		merged = append(merged, trimmed)
+		eff.QueueRequiredChecks = mergeUniqueCI(base, combined)
+		return eff
 	}
-	for _, c := range ruleChecks {
-		trimmed := strings.TrimSpace(c)
-		if trimmed == "" {
-			continue
-		}
-		key := strings.ToLower(trimmed)
-		if _, dup := seen[key]; dup {
-			continue
-		}
-		seen[key] = struct{}{}
-		merged = append(merged, trimmed)
-	}
-	eff.ExplicitRequiredChecks = merged
+	eff.ExplicitRequiredChecks = mergeUniqueCI(eff.ExplicitRequiredChecks, combined)
 	return eff
 }
 

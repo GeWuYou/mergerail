@@ -11,6 +11,7 @@ type PullReview struct {
 	ID          int64
 	User        string
 	State       string // APPROVED, REQUEST_CHANGES, COMMENT, PENDING, etc.
+	CommitID    string
 	Dismissed   bool
 	SubmittedAt time.Time
 }

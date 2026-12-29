@@ -385,7 +385,7 @@ func (e *Engine) evaluateSerialHeadChecks(
 		if err != nil {
 			return CheckEvaluation{}, err
 		}
-		eff = applyRuleChecksToPolicy(eff, ruleEval.RequiredChecks)
+		eff = applyRuleChecksToPolicy(eff, ruleEval.RequiredChecks, ruleEval.QueueRequiredChecks)
 	}
 	if e.usesVerifiedFastForward(eff) && !eff.DryRun {
 		return evaluateVerifiedChecks(ctx, e.forge, owner, repo, pr.BaseBranch, item.HeadSHA, pr.Number, observedAt, eff, now)

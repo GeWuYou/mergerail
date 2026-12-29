@@ -22,6 +22,7 @@ func TestListPullReviewsParse(t *testing.T) {
 				"id":           10,
 				"user":         map[string]any{"id": 2, "login": "alice"},
 				"state":        "approved",
+				"commit_id":    "  abcdef1234567890  ",
 				"dismissed":    false,
 				"submitted_at": "2026-12-25T10:15:30Z",
 			},
@@ -29,6 +30,7 @@ func TestListPullReviewsParse(t *testing.T) {
 				"id":           11,
 				"user":         map[string]any{"id": 3, "login": "bob"},
 				"state":        "REQUEST_CHANGES",
+				"commit_id":    "1122334455667788",
 				"dismissed":    true,
 				"submitted_at": "2026-12-25T11:00:00Z",
 			},
@@ -55,13 +57,13 @@ func TestListPullReviewsParse(t *testing.T) {
 		t.Fatalf("expected 3 reviews, got %d", len(reviews))
 	}
 	wantTime := time.Date(2026, 12, 25, 10, 15, 30, 0, time.UTC)
-	if reviews[0].ID != 10 || reviews[0].User != "alice" || reviews[0].State != "APPROVED" || reviews[0].Dismissed || !reviews[0].SubmittedAt.Equal(wantTime) {
+	if reviews[0].ID != 10 || reviews[0].User != "alice" || reviews[0].State != "APPROVED" || reviews[0].CommitID != "abcdef1234567890" || reviews[0].Dismissed || !reviews[0].SubmittedAt.Equal(wantTime) {
 		t.Fatalf("unexpected review[0]: %+v", reviews[0])
 	}
-	if reviews[1].ID != 11 || reviews[1].User != "bob" || reviews[1].State != "REQUEST_CHANGES" || !reviews[1].Dismissed {
+	if reviews[1].ID != 11 || reviews[1].User != "bob" || reviews[1].State != "REQUEST_CHANGES" || reviews[1].CommitID != "1122334455667788" || !reviews[1].Dismissed {
 		t.Fatalf("unexpected review[1]: %+v", reviews[1])
 	}
-	if reviews[2].ID != 12 || reviews[2].User != "" || reviews[2].State != "COMMENT" || !reviews[2].SubmittedAt.IsZero() {
+	if reviews[2].ID != 12 || reviews[2].User != "" || reviews[2].State != "COMMENT" || reviews[2].CommitID != "" || !reviews[2].SubmittedAt.IsZero() {
 		t.Fatalf("unexpected review[2]: %+v", reviews[2])
 	}
 }

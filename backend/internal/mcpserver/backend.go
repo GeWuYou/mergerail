@@ -43,6 +43,7 @@ type Backend interface {
 	EjectPR(ctx context.Context, owner, repo string, pr int, reason string) (generated.ActionResult, error)
 	SyncRepoLabels(ctx context.Context, owner, repo string) (generated.SyncLabelsResponse, error)
 	EnableRepoBatchPrerequisites(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+	CreateRepoRevertPR(ctx context.Context, owner, repo string, req generated.CreateRepoRevertRequest) (generated.CreateRepoRevertResponse, error)
 	GetNamingCatalog(ctx context.Context, repo string) (generated.NamingCatalogResponse, error)
 	PreviewNaming(ctx context.Context, req generated.NamingPreviewRequest) (generated.NamingPreviewResponse, error)
 	UpdateNaming(ctx context.Context, req generated.UpdateNamingRequest) (generated.UpdateNamingResponse, error)

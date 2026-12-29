@@ -150,6 +150,7 @@ func (e *Engine) mergeTempBranchBatch(
 	if !hadPendingAttempt && !e.recordPendingBatchMergeIntent(ctx, &batch) {
 		return
 	}
+	e.publishBatchReadyCommitStatuses(ctx, owner, repo, eff, batch, itemByPR)
 
 	commitStyle := eff.EffectiveBatchCommitStyle()
 	if handled := e.tryDirectTempBranchRefUpdate(ctx, owner, repo, repoInfo, eff, batch, itemByPR, hadPendingAttempt, commitStyle); handled {
