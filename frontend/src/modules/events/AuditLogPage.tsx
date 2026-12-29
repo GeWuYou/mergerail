@@ -198,7 +198,14 @@ export function AuditLogPage() {
         label: t.events.repo,
         sortable: true,
         cellClassName: 'whitespace-nowrap font-mono text-xs font-semibold text-[var(--app-fg)]',
-        render: (ev) => `${ev.repo_full_name}${ev.pr_number > 0 ? `#${ev.pr_number}` : ''}`,
+        render: (ev) => {
+          const text = `${ev.repo_full_name}${ev.pr_number > 0 ? `#${ev.pr_number}` : ''}`
+          return (
+            <span className="block max-w-[18rem] truncate" title={text}>
+              {text}
+            </span>
+          )
+        },
       },
       {
         key: 'kind',
@@ -228,13 +235,13 @@ export function AuditLogPage() {
         key: 'message',
         label: t.events.message,
         headerClassName: 'min-w-[16rem]',
-        cellClassName: 'min-w-[16rem] max-w-[30rem] text-sm text-[var(--app-fg)]',
+        cellClassName: 'min-w-[16rem] text-sm text-[var(--app-fg)]',
         render: (ev) => {
           const resolved = resolveLocalizedMessage(ev.message_key, ev.message_params, ev.message, locale)
           const conflict = extractEventConflictDetails(ev)
           const summary = formatCompactEventSummary(ev, resolved, conflict, t.events)
           return (
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 max-w-[30rem] overflow-hidden">
               <span className="min-w-0 flex-1 line-clamp-1 break-words">{summary}</span>
               {conflict && conflict.conflictFiles.length > 0 && (
                 <Badge variant="danger" className="shrink-0 tabular-nums">

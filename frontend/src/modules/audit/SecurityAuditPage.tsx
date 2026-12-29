@@ -283,7 +283,14 @@ export function SecurityAuditPage() {
         key: 'target',
         label: t.audit.target,
         cellClassName: 'whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)]',
-        render: (rec) => formatAuditTarget(rec),
+        render: (rec) => {
+          const target = formatAuditTarget(rec)
+          return (
+            <span className="block max-w-[240px] truncate" title={target}>
+              {target}
+            </span>
+          )
+        },
       },
       {
         key: 'ip',

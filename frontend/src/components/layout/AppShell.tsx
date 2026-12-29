@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, type MouseEvent } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, type MouseEvent, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -7,6 +7,7 @@ import {
   AppWorkbenchShell,
   Badge,
   Button,
+  lazyWithChunkRecovery,
   Tooltip,
   useCommandBindings,
   useMediaQuery,
@@ -33,15 +34,32 @@ import { CONSOLE_ROUTE_ICONS, MOBILE_PRIMARY_ROUTE_IDS } from './routeIcons'
 import { UserAccountMenu } from './UserAccountMenu'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 
-const UpdateDialog = lazy(() => import('./UpdateDialog').then((m) => ({ default: m.UpdateDialog })))
-const CommandPalette = lazy(() => import('./CommandPalette').then((m) => ({ default: m.CommandPalette })))
-const NotificationCenterDrawer = lazy(() =>
-  import('./NotificationCenterDrawer').then((m) => ({ default: m.NotificationCenterDrawer })),
+const SHELL_CHUNK_OPT = { storageKey: 'mq_chunk_reload' } as const
+const UpdateDialog = lazyWithChunkRecovery(
+  () => import('./UpdateDialog').then((m) => ({ default: m.UpdateDialog })),
+  SHELL_CHUNK_OPT,
+)
+const CommandPalette = lazyWithChunkRecovery(
+  () => import('./CommandPalette').then((m) => ({ default: m.CommandPalette })),
+  SHELL_CHUNK_OPT,
+)
+const NotificationCenterDrawer = lazyWithChunkRecovery(
+  () => import('./NotificationCenterDrawer').then((m) => ({ default: m.NotificationCenterDrawer })),
+  SHELL_CHUNK_OPT,
 )
 
 interface AppShellProps {
   authRequired: boolean
   user?: UserProfile
+}
+
+function SafeLazyOverlay({ open, children }: { open: boolean; children: ReactNode }) {
+  if (!open) return null
+  return (
+    <AppErrorBoundary fallback={null}>
+      <Suspense fallback={null}>{children}</Suspense>
+    </AppErrorBoundary>
+  )
 }
 
 const PRIMARY_ROUTE_SET = new Set<string>(MOBILE_PRIMARY_ROUTE_IDS)
@@ -408,21 +426,15 @@ export function AppShell({ authRequired, user }: AppShellProps) {
         </AppErrorBoundary>
       </AppWorkbenchShell>
 
-      {updateModalOpen && (
-        <Suspense fallback={null}>
-          <UpdateDialog />
-        </Suspense>
-      )}
-      {commandOpen && (
-        <Suspense fallback={null}>
-          <CommandPalette />
-        </Suspense>
-      )}
-      {notificationsOpen && (
-        <Suspense fallback={null}>
-          <NotificationCenterDrawer />
-        </Suspense>
-      )}
+      <SafeLazyOverlay open={updateModalOpen}>
+        <UpdateDialog />
+      </SafeLazyOverlay>
+      <SafeLazyOverlay open={commandOpen}>
+        <CommandPalette />
+      </SafeLazyOverlay>
+      <SafeLazyOverlay open={notificationsOpen}>
+        <NotificationCenterDrawer />
+      </SafeLazyOverlay>
       {shortcutsOpen && (
         <AppShortcutDialog
           open={shortcutsOpen}

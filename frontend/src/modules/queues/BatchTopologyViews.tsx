@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { AppHorizontalScroll, Badge, Button, Skeleton } from '@gewuyou/gkit-ui'
 import { ArrowRight, ExternalLink, GitBranch, GitFork, Layers } from 'lucide-react'
 import { api, type ActiveBatchView, type QueueItem } from '@/api/client'
-import { formatCandidateRef } from '@/lib/refs'
+import { formatCandidateRef, formatShortCandidateRef } from '@/lib/refs'
 import { cn, shortSha, splitRepoPath } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 
@@ -59,11 +59,16 @@ export function SpeculativeTrainGraph({
             <div key={batch.id} className="flex items-center gap-2 shrink-0">
               {idx > 0 && <ArrowRight className="h-4 w-4 text-[var(--app-fg-faint)] shrink-0" aria-hidden="true" />}
               <div className="w-56 rounded-lg border border-[var(--app-primary-border)] bg-[var(--app-surface-muted)]/40 p-2.5 space-y-2">
-                <div className="flex items-center justify-between gap-1.5">
-                  <Badge variant={batchStateTone(batch.state)} className="font-mono text-xs">
+                <div className="flex items-center justify-between gap-1.5 min-w-0">
+                  <Badge variant={batchStateTone(batch.state)} className="font-mono text-xs shrink-0">
                     {t.p1.queues.trainSlot.replace('{pos}', String(batch.train_position ?? idx))}
                   </Badge>
-                  <span className="font-mono text-xs text-[var(--app-fg-faint)]">{formatCandidateRef(batch.id)}</span>
+                  <span
+                    className="font-mono text-xs text-[var(--app-fg-faint)] min-w-0 truncate"
+                    title={formatCandidateRef(batch.id)}
+                  >
+                    {formatShortCandidateRef(batch.id)}
+                  </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1 text-xs">
                   <Badge variant="neutral" className="text-xs">
@@ -77,8 +82,11 @@ export function SpeculativeTrainGraph({
                   <span className="font-mono text-xs text-[var(--app-fg-faint)]">{shortSha(batch.batch_head_sha)}</span>
                 </div>
                 {batch.parent_batch_id && (
-                  <div className="text-xs font-mono text-[var(--app-fg-muted)] truncate">
-                    {t.p1.queues.trainParent.replace('{ref}', formatCandidateRef(batch.parent_batch_id))}
+                  <div
+                    className="text-xs font-mono text-[var(--app-fg-muted)] truncate"
+                    title={formatCandidateRef(batch.parent_batch_id)}
+                  >
+                    {t.p1.queues.trainParent.replace('{ref}', formatShortCandidateRef(batch.parent_batch_id))}
                   </div>
                 )}
                 <div className="flex flex-wrap gap-1 pt-0.5">
@@ -150,19 +158,24 @@ export function BisectTree({
               ? t.p1.queues.bisectLeft
               : node.bisect_side === 'right'
                 ? t.p1.queues.bisectRight
-                : node.bisect_side || formatCandidateRef(node.id)
+                : node.bisect_side || formatShortCandidateRef(node.id)
           return (
             <div
               key={node.id}
-              className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] p-2.5 space-y-2"
+              className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] p-2.5 space-y-2 min-w-0"
             >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5">
-                  <Badge variant="warning" className="text-xs">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Badge
+                    variant="warning"
+                    truncate
+                    className="text-xs max-w-[10rem]"
+                    title={formatCandidateRef(node.id)}
+                  >
                     {sideLabel}
                   </Badge>
                   {node.bisect_depth !== undefined && (
-                    <span className="font-mono text-xs text-[var(--app-fg-faint)]">
+                    <span className="font-mono text-xs text-[var(--app-fg-faint)] shrink-0">
                       {t.p1.queues.bisectDepth.replace('{depth}', String(node.bisect_depth))}
                     </span>
                   )}
@@ -172,8 +185,11 @@ export function BisectTree({
                 </Badge>
               </div>
               {node.bisect_parent_id && (
-                <div className="text-xs font-mono text-[var(--app-fg-muted)]">
-                  {t.p1.queues.trainParent.replace('{ref}', formatCandidateRef(node.bisect_parent_id))}
+                <div
+                  className="text-xs font-mono text-[var(--app-fg-muted)] truncate"
+                  title={formatCandidateRef(node.bisect_parent_id)}
+                >
+                  {t.p1.queues.trainParent.replace('{ref}', formatShortCandidateRef(node.bisect_parent_id))}
                 </div>
               )}
               <div className="flex flex-wrap gap-1">

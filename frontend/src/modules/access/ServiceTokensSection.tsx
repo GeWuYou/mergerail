@@ -26,6 +26,7 @@ import { useUIStore } from '@/stores/uiStore'
 import { getTokenStatus, type TokenHealthStatus } from './rbacCatalog'
 import {
   exportApiTokensRows,
+  getTokenExpiryTextClass,
   getTokenRoleBadgeVariant,
   getTokenStatusDotClass,
   ServiceTokenConfirmDialogs,
@@ -119,9 +120,6 @@ export function ServiceTokensSection({
           ? t.access.roleViewer
           : role
 
-  const roleBadgeVariant = getTokenRoleBadgeVariant
-  const statusDotClass = getTokenStatusDotClass
-
   const runAndClose = (fn: (() => void | Promise<unknown>) | undefined, close: () => void) => {
     void Promise.resolve(fn?.())
       .catch(() => {})
@@ -173,12 +171,6 @@ export function ServiceTokensSection({
     )
   }
 
-  const expiryTextClass = (status: TokenHealthStatus) => {
-    if (status === 'expired') return 'text-[var(--app-danger)] font-medium'
-    if (status === 'expiring') return 'text-[var(--app-warning)] font-medium'
-    return 'text-[var(--app-fg-muted)]'
-  }
-
   const columns: DataTableColumn<APITokenView>[] = [
     {
       key: 'name',
@@ -192,7 +184,7 @@ export function ServiceTokensSection({
           <>
             <div className="flex flex-wrap items-center gap-2">
               <span
-                className={cn('inline-block h-2 w-2 rounded-full shrink-0', statusDotClass(status))}
+                className={cn('inline-block h-2 w-2 rounded-full shrink-0', getTokenStatusDotClass(status))}
                 aria-hidden="true"
               />
               <span
@@ -221,13 +213,19 @@ export function ServiceTokensSection({
       render: (tok) => (
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={roleBadgeVariant(tok.role)}>{roleLabel(tok.role)}</Badge>
+            <Badge variant={getTokenRoleBadgeVariant(tok.role)}>{roleLabel(tok.role)}</Badge>
             {renderScopePopover(tok)}
           </div>
           {tok.allowed_repos && tok.allowed_repos.length > 0 && (
             <div className="flex flex-wrap items-center gap-1" data-testid={`token-allowed-repos-${tok.id}`}>
               {tok.allowed_repos.map((pat) => (
-                <Badge key={pat} variant="info" className="font-mono text-xs px-1.5 py-0">
+                <Badge
+                  key={pat}
+                  variant="info"
+                  truncate
+                  className="max-w-[14rem] font-mono text-xs px-1.5 py-0"
+                  title={pat}
+                >
                   {pat}
                 </Badge>
               ))}
@@ -257,7 +255,7 @@ export function ServiceTokensSection({
       render: (tok) => {
         const status = getTokenStatus(tok)
         return (
-          <span className={expiryTextClass(status)}>
+          <span className={getTokenExpiryTextClass(status)}>
             {tok.expires_at ? formatDateOnly(tok.expires_at, locale) : t.access.tokenExpiresNever}
           </span>
         )
@@ -324,6 +322,11 @@ export function ServiceTokensSection({
       />
     )
 
+  const handleExport = (fmt: 'csv' | 'json') => {
+    exportApiTokensRows(fmt, visibleTokens)
+    showToast('success', t.p1.exportedToast.replace('{count}', String(visibleTokens.length)))
+  }
+
   return (
     <>
       <DomainCard
@@ -356,14 +359,8 @@ export function ServiceTokensSection({
             <ExportMenuButton
               locale={locale}
               disabled={visibleTokens.length === 0}
-              onExportCsv={() => {
-                exportApiTokensRows('csv', visibleTokens)
-                showToast('success', t.p1.exportedToast.replace('{count}', String(visibleTokens.length)))
-              }}
-              onExportJson={() => {
-                exportApiTokensRows('json', visibleTokens)
-                showToast('success', t.p1.exportedToast.replace('{count}', String(visibleTokens.length)))
-              }}
+              onExportCsv={() => handleExport('csv')}
+              onExportJson={() => handleExport('json')}
             />
             <Button type="button" size="sm" onClick={onCreateClick} data-testid="open-create-token-btn">
               <Plus className="h-4 w-4" />
@@ -389,12 +386,12 @@ export function ServiceTokensSection({
             <ServiceTokenMobileCard
               token={tok}
               locale={locale}
-              statusDotClass={statusDotClass}
+              statusDotClass={getTokenStatusDotClass}
               renderStatusBadge={renderStatusBadge}
-              roleBadgeVariant={roleBadgeVariant}
+              roleBadgeVariant={getTokenRoleBadgeVariant}
               roleLabel={roleLabel}
               renderScopePopover={renderScopePopover}
-              expiryTextClass={expiryTextClass}
+              expiryTextClass={getTokenExpiryTextClass}
               canRotate={Boolean(onRotateToken)}
               isRotating={isRotating}
               isRevoking={isRevoking}

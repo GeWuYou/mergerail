@@ -164,8 +164,12 @@ export function createRepoColumns({
       key: 'batch_note',
       label: t.repos.colBatchNote,
       defaultHidden: true,
-      cellClassName: 'text-xs text-[var(--app-fg-muted)] max-w-[16rem]',
-      render: (r) => formatBatchIncompatibility(r.batch_incompatibility_code, r.batch_incompatibility_reason, t) || '—',
+      cellClassName: 'text-xs text-[var(--app-fg-muted)]',
+      render: (r) => (
+        <div className="min-w-0 max-w-[16rem] break-words">
+          {formatBatchIncompatibility(r.batch_incompatibility_code, r.batch_incompatibility_reason, t) || '—'}
+        </div>
+      ),
     },
     {
       key: 'actions',

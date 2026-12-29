@@ -251,7 +251,7 @@ export function PlatformImpactCard({
                       className="h-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3 sm:px-4 sm:py-3.5 flex items-start justify-between gap-2 sm:gap-3 min-w-0 transition-colors hover:bg-[var(--app-surface-hover)]"
                     >
                       <dl className="min-w-0 flex-1 m-0">
-                        <dt className="flex items-center flex-wrap gap-1 text-xs sm: font-medium text-[var(--app-fg-muted)] leading-snug">
+                        <dt className="flex items-center flex-wrap gap-1 text-xs font-medium text-[var(--app-fg-muted)] leading-snug">
                           <span className="line-clamp-2">{m.label}</span>
                           {m.scopeBadge && (
                             <Badge variant="neutral" data-testid="kpi-live-load-scope" className="text-xs px-1.5 py-0">

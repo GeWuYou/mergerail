@@ -1,5 +1,4 @@
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -12,6 +11,7 @@ import {
   AppErrorBoundary,
   AppErrorFeedback,
   ConfirmDialog,
+  lazyWithChunkRecovery,
   useDeferredPending,
   WorkbenchProviders,
   type UnsavedChangesEntry,
@@ -26,23 +26,44 @@ import { getMessages } from '@/locales'
 import { toastChannel, useUIStore } from '@/stores/uiStore'
 import { CONSOLE_ROUTES, type ConsoleRouteId } from './routeManifest'
 
-const DashboardPage = lazy(() =>
-  import('@/modules/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+const CHUNK_RECOVERY = { storageKey: 'mq_chunk_reload' } as const
+
+const DashboardPage = lazyWithChunkRecovery(
+  () => import('@/modules/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+  CHUNK_RECOVERY,
 )
-const QueuesPage = lazy(() => import('@/modules/queues/QueuesPage').then((m) => ({ default: m.QueuesPage })))
-const PoliciesPage = lazy(() => import('@/modules/policies/PoliciesPage').then((m) => ({ default: m.PoliciesPage })))
-const ReposPage = lazy(() => import('@/modules/repos/ReposPage').then((m) => ({ default: m.ReposPage })))
-const AuditLogPage = lazy(() => import('@/modules/events/AuditLogPage').then((m) => ({ default: m.AuditLogPage })))
-const SecurityAuditPage = lazy(() =>
-  import('@/modules/audit/SecurityAuditPage').then((m) => ({ default: m.SecurityAuditPage })),
+const QueuesPage = lazyWithChunkRecovery(
+  () => import('@/modules/queues/QueuesPage').then((m) => ({ default: m.QueuesPage })),
+  CHUNK_RECOVERY,
 )
-const AccessControlPage = lazy(() =>
-  import('@/modules/access/AccessControlPage').then((m) => ({ default: m.AccessControlPage })),
+const PoliciesPage = lazyWithChunkRecovery(
+  () => import('@/modules/policies/PoliciesPage').then((m) => ({ default: m.PoliciesPage })),
+  CHUNK_RECOVERY,
 )
-const CliAuthorizePage = lazy(() =>
-  import('@/modules/access/CliAuthorizePage').then((m) => ({ default: m.CliAuthorizePage })),
+const ReposPage = lazyWithChunkRecovery(
+  () => import('@/modules/repos/ReposPage').then((m) => ({ default: m.ReposPage })),
+  CHUNK_RECOVERY,
 )
-const SettingsPage = lazy(() => import('@/modules/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+const AuditLogPage = lazyWithChunkRecovery(
+  () => import('@/modules/events/AuditLogPage').then((m) => ({ default: m.AuditLogPage })),
+  CHUNK_RECOVERY,
+)
+const SecurityAuditPage = lazyWithChunkRecovery(
+  () => import('@/modules/audit/SecurityAuditPage').then((m) => ({ default: m.SecurityAuditPage })),
+  CHUNK_RECOVERY,
+)
+const AccessControlPage = lazyWithChunkRecovery(
+  () => import('@/modules/access/AccessControlPage').then((m) => ({ default: m.AccessControlPage })),
+  CHUNK_RECOVERY,
+)
+const CliAuthorizePage = lazyWithChunkRecovery(
+  () => import('@/modules/access/CliAuthorizePage').then((m) => ({ default: m.CliAuthorizePage })),
+  CHUNK_RECOVERY,
+)
+const SettingsPage = lazyWithChunkRecovery(
+  () => import('@/modules/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+  CHUNK_RECOVERY,
+)
 
 const CONSOLE_ROUTE_COMPONENTS: Record<ConsoleRouteId, LazyExoticComponent<ComponentType>> = {
   dashboard: DashboardPage,
