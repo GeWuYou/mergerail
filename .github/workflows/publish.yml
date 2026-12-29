@@ -154,7 +154,7 @@ jobs:
         working-directory: frontend
         run: bun run check:all
       - name: Upload built frontend assets
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-dist
           path: frontend/dist
@@ -191,7 +191,7 @@ jobs:
         working-directory: frontend
         run: bun run build:vite
       - name: Upload built frontend assets
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-dist
           path: frontend/dist
@@ -349,7 +349,7 @@ jobs:
           fi
 
       - name: Upload compiled release binaries (${{ matrix.shard }})
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dist-release-${{ matrix.shard }}
           path: dist-release
@@ -358,7 +358,7 @@ jobs:
 
       - name: Upload prebuilt Linux binaries for Docker (${{ matrix.shard }})
         if: matrix.goos == 'linux'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: prebuilt-linux-${{ matrix.goarch }}
           path: prebuilt-linux
