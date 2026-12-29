@@ -135,16 +135,18 @@ func TestPostgresApproveCLIAuthRequestWithRepos(t *testing.T) {
 	drv := &fakePGDriver{
 		onQuery: func(query string, _ []driver.NamedValue) ([]string, [][]driver.Value, error) {
 			if strings.Contains(query, "FROM cli_auth_requests") {
-				return []string{
-						"id", "user_code", "device_code_hash", "code_challenge", "loopback_uri",
-						"flow_kind", "oauth_client_id", "oauth_state", "oauth_resource",
-						"client_name", "requested_ip", "requested_preset", "status",
-						"approved_user_id", "approved_role", "approved_scopes_json", "allowed_repos_json",
-						"approved_expires_in_days", "auth_code_hash", "auth_code_expires_at", "expires_at", "created_at",
-					}, [][]driver.Value{{
-						"req-1", "ABCD-EFGH", "", "", "", "cli", "", "", "", "cli", "127.0.0.1", "", "approved",
-						"u-1", "operator", `["queues.read"]`, `["org/a","org/b"]`, int64(7), "hash", nowStr, nowStr, nowStr,
-					}}, nil
+				cols := []string{
+					"id", "user_code", "device_code_hash", "code_challenge", "loopback_uri",
+					"flow_kind", "oauth_client_id", "oauth_state", "oauth_resource",
+					"client_name", "requested_ip", "requested_preset", "status",
+					"approved_user_id", "approved_role", "approved_scopes_json", "allowed_repos_json",
+					"approved_expires_in_days", "auth_code_hash", "auth_code_expires_at", "expires_at", "created_at",
+				}
+				rows := [][]driver.Value{{
+					"req-1", "ABCD-EFGH", "", "", "", "cli", "", "", "", "cli", "127.0.0.1", "", "approved",
+					"u-1", "operator", `["queues.read"]`, `["org/a","org/b"]`, int64(7), "hash", nowStr, nowStr, nowStr,
+				}}
+				return cols, rows, nil
 			}
 			return []string{"id"}, nil, nil
 		},
