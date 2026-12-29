@@ -9,11 +9,7 @@ import {
   type NotificationEventType,
 } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { DomainCard } from '@/components/ui/card'
-import { AppSelect, EmptyState, Skeleton } from '@/components/ui/controls'
-import { ConfirmDialog } from '@/components/ui/dialog'
+import { AppSelect, Badge, Button, ConfirmDialog, DomainCard, EmptyState, Skeleton } from '@gewuyou/gkit-ui'
 import { cn, formatDateTime } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'

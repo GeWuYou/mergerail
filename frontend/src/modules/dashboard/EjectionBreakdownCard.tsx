@@ -3,11 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import { CheckCircle2, ShieldAlert } from 'lucide-react'
 import type { EChartsCoreOption } from 'echarts/core'
 import type { EjectCategory, EjectionReasonStat } from '@/api/client'
-import { EChart } from '@/components/charts/EChart'
+import { AppErrorFeedback, DomainCard, Skeleton } from '@gewuyou/gkit-ui'
+import { AppEChart } from '@gewuyou/gkit-ui/charts'
 import { useChartPalette } from '@/components/charts/useChartPalette'
-import { DomainCard } from '@/components/ui/card'
-import { Skeleton } from '@/components/ui/controls'
-import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
 import { formatNumber, formatPercent } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -115,7 +113,7 @@ export function EjectionBreakdownCard({
   return (
     <DomainCard title={t.dashboard.ejectionTitle} description={t.dashboard.ejectionDesc} icon={ShieldAlert}>
       {isError && reasons.length === 0 ? (
-        <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
+        <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
       ) : isLoading && reasons.length === 0 ? (
         <Skeleton className="h-[220px] w-full rounded-xl" />
       ) : enriched.length === 0 ? (
@@ -133,7 +131,7 @@ export function EjectionBreakdownCard({
       ) : (
         <div className="grid grid-cols-1 @lg/card:grid-cols-[200px_1fr] @lg/card:items-center @4xl/card:grid-cols-1 gap-4">
           <div className="min-w-0">
-            <EChart
+            <AppEChart
               option={option}
               height={176}
               ariaLabel={t.dashboard.ejectionTitle}

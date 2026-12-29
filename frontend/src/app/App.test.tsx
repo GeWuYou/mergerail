@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { api, getAccessToken, setAccessToken } from '@/api/client'
-import * as eventStream from '@/api/eventStream'
+import type * as gkitRealtime from '@gewuyou/gkit-ui/realtime'
+import { realtimeConnector } from '@/lib/useRealtimeStream'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
 import { useUIStore } from '@/stores/uiStore'
 import { App } from './App'
@@ -821,11 +822,22 @@ describe('App workbench, dashboard analytics & auth gate', () => {
 
   it('mounts interactive RealtimeStatusBadge in AppShell header, hides Dashboard Refresh, renames Repos sync, and protects dirty PoliciesPage edits', async () => {
     useUIStore.getState().setLocale('en')
-    const streamRef: { onStatus?: (s: eventStream.RealtimeConnectionStatus) => void } = {}
-    const connectSpy = vi.spyOn(eventStream, 'connectEventStream').mockImplementation((opts) => {
-      streamRef.onStatus = opts.onStatus
-      opts.onStatus('reconnecting')
-      return () => {}
+    const streamRef: { onStatus?: (s: gkitRealtime.RealtimeConnectionStatus) => void } = {}
+    const fakeClient: gkitRealtime.EventStreamClient = {
+      start: vi.fn(),
+      stop: vi.fn(),
+      reconnect: vi.fn(),
+      destroy: vi.fn(),
+      getStatus: () => 'reconnecting',
+      getLastEventId: () => undefined,
+      subscribeStatus: () => () => {},
+      subscribeEvent: () => () => {},
+      subscribeInvalidation: () => () => {},
+    }
+    const connectSpy = vi.spyOn(realtimeConnector, 'connect').mockImplementation((opts) => {
+      streamRef.onStatus = opts.onStatusChange
+      opts.onStatusChange?.('reconnecting')
+      return fakeClient
     })
 
     const fetchMock = createFetchMock()
@@ -853,7 +865,7 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     })
 
     // Navigate to /repos -> Sync from Forge button replaces generic Refresh.
-    fireEvent.click(screen.getByRole('link', { name: /Repositories/i }))
+    fireEvent.click(screen.getAllByRole('link', { name: /Repositories/i })[0])
     expect(await screen.findByRole('button', { name: /Sync from Forge/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Refresh$/i })).not.toBeInTheDocument()
 
@@ -893,7 +905,7 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     vi.spyOn(api, 'listPools').mockResolvedValue({ pools: [] })
     vi.spyOn(api, 'listRepoOverrides').mockResolvedValue({ overrides: [] })
 
-    fireEvent.click(screen.getByRole('link', { name: /Policies & Pools/i }))
+    fireEvent.click(screen.getAllByRole('link', { name: /Policies & Pools/i })[0])
     const allowInput = (await screen.findByDisplayValue('acme/*')) as HTMLInputElement
     fireEvent.change(allowInput, { target: { value: 'acme/*, local/*' } })
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()

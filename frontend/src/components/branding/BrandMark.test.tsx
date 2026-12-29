@@ -110,7 +110,7 @@ describe('BrandMark & dynamic theme favicon / lang sync', () => {
     for (const mode of modes) {
       const baseBlock =
         mode === 'light'
-          ? extractCssBlocks(css, /:root\s*\{/)
+          ? extractCssBlocks(css, /:root\s*[,{]/)
           : extractCssBlocks(css, /:root\[data-theme=['"]dark['"]\]\s*[,{]/)
       for (const accent of accents) {
         const block =
@@ -119,7 +119,7 @@ describe('BrandMark & dynamic theme favicon / lang sync', () => {
             : extractCssBlocks(
                 css,
                 mode === 'light'
-                  ? new RegExp(`:root\\[data-accent=['"]${accent}['"]\\]\\s*\\{`)
+                  ? new RegExp(`:root\\[data-accent=['"]${accent}['"]\\]\\s*[,{]`)
                   : new RegExp(`:root\\[data-theme=['"]dark['"]\\]\\[data-accent=['"]${accent}['"]\\]`),
               )
         const primary = readCssVar(block, '--app-primary') ?? readCssVar(baseBlock, '--app-primary')!

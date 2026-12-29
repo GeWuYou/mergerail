@@ -3,10 +3,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, Clock, ExternalLink, RotateCw } from 'lucide-react'
 import { api, type FailedJobSummary } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import {
   AppScrollArea,
+  Badge,
+  Button,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -14,7 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
   Skeleton,
-} from '@/components/ui/controls'
+} from '@gewuyou/gkit-ui'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn, formatDateTime } from '@/lib/utils'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'

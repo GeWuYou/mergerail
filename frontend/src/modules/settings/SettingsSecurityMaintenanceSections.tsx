@@ -1,8 +1,6 @@
 import { Shield, Wrench } from 'lucide-react'
 import type { SystemBackupResponse, SystemLogLevel, SystemSettings, UserRole } from '@/api/client'
-import { DomainCard } from '@/components/ui/card'
-import { AppSelect, Input, Label } from '@/components/ui/controls'
-import { SettingSwitchList } from '@/components/ui/SettingSwitchList'
+import { AppSelect, DomainCard, Input, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
 import { getMessages, type Locale } from '@/locales'
 import { BackupsAndBundleSection } from './BackupsAndBundleSection'
 

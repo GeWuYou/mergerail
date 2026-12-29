@@ -1,7 +1,6 @@
 import { Pencil, Trash2 } from 'lucide-react'
 import type { RepoOverride } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Badge, Button } from '@gewuyou/gkit-ui'
 import type { getMessages } from '@/locales'
 import { countNamingOverrides, formatMergeMethodLabel } from './policyHelpers'
 

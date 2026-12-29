@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { TooltipProvider } from '@/components/ui/controls'
+import { TooltipProvider } from '@gewuyou/gkit-ui'
 import { LocaleMenu } from './LocaleMenu'
 import { useUIStore } from '@/stores/uiStore'
 

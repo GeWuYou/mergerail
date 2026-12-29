@@ -2,9 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, CheckCircle2, Clock, ExternalLink, ShieldAlert, XCircle } from 'lucide-react'
 import type { CLIAuthRequestView } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { Badge, Button, Card, CardContent } from '@gewuyou/gkit-ui'
 import { getMessages } from '@/locales'
 
 export type ConsentResolution =

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { api, type AuditEvent } from '@/api/client'
-import { TooltipProvider } from '@/components/ui/controls'
+import { TooltipProvider } from '@gewuyou/gkit-ui'
 import { ALL_EVENT_KINDS, getEventMeta } from '@/lib/eventMeta'
 import { useUIStore } from '@/stores/uiStore'
 import { AuditLogPage } from './AuditLogPage'
@@ -174,9 +174,9 @@ describe('AuditLogPage URL-synced AppPagination & expandable conflict details', 
 
     // Structured event renders localized concise summary + conflict files badge
     expect((await screen.findAllByText('与 main 合并冲突（2 个文件）')).length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('2 个冲突文件').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('2 个冲突文件').length).toBeGreaterThanOrEqual(1)
 
-    // Legacy event renders concise localized summary in table/card instead of raw 150-char wall
+    // Legacy event renders concise localized summary in table instead of raw 150-char wall
     expect(screen.getAllByText('与 develop 合并冲突（2 个文件）').length).toBeGreaterThanOrEqual(1)
 
     // Desktop table: only the 2 conflict rows are expandable (not short ev-3)
@@ -192,13 +192,27 @@ describe('AuditLogPage URL-synced AppPagination & expandable conflict details', 
     expect(expandedPanel).toHaveTextContent('git fetch origin && git rebase origin/main')
     expect(expandedPanel).toHaveTextContent('CONFLICT (content): Merge conflict in src/core.ts')
 
-    // Mobile card: toggle button reveals inline detail panel for legacy event
-    const mobileCards = screen.getByTestId('audit-events-mobile-cards')
+    // Mobile card view on narrow viewport renders inline expandable conflict cards
+    cleanup()
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: false,
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList,
+    )
+    renderAuditLog('/events')
+    const mobileCards = await screen.findByTestId('audit-events-mobile-cards')
     const mobileDetailBtns = within(mobileCards).getAllByRole('button', { name: '查看详情' })
-    expect(mobileDetailBtns).toHaveLength(1) // ev-1 is already expanded via shared expandedKeys; ev-2 is collapsed
-    fireEvent.click(mobileDetailBtns[0])
-    expect(within(mobileCards).getAllByTestId('event-detail-panel')).toHaveLength(2)
-    expect(mobileCards).toHaveTextContent('docs/guide.md')
+    expect(mobileDetailBtns).toHaveLength(2)
+    fireEvent.click(mobileDetailBtns[1])
+    expect(within(mobileCards).getByTestId('event-detail-panel')).toHaveTextContent('docs/guide.md')
     expect(mobileCards).toHaveTextContent('git fetch origin && git rebase origin/develop')
   })
 

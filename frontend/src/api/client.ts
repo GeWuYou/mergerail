@@ -47,6 +47,7 @@ import type {
   PermissionListResponse,
   PolicySimulateRequest,
   PolicySimulationResponse,
+  PRStackListResponse,
   QueueHistoryResponse,
   QueueItemDiagnostics,
   QueueListResponse,
@@ -311,6 +312,25 @@ export const api = {
       `/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/rerun-failed`,
       { method: 'POST' },
     ),
+  holdItem: (owner: string, repo: string, pr: number) =>
+    request<ActionResult>(`/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/hold`, {
+      method: 'POST',
+    }),
+  unholdItem: (owner: string, repo: string, pr: number) =>
+    request<ActionResult>(
+      `/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/unhold`,
+      { method: 'POST' },
+    ),
+  dequeueItem: (owner: string, repo: string, pr: number, reason?: string) =>
+    request<ActionResult>(
+      `/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/dequeue`,
+      {
+        method: 'POST',
+        body: JSON.stringify(reason ? { reason } : {}),
+      },
+    ),
+  listRepoStacks: (owner: string, repo: string) =>
+    request<PRStackListResponse>(`/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/stacks`),
 
   getGlobalPolicy: () => request<GlobalPolicy>('/api/v1/policies/global'),
   updateGlobalPolicy: (policy: GlobalPolicy) =>
@@ -393,17 +413,11 @@ export const api = {
   getSystemUpdate: () => request<UpdateInfoResponse>('/api/v1/system/update'),
   checkSystemUpdate: () => request<UpdateInfoResponse>('/api/v1/system/update/check', { method: 'POST' }),
   applySystemUpdate: (body: ApplyUpdateRequest) =>
-    request<UpdateOperationStatus>('/api/v1/system/update/apply', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+    request<UpdateOperationStatus>('/api/v1/system/update/apply', { method: 'POST', body: JSON.stringify(body) }),
   getSystemUpdateStatus: () => request<UpdateOperationStatus>('/api/v1/system/update/status'),
   getSystemSettings: () => request<SystemSettingsResponse>('/api/v1/system/settings'),
   updateSystemSettings: (body: SystemSettingsUpdateRequest) =>
-    request<SystemSettingsResponse>('/api/v1/system/settings', {
-      method: 'PUT',
-      body: JSON.stringify(body),
-    }),
+    request<SystemSettingsResponse>('/api/v1/system/settings', { method: 'PUT', body: JSON.stringify(body) }),
   probeForgeConnection: () => request<ForgeProbeResponse>('/api/v1/system/settings/probe-forge', { method: 'POST' }),
   createSystemBackup: () => request<SystemBackupResponse>('/api/v1/system/settings/backup', { method: 'POST' }),
   listSystemBackups: (verify?: boolean) =>
@@ -411,10 +425,7 @@ export const api = {
   sendTestNotification: () => request<NotifyTestResponse>('/api/v1/system/settings/notify/test', { method: 'POST' }),
   listNotificationChannels: () => request<NotificationChannelListResponse>('/api/v1/notifications/channels'),
   createNotificationChannel: (body: NotificationChannelRequest) =>
-    request<NotificationChannel>('/api/v1/notifications/channels', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+    request<NotificationChannel>('/api/v1/notifications/channels', { method: 'POST', body: JSON.stringify(body) }),
   updateNotificationChannel: (id: string, body: NotificationChannelRequest) =>
     request<NotificationChannel>(`/api/v1/notifications/channels/${encodeURIComponent(id)}`, {
       method: 'PUT',

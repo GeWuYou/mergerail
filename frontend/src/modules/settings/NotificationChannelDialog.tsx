@@ -5,17 +5,19 @@ import type {
   NotificationChannelRequest,
   NotificationEventType,
 } from '@/api/client'
-import { Button } from '@/components/ui/button'
-import { AppCheckbox } from '@/components/ui/checkbox'
-import { AppSelect, Input, Label } from '@/components/ui/controls'
 import {
+  AppCheckbox,
+  AppSelect,
+  Button,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+  Input,
+  Label,
+} from '@gewuyou/gkit-ui'
 import { getMessages, type Locale } from '@/locales'
 
 const ALL_CHANNEL_KINDS: readonly NotificationChannelKind[] = [

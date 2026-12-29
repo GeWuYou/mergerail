@@ -1,20 +1,32 @@
 import { useCallback, useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, ScrollText } from 'lucide-react'
-import { api, type AuditEvent } from '@/api/client'
 import {
+  AppAdaptiveFilterToolbar,
   AppDataTable,
-  AppListFilterToolbar,
   AppListPanel,
   AppTableColumnSettings,
-  useTableColumnSettings,
-  type AppliedFilterChip,
+  Badge,
+  Button,
+  EmptyState,
+  PageHeader,
+  Tooltip,
+  type AdaptiveFilterField,
+  type AppDataTableSort,
   type DataTableColumn,
-} from '@/components/data'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { AppSelect, EmptyState, Input, PageHeader, Tooltip } from '@/components/ui/controls'
+} from '@gewuyou/gkit-ui'
+import { ChevronDown, ChevronRight, ScrollText } from 'lucide-react'
+import { api, type AuditEvent } from '@/api/client'
+import { createDateRangeFilterField, ExportBatchBar, ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
+import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
+import { RealtimePauseBanner } from '@/components/layout/AppShellParts'
 import { ALL_EVENT_KINDS, getEventMeta } from '@/lib/eventMeta'
+import {
+  exportRowsAsCsv,
+  exportRowsAsJson,
+  sortRowsByAccessor,
+  useDebouncedValue,
+  useTableSelection,
+} from '@/lib/tableExport'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { useServerPageBounds, useUrlPagination } from '@/lib/useUrlPagination'
 import { cn, formatDateTime, formatRelativeTime, shortSha } from '@/lib/utils'
@@ -32,9 +44,11 @@ const PAGE_SIZES = [10, 20, 50, 100] as const
 const DEFAULT_PAGE_SIZE = 50
 
 export function AuditLogPage() {
-  const locale = useUIStore((s) => s.locale)
+  const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const [expandedKeys, setExpandedKeys] = useState<(string | number)[]>([])
+  const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'time', direction: 'desc' })
+  const { selectedKeys, selectedRows, clearSelection, tableSelection } = useTableSelection<AuditEvent>()
   const expandedKeySet = useMemo(() => new Set(expandedKeys), [expandedKeys])
   const toggleExpandedKey = useCallback((id: string | number) => {
     setExpandedKeys((prev) => (prev.includes(id) ? prev.filter((k) => k !== id) : [...prev, id]))
@@ -45,19 +59,25 @@ export function AuditLogPage() {
   )
 
   const repoFilter = searchParams.get('repo') ?? ''
+  const [repoInput, setRepoInput] = useState(repoFilter)
+  const debouncedRepo = useDebouncedValue(repoInput, 200)
   const kindFilter = searchParams.get('kind') ?? ''
   const prParam = searchParams.get('pr') ?? ''
+  const sinceParam = searchParams.get('since') ?? ''
+  const untilParam = searchParams.get('until') ?? ''
   const prNum = Number.parseInt(prParam, 10)
   const validPR = Number.isFinite(prNum) && prNum > 0 ? prNum : undefined
 
   const eventsPollMs = useAdaptiveRefetchInterval(8000)
   const { data, isLoading, isPlaceholderData, isError, refetch } = useQuery({
-    queryKey: ['events', repoFilter, kindFilter, validPR ?? 0, page, pageSize],
+    queryKey: ['events', debouncedRepo, kindFilter, validPR ?? 0, sinceParam, untilParam, page, pageSize],
     queryFn: () =>
       api.listEvents({
-        repo: repoFilter.trim() || undefined,
+        repo: debouncedRepo.trim() || undefined,
         pr: validPR,
         kind: kindFilter || undefined,
+        since: sinceParam || undefined,
+        until: untilParam || undefined,
         limit: pageSize,
         offset: (page - 1) * pageSize,
       }),
@@ -66,7 +86,16 @@ export function AuditLogPage() {
   })
 
   useServerPageBounds(page, pageSize, data?.total, setPage, isPlaceholderData)
-  const events = data?.events ?? []
+  const events = useMemo(
+    () =>
+      sortRowsByAccessor(data?.events ?? [], sort, {
+        time: (ev) => ev.created_at,
+        repo: (ev) => ev.repo_full_name,
+        kind: (ev) => ev.kind,
+        actor: (ev) => ev.actor ?? '',
+      }),
+    [data?.events, sort],
+  )
   const total = data?.total ?? events.length
 
   const kindOptions = useMemo(
@@ -80,34 +109,65 @@ export function AuditLogPage() {
     [locale, t.events.filterKind],
   )
 
-  const appliedFilters = useMemo<AppliedFilterChip[]>(() => {
-    const chips: AppliedFilterChip[] = []
-    if (repoFilter.trim()) {
-      chips.push({
-        key: 'repo',
-        label: t.events.repo,
-        value: repoFilter.trim(),
-        onRemove: () => updateParams({ repo: null, page: null }),
-      })
-    }
-    if (kindFilter) {
-      chips.push({
+  const exportEvents = useCallback(
+    (format: 'csv' | 'json', subset: readonly AuditEvent[]) => {
+      if (subset.length === 0) return
+      if (format === 'json') {
+        exportRowsAsJson('mergerail-events.json', subset)
+      } else {
+        exportRowsAsCsv('mergerail-events.csv', subset, [
+          { key: 'time', header: 'Time', value: (e) => e.created_at },
+          { key: 'repo', header: 'Repository', value: (e) => e.repo_full_name },
+          { key: 'pr', header: 'PR', value: (e) => e.pr_number },
+          { key: 'kind', header: 'Kind', value: (e) => e.kind },
+          { key: 'actor', header: 'Actor', value: (e) => e.actor ?? '' },
+          { key: 'message', header: 'Message', value: (e) => e.message },
+        ])
+      }
+      showToast('success', t.p1.exportedToast.replace('{count}', String(subset.length)))
+    },
+    [showToast, t.p1.exportedToast],
+  )
+
+  const filterFields = useMemo<AdaptiveFilterField[]>(
+    () => [
+      {
         key: 'kind',
-        label: t.events.kind,
-        value: getEventMeta(kindFilter, locale).label,
-        onRemove: () => updateParams({ kind: null, page: null }),
-      })
-    }
-    if (validPR) {
-      chips.push({
+        label: t.events.filterKind,
+        control: 'select',
+        value: kindFilter,
+        defaultValue: '',
+        options: kindOptions,
+      },
+      {
         key: 'pr',
         label: t.events.filterPrLabel,
-        value: `#${validPR}`,
-        onRemove: () => updateParams({ pr: null, page: null }),
-      })
-    }
-    return chips
-  }, [kindFilter, locale, repoFilter, t.events.filterPrLabel, t.events.kind, t.events.repo, updateParams, validPR])
+        control: 'text',
+        value: prParam,
+        defaultValue: '',
+        placeholder: t.events.filterPrPlaceholder,
+        estimatedWidth: 120,
+      },
+      createDateRangeFilterField({
+        sinceIso: sinceParam,
+        untilIso: untilParam,
+        locale,
+        onChange: ({ since, until }) => updateParams({ since, until, page: null }),
+      }),
+    ],
+    [
+      kindFilter,
+      kindOptions,
+      locale,
+      prParam,
+      sinceParam,
+      t.events.filterKind,
+      t.events.filterPrLabel,
+      t.events.filterPrPlaceholder,
+      untilParam,
+      updateParams,
+    ],
+  )
 
   const columns = useMemo<DataTableColumn<AuditEvent>[]>(
     () => [
@@ -115,6 +175,7 @@ export function AuditLogPage() {
         key: 'time',
         label: t.events.time,
         pinned: true,
+        sortable: true,
         cellClassName: 'whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums',
         render: (ev) => (
           <Tooltip content={formatDateTime(ev.created_at, locale)} side="top">
@@ -127,12 +188,14 @@ export function AuditLogPage() {
       {
         key: 'repo',
         label: t.events.repo,
+        sortable: true,
         cellClassName: 'whitespace-nowrap font-mono text-xs font-semibold text-[var(--app-fg)]',
         render: (ev) => `${ev.repo_full_name}${ev.pr_number > 0 ? `#${ev.pr_number}` : ''}`,
       },
       {
         key: 'kind',
         label: t.events.kind,
+        sortable: true,
         cellClassName: 'whitespace-nowrap',
         render: (ev) => {
           const meta = getEventMeta(ev.kind, locale)
@@ -142,6 +205,7 @@ export function AuditLogPage() {
       {
         key: 'actor',
         label: t.events.actor,
+        sortable: true,
         cellClassName: 'whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)]',
         render: (ev) => (ev.actor ? `@${ev.actor}` : t.status.bot),
       },
@@ -184,38 +248,46 @@ export function AuditLogPage() {
       <PageHeader
         title={t.events.title}
         description={t.events.subtitle}
-        actions={<Badge variant="neutral">{t.events.totalCount.replace('{count}', String(total))}</Badge>}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <RealtimePauseBanner />
+            <Badge variant="neutral">{t.events.totalCount.replace('{count}', String(total))}</Badge>
+          </div>
+        }
       />
 
       <AppListPanel
         toolbar={
-          <AppListFilterToolbar
-            searchValue={repoFilter}
-            onSearchChange={(val) => updateParams({ repo: val, page: null })}
+          <AppAdaptiveFilterToolbar
+            label={t.events.filterKind}
+            fields={filterFields}
+            onFieldChange={(key, val) => {
+              const s = typeof val === 'string' ? val : ''
+              if (key === 'kind') updateParams({ kind: s || null, page: null })
+              else if (key === 'pr') updateParams({ pr: s.replace(/[^0-9]/g, '') || null, page: null })
+              else if (key === 'dateRange' && !s) updateParams({ since: null, until: null, page: null })
+            }}
+            searchValue={repoInput}
+            onSearchChange={(val) => {
+              setRepoInput(val)
+              updateParams({ repo: val || null, page: null })
+            }}
             searchPlaceholder={t.events.filterRepo}
-            filters={
-              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 w-full lg:w-auto min-w-0">
-                <AppSelect
-                  layout="compact"
-                  value={kindFilter}
-                  onValueChange={(v) => updateParams({ kind: v, page: null })}
-                  ariaLabel={t.events.filterKind}
-                  options={kindOptions}
+            trailing={
+              <div className="flex items-center gap-1.5">
+                <ExportMenuButton
+                  locale={locale}
+                  disabled={events.length === 0}
+                  onExportCsv={() => exportEvents('csv', events)}
+                  onExportJson={() => exportEvents('json', events)}
                 />
-                <Input
-                  type="text"
-                  inputMode="numeric"
-                  value={prParam}
-                  onChange={(e) => updateParams({ pr: e.target.value.replace(/[^0-9]/g, '') || null, page: null })}
-                  placeholder={t.events.filterPrPlaceholder}
-                  aria-label={t.events.filterPrLabel}
-                  className="w-full lg:w-28 font-mono text-xs tabular-nums"
-                />
+                <AppTableColumnSettings controller={columnSettings} hideBelow="lg" />
               </div>
             }
-            trailing={<AppTableColumnSettings controller={columnSettings} hideBelow="lg" />}
-            appliedFilters={appliedFilters}
-            onResetAll={() => updateParams({ repo: null, kind: null, pr: null, page: null })}
+            onResetAll={() => {
+              setRepoInput('')
+              updateParams({ repo: null, kind: null, pr: null, since: null, until: null, page: null })
+            }}
           />
         }
       >
@@ -225,10 +297,14 @@ export function AuditLogPage() {
             columnSettings={columnSettings}
             rows={events}
             rowKey={(ev) => ev.id}
+            sort={sort ?? undefined}
+            onSortChange={(key, direction) => setSort({ key, direction })}
+            selection={tableSelection}
             loading={isLoading}
             error={isError ? t.dataTable.errorTitle : undefined}
             onRetry={() => void refetch()}
             empty={<EmptyState icon={ScrollText} title={t.events.empty} />}
+            responsiveBreakpoint="md"
             expandable={{
               expandedRowKeys: expandedKeys,
               onExpandedRowKeysChange: setExpandedKeys,
@@ -334,6 +410,14 @@ export function AuditLogPage() {
           />
         </div>
       </AppListPanel>
+
+      <ExportBatchBar
+        selectedCount={selectedKeys.length}
+        locale={locale}
+        onClear={clearSelection}
+        onExportJson={() => exportEvents('json', selectedRows.length > 0 ? selectedRows : events)}
+        onExportCsv={() => exportEvents('csv', selectedRows.length > 0 ? selectedRows : events)}
+      />
     </div>
   )
 }

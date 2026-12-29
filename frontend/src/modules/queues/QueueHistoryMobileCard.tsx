@@ -1,12 +1,56 @@
 import type { ReactNode } from 'react'
 import { ExternalLink, RotateCcw } from 'lucide-react'
 import type { QueueHistoryItem } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Badge, Button } from '@gewuyou/gkit-ui'
+import { getEjectCategoryMeta } from '@/lib/eventMeta'
+import { formatCandidateRef } from '@/lib/refs'
+import { exportRowsAsCsv, exportRowsAsJson } from '@/lib/tableExport'
 import { cn, formatDateTime, formatDuration, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
+
+export function QueueHistoryOutcomeBadges({ item, locale }: { item: QueueHistoryItem; locale: Locale }) {
+  const t = getMessages(locale)
+  const catMeta = item.state === 'EJECTED' ? getEjectCategoryMeta(item.eject_category, locale) : null
+  return (
+    <div className="flex items-center flex-wrap gap-1.5">
+      {item.state === 'MERGED' ? (
+        <Badge variant={item.merged_by_queue ? 'success' : 'neutral'}>
+          {item.merged_by_queue ? t.queues.historyMergedQueue : t.queues.historyMergedExt}
+        </Badge>
+      ) : item.state === 'EJECTED' ? (
+        <>
+          <Badge variant="danger">{t.queues.historyStateEjected}</Badge>
+          {catMeta && <Badge variant="warning">{catMeta.label}</Badge>}
+        </>
+      ) : (
+        <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
+      )}
+      {item.batch_id && (
+        <Badge variant="primary">
+          {t.queues.batchHistoryBadge.replace('{ref}', formatCandidateRef(item.batch_id))}
+        </Badge>
+      )}
+    </div>
+  )
+}
+
+export function exportQueueHistoryRows(format: 'csv' | 'json', subset: readonly QueueHistoryItem[]): void {
+  if (format === 'json') {
+    exportRowsAsJson('mergerail-queue-history.json', subset)
+    return
+  }
+  exportRowsAsCsv('mergerail-queue-history.csv', subset, [
+    { key: 'repo', header: 'Repository', value: (r) => r.repo_full_name },
+    { key: 'pr', header: 'PR', value: (r) => r.pr_number },
+    { key: 'title', header: 'Title', value: (r) => r.title },
+    { key: 'state', header: 'State', value: (r) => r.state },
+    { key: 'category', header: 'Eject Category', value: (r) => r.eject_category ?? '' },
+    { key: 'lead_sec', header: 'Lead Sec', value: (r) => r.lead_time_sec ?? '' },
+    { key: 'completed_at', header: 'Completed At', value: (r) => r.completed_at },
+  ])
+}
 
 export function PrTitleLink({ url, title, className }: { url?: string; title: string; className: string }) {
   return url ? (

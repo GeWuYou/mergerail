@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { api } from '@/api/client'
-import { TooltipProvider } from '@/components/ui/controls'
+import { TooltipProvider } from '@gewuyou/gkit-ui'
 import { AccessControlPage } from './AccessControlPage'
 import { buildCursorMcpDeepLink, buildVscodeMcpDeepLink, detectDefaultInstallOS } from './cliMcpQuickstartBuilders'
 import { getTokenStatus } from './ServiceTokensSection'
@@ -115,6 +115,19 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     const revokeTokenSpy = vi.spyOn(api, 'revokeAPIToken').mockResolvedValue({ ok: true, message: 'revoked' })
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: false,
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList,
+    )
     render(
       <MemoryRouter initialEntries={['/access']}>
         <QueryClientProvider client={client}>
@@ -241,6 +254,19 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     })
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: false,
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList,
+    )
     render(
       <MemoryRouter initialEntries={['/access?tab=sessions']}>
         <QueryClientProvider client={client}>
@@ -453,13 +479,28 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     const upsertSpy = vi.spyOn(api, 'upsertRepoOverride').mockImplementation(async (_o, _r, ov) => ov)
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: false,
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList,
+    )
     render(
-      <MemoryRouter initialEntries={['/policies']}>
-        <QueryClientProvider client={client}>
-          <PoliciesPage />
-          <LocationProbe />
-        </QueryClientProvider>
-      </MemoryRouter>,
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/policies']}>
+          <QueryClientProvider client={client}>
+            <PoliciesPage />
+            <LocationProbe />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </TooltipProvider>,
     )
 
     expect(await screen.findByText('CAS v3')).toBeInTheDocument()
@@ -480,12 +521,12 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
       expect(screen.getByText('acme/core-engine')).toBeInTheDocument()
     })
 
-    // Click Edit button on override card -> populates repo input and preserves untouched fields on PUT
+    // Click Edit button on override row -> opens AppDrawer with repo populated and preserves untouched fields on PUT
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
-    const repoInput = screen.getByPlaceholderText('acme/core-engine')
-    expect(repoInput).toHaveValue('acme/core-engine')
+    const dialog = await screen.findByRole('dialog', { name: /Repository Override/i })
+    expect(dialog).toHaveTextContent('acme/core-engine')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save Repo Override' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save Repo Override' }))
     await waitFor(() => {
       expect(upsertSpy).toHaveBeenCalledWith(
         'acme',
@@ -504,14 +545,16 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
       )
     })
 
-    // Form resets cleanly after save
+    // Drawer closes cleanly after save
     await waitFor(() => {
-      expect(repoInput).toHaveValue('')
+      expect(screen.queryByRole('dialog', { name: /Repository Override/i })).not.toBeInTheDocument()
     })
 
-    // Rejects malformed a/b/c format
-    fireEvent.change(repoInput, { target: { value: 'a/b/c' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save Repo Override' }))
+    // Re-open Add Override drawer and verify malformed a/b/c format is rejected
+    fireEvent.click(screen.getByRole('button', { name: 'Add Override' }))
+    const newDialog = await screen.findByRole('dialog', { name: /Repository Override/i })
+    fireEvent.change(within(newDialog).getByPlaceholderText('acme/core-engine'), { target: { value: 'a/b/c' } })
+    fireEvent.click(within(newDialog).getByRole('button', { name: 'Save Repo Override' }))
     expect(upsertSpy).toHaveBeenCalledTimes(1)
   })
 
@@ -567,12 +610,27 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     const upsertOverrideSpy = vi.spyOn(api, 'upsertRepoOverride').mockImplementation(async (_o, _r, ov) => ov)
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: false,
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList,
+    )
     render(
-      <MemoryRouter initialEntries={['/policies']}>
-        <QueryClientProvider client={client}>
-          <PoliciesPage />
-        </QueryClientProvider>
-      </MemoryRouter>,
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/policies']}>
+          <QueryClientProvider client={client}>
+            <PoliciesPage />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </TooltipProvider>,
     )
 
     // Expand collapsible Advanced Policy Settings
@@ -653,9 +711,14 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
       )
     })
 
-    // Creating a fresh override with untouched tri-state leaves pr_status_comment_enabled as null (inherit)
-    fireEvent.change(screen.getByPlaceholderText('acme/core-engine'), { target: { value: 'acme/web' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save Repo Override' }))
+    // Creating a fresh override via Add Override drawer with untouched tri-state leaves pr_status_comment_enabled as null (inherit)
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /Repository Override/i })).not.toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Override' }))
+    const createDialog = await screen.findByRole('dialog', { name: /Repository Override/i })
+    fireEvent.change(within(createDialog).getByPlaceholderText('acme/core-engine'), { target: { value: 'acme/web' } })
+    fireEvent.click(within(createDialog).getByRole('button', { name: 'Save Repo Override' }))
     await waitFor(() => {
       expect(upsertOverrideSpy).toHaveBeenLastCalledWith(
         'acme',
@@ -756,6 +819,19 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     const deleteRoleSpy = vi.spyOn(api, 'deleteRole').mockResolvedValue({ ok: true, message: 'role deleted' })
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: false,
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList,
+    )
     render(
       <MemoryRouter initialEntries={['/access']}>
         <QueryClientProvider client={client}>

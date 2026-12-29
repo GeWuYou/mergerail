@@ -8,7 +8,14 @@
     <script>
       ;(function () {
         try {
-          var theme = localStorage.getItem('mq_theme') === 'dark' ? 'dark' : 'light'
+          var savedTheme = localStorage.getItem('mq_theme')
+          var theme =
+            savedTheme === 'dark' ||
+            (savedTheme === 'system' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches)
+              ? 'dark'
+              : 'light'
           var accent = localStorage.getItem('mq_accent')
           if (!accent || ['cobalt', 'sakura', 'astral', 'emerald'].indexOf(accent) === -1) {
             accent = 'cobalt'

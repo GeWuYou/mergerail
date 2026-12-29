@@ -1,19 +1,73 @@
 import { Link } from 'react-router-dom'
 import { ClipboardCheck, ExternalLink, History, Layers, MoreHorizontal, ScrollText, Tag, Unlink } from 'lucide-react'
 import type { RepoDiagnostic } from '@/api/client'
-import type { DataTableColumn } from '@/components/data'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import {
+  Badge,
+  Button,
+  type DataTableColumn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+} from '@gewuyou/gkit-ui'
+import { exportRowsAsCsv, exportRowsAsJson } from '@/lib/tableExport'
 import { getMessages, type Locale } from '@/locales'
 import { formatBatchIncompatibility } from '@/locales/runtimeMessages'
 import { RepoEnrollmentBadges, RepoProtectionBadges } from './RepoDiagnosticsWidgets'
+
+export function isRepoUnprotected(r: RepoDiagnostic): boolean {
+  return !(r.has_branch_protection && r.status_check_enabled && r.block_on_outdated_branch)
+}
+
+export function filterAndCountRepos(
+  repos: readonly RepoDiagnostic[],
+  query: string,
+  poolFilter: string,
+  statusFilter: 'all' | 'managed' | 'unprotected' | 'batch_pending',
+) {
+  const q = query.trim().toLowerCase()
+  const matched = repos.filter((r) => {
+    if (poolFilter && (r.pool_name || '') !== poolFilter) return false
+    if (!q) return true
+    return r.full_name.toLowerCase().includes(q) || (r.pool_name || '').toLowerCase().includes(q)
+  })
+  let managed = 0
+  let unprotected = 0
+  let batchPending = 0
+  for (const r of matched) {
+    if (r.managed) managed += 1
+    if (isRepoUnprotected(r)) unprotected += 1
+    if (!r.batch_compatible) batchPending += 1
+  }
+  const filtered =
+    statusFilter === 'managed'
+      ? matched.filter((r) => r.managed)
+      : statusFilter === 'unprotected'
+        ? matched.filter(isRepoUnprotected)
+        : statusFilter === 'batch_pending'
+          ? matched.filter((r) => !r.batch_compatible)
+          : matched
+  return {
+    filtered,
+    counts: { all: matched.length, managed, unprotected, batch_pending: batchPending },
+  }
+}
+
+export function exportRepoDiagnostics(format: 'csv' | 'json', subset: readonly RepoDiagnostic[]): void {
+  if (format === 'json') {
+    exportRowsAsJson('mergerail-repos.json', subset)
+    return
+  }
+  exportRowsAsCsv('mergerail-repos.csv', subset, [
+    { key: 'full_name', header: 'Repository', value: (r) => r.full_name },
+    { key: 'managed', header: 'Managed', value: (r) => r.managed },
+    { key: 'pool', header: 'Pool', value: (r) => r.pool_name },
+    { key: 'branch', header: 'Default Branch', value: (r) => r.default_branch },
+    { key: 'protected', header: 'Protected', value: (r) => !isRepoUnprotected(r) },
+    { key: 'batch_compatible', header: 'Batch Ready', value: (r) => Boolean(r.batch_compatible) },
+  ])
+}
 
 interface CreateRepoColumnsOptions {
   locale: Locale
@@ -46,6 +100,7 @@ export function createRepoColumns({
       key: 'repo',
       label: t.repos.repo,
       pinned: true,
+      sortable: true,
       cellClassName: 'whitespace-nowrap',
       render: (r) =>
         r.html_url ? (
@@ -65,6 +120,7 @@ export function createRepoColumns({
     {
       key: 'enrollment',
       label: t.repos.colEnrollmentStatus,
+      sortable: true,
       render: (r) => (
         <div className="flex flex-wrap items-center gap-1.5">
           <RepoEnrollmentBadges repo={r} locale={locale} />
@@ -74,12 +130,14 @@ export function createRepoColumns({
     {
       key: 'branch',
       label: t.repos.branch,
+      sortable: true,
       cellClassName: 'font-mono text-xs text-[var(--app-fg-muted)] whitespace-nowrap',
       render: (r) => `${r.default_branch} · ${r.default_merge_style || 'merge'}`,
     },
     {
       key: 'pool',
       label: t.repos.pool,
+      sortable: true,
       cellClassName: 'whitespace-nowrap',
       render: (r) => (
         <Badge variant="neutral" className="font-mono">
@@ -90,11 +148,13 @@ export function createRepoColumns({
     {
       key: 'protection',
       label: t.repos.protection,
+      sortable: true,
       render: (r) => <RepoProtectionBadges repo={r} locale={locale} />,
     },
     {
       key: 'approvals',
       label: t.repos.colApprovals,
+      sortable: true,
       defaultHidden: true,
       align: 'right',
       cellClassName: 'tabular-nums text-xs text-[var(--app-fg-muted)] whitespace-nowrap',

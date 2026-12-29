@@ -14,16 +14,16 @@ import {
   Unlink,
 } from 'lucide-react'
 import type { RepoDiagnostic } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import {
+  Badge,
+  Button,
+  Card,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+} from '@gewuyou/gkit-ui'
 import { getMessages, type Locale } from '@/locales'
 import { formatBatchIncompatibility } from '@/locales/runtimeMessages'
 

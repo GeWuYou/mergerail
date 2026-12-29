@@ -1,37 +1,48 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef } from 'react'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCommandPaletteShortcut, useMediaQuery } from '@gewuyou/gkit-ui'
-import { ArrowUpCircle, Info } from 'lucide-react'
+import {
+  AppShortcutDialog,
+  AppWorkbenchShell,
+  Badge,
+  Button,
+  Tooltip,
+  useCommandBindings,
+  useMediaQuery,
+  type CommandDefinition,
+  type ShellLinkRenderProps,
+  type ShellNavGroup,
+  type ShortcutBinding,
+} from '@gewuyou/gkit-ui'
+import { ArrowUpCircle, ChevronRight, Info, Keyboard } from 'lucide-react'
 import { api, type UserProfile } from '@/api/client'
 import { CONSOLE_ROUTES } from '@/app/routeManifest'
-import { Button } from '@/components/ui/button'
-import { AppScrollArea, Tooltip, TooltipProvider } from '@/components/ui/controls'
+import { BrandMark } from '@/components/branding/BrandMark'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval, useRealtimeStream } from '@/lib/useRealtimeStream'
-import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-import { AppShellHeader } from './AppShellHeader'
-import { AppShellMobileBottomNav } from './AppShellMobileBottomNav'
-import { AppShellMoreSheet } from './AppShellMoreSheet'
-import {
-  AppShellBotCard,
-  AppShellNav,
-  AppShellSidebarBrand,
-  CONSOLE_ROUTE_ICONS,
-  type ShellNavGroup,
-} from './AppShellSidebar'
-import { CommandPalette } from './CommandPalette'
-import { ToastBanner } from './ToastBanner'
+import { AppearanceMenu } from './AppearanceMenu'
+import { MobileMoreSheetFooter, SidebarBotFooter, SidebarBrandSlot } from './AppShellParts'
+import { LocaleMenu } from './LocaleMenu'
+import { NotificationCenterTrigger } from './NotificationCenterTrigger'
+import { RealtimeStatusBadge } from './RealtimeStatusBadge'
+import { CONSOLE_ROUTE_ICONS, MOBILE_PRIMARY_ROUTE_IDS } from './routeIcons'
+import { UserAccountMenu } from './UserAccountMenu'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 
 const UpdateDialog = lazy(() => import('./UpdateDialog').then((m) => ({ default: m.UpdateDialog })))
+const CommandPalette = lazy(() => import('./CommandPalette').then((m) => ({ default: m.CommandPalette })))
+const NotificationCenterDrawer = lazy(() =>
+  import('./NotificationCenterDrawer').then((m) => ({ default: m.NotificationCenterDrawer })),
+)
 
 interface AppShellProps {
   authRequired: boolean
   user?: UserProfile
 }
+
+const PRIMARY_ROUTE_SET = new Set<string>(MOBILE_PRIMARY_ROUTE_IDS)
 
 export function AppShell({ authRequired, user }: AppShellProps) {
   const {
@@ -40,25 +51,19 @@ export function AppShell({ authRequired, user }: AppShellProps) {
     toggleSidebar,
     updateModalOpen,
     setUpdateModalOpen,
+    commandOpen,
     setCommandOpen,
-    toast,
-    clearToast,
+    notificationsOpen,
+    shortcutsOpen,
+    setShortcutsOpen,
   } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
   const location = useLocation()
+  const navigate = useNavigate()
   const { isAdmin, isReadOnly } = useAuthCapabilities()
   const isDesktop = useMediaQuery('(min-width: 1024px)', true)
-  const isTablet = useMediaQuery('(min-width: 768px) and (max-width: 1023px)', false)
-  const [tabletExpanded, setTabletExpanded] = useState(false)
-  const [moreSheetOpen, setMoreSheetOpen] = useState(false)
   const mainScrollRef = useRef<HTMLDivElement | null>(null)
-
-  useEffect(() => {
-    if (!isTablet) {
-      setTabletExpanded(false)
-    }
-  }, [isTablet])
 
   useEffect(() => {
     mainScrollRef.current?.scrollTo({ top: 0 })
@@ -80,8 +85,85 @@ export function AppShell({ authRequired, user }: AppShellProps) {
     refetchInterval: 10 * 60_000,
   })
 
-  // Cmd/Ctrl + K shortcut for Command Palette
-  useCommandPaletteShortcut(() => setCommandOpen(true))
+  const globalCommands = useMemo<CommandDefinition[]>(
+    () => [
+      {
+        id: 'nav.dashboard',
+        label: t.shortcuts.goDashboard,
+        group: t.shortcuts.groupNav,
+        execute: () => navigate('/'),
+      },
+      {
+        id: 'nav.queues',
+        label: t.shortcuts.goQueues,
+        group: t.shortcuts.groupNav,
+        execute: () => navigate('/queues'),
+      },
+      { id: 'nav.repos', label: t.shortcuts.goRepos, group: t.shortcuts.groupNav, execute: () => navigate('/repos') },
+      {
+        id: 'nav.policies',
+        label: t.shortcuts.goPolicies,
+        group: t.shortcuts.groupNav,
+        execute: () => navigate('/policies'),
+      },
+      {
+        id: 'nav.events',
+        label: t.shortcuts.goEvents,
+        group: t.shortcuts.groupNav,
+        execute: () => navigate('/events'),
+      },
+      ...(isAdmin
+        ? [
+            {
+              id: 'nav.audit',
+              label: t.shortcuts.goAudit,
+              group: t.shortcuts.groupNav,
+              execute: () => navigate('/audit'),
+            },
+            {
+              id: 'nav.settings',
+              label: t.shortcuts.goSettings,
+              group: t.shortcuts.groupNav,
+              execute: () => navigate('/settings'),
+            },
+          ]
+        : []),
+      {
+        id: 'global.command',
+        label: t.shortcuts.openCommand,
+        group: t.shortcuts.groupGlobal,
+        execute: () => setCommandOpen(true),
+      },
+      {
+        id: 'global.shortcuts',
+        label: t.shortcuts.openShortcuts,
+        group: t.shortcuts.groupGlobal,
+        execute: () => setShortcutsOpen(true),
+      },
+    ],
+    [isAdmin, navigate, setCommandOpen, setShortcutsOpen, t.shortcuts],
+  )
+
+  const globalBindings = useMemo<ShortcutBinding[]>(
+    () => [
+      { command: 'nav.dashboard', keys: ['g d'], category: 'navigation' },
+      { command: 'nav.queues', keys: ['g q'], category: 'navigation' },
+      { command: 'nav.repos', keys: ['g r'], category: 'navigation' },
+      { command: 'nav.policies', keys: ['g p'], category: 'navigation' },
+      { command: 'nav.events', keys: ['g e'], category: 'navigation' },
+      ...(isAdmin
+        ? [
+            { command: 'nav.audit', keys: ['g a'], category: 'navigation' as const },
+            { command: 'nav.settings', keys: ['g s'], category: 'navigation' as const },
+          ]
+        : []),
+      { command: 'global.command', keys: ['mod+k'], category: 'essential' },
+      { command: 'global.shortcuts', keys: ['?'], category: 'essential' },
+    ],
+    [isAdmin],
+  )
+
+  useCommandBindings({ id: 'mergerail-global', kind: 'global' }, globalCommands, globalBindings)
 
   async function handleLogout() {
     await api.logout()
@@ -104,16 +186,17 @@ export function AppShell({ authRequired, user }: AppShellProps) {
       to: route.path,
       label: t.nav[route.navKey],
       icon: CONSOLE_ROUTE_ICONS[route.id],
-      end: Boolean(route.exact),
-      badge: route.id === 'queues' ? liveQueueCount : 0,
+      exact: Boolean(route.exact),
+      badgeCount: route.id === 'queues' ? liveQueueCount : undefined,
+      mobilePrimary: PRIMARY_ROUTE_SET.has(route.id),
       group: route.group,
     }))
 
     return [
-      { title: t.nav.groupOps, items: visible.filter((item) => item.group === 'ops') },
-      { title: t.nav.groupGov, items: visible.filter((item) => item.group === 'gov') },
+      { id: 'ops', title: t.nav.groupOps, items: visible.filter((item) => item.group === 'ops') },
+      { id: 'gov', title: t.nav.groupGov, items: visible.filter((item) => item.group === 'gov') },
     ]
-  }, [visibleRoutes, t, liveQueueCount])
+  }, [visibleRoutes, t.nav, liveQueueCount])
 
   const currentPageLabel = useMemo(() => {
     if (location.pathname.startsWith('/cli/authorize') || location.pathname.startsWith('/auth/cli')) {
@@ -121,7 +204,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
     }
     for (const g of navGroups) {
       for (const item of g.items) {
-        if (item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)) {
+        if (item.exact ? location.pathname === item.to : location.pathname.startsWith(item.to)) {
           return item.label
         }
       }
@@ -132,166 +215,177 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   const displayVersion = updateInfo?.current_version || overview?.version || 'dev'
   const hasUpdate = Boolean(updateInfo?.update_available)
   const botInitial = (overview?.bot_login || 'M').slice(0, 1).toUpperCase()
-  const railCollapsed = isDesktop ? sidebarCollapsed : !tabletExpanded
-
-  function handleToggleSidebar() {
-    if (isDesktop) {
-      toggleSidebar()
-    } else {
-      setTabletExpanded((prev) => !prev)
-    }
-  }
+  const railCollapsed = isDesktop ? sidebarCollapsed : true
 
   useEffect(() => {
     document.title = `${currentPageLabel} — ${t.brand}`
   }, [currentPageLabel, t.brand])
 
+  const navLabelByPath = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const group of navGroups) {
+      for (const item of group.items) map.set(item.to, item.label)
+    }
+    return map
+  }, [navGroups])
+
+  const renderLink = useCallback(
+    ({ to, className, ariaCurrent, active, onClick, children }: ShellLinkRenderProps) => (
+      <NavLink
+        to={to}
+        className={className}
+        aria-current={ariaCurrent}
+        aria-label={railCollapsed ? navLabelByPath.get(to) : undefined}
+        data-active={active ? 'true' : 'false'}
+        onClick={onClick}
+      >
+        {children}
+      </NavLink>
+    ),
+    [navLabelByPath, railCollapsed],
+  )
+
   return (
-    <TooltipProvider>
-      <div className="h-dvh w-full overflow-hidden flex app-canvas-bg text-[var(--app-fg)]">
-        {/* Tablet Expandable Icon-Rail (md..lg: 72px / 248px) & Desktop Collapsible Sidebar (lg+: 248px / 72px) */}
-        <aside
-          className={cn(
-            'hidden md:flex flex-col shrink-0 border-r border-[var(--app-border)] bg-[var(--app-surface)] transition-[width] duration-200 ease-out z-20',
-            railCollapsed ? 'w-[72px]' : 'w-[248px]',
-          )}
-        >
-          <AppShellSidebarBrand
+    <>
+      <AppWorkbenchShell
+        navGroups={navGroups}
+        pathname={location.pathname}
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={toggleSidebar}
+        onOpenCommandPalette={() => setCommandOpen(true)}
+        commandPaletteShortcut="⌘K"
+        hasMoreIndicator={hasUpdate}
+        renderLink={renderLink}
+        mainViewportRef={mainScrollRef}
+        mainClassName="max-w-[92rem]"
+        brand={
+          <SidebarBrandSlot
             collapsed={railCollapsed}
-            brand={t.brand}
-            dashboardLabel={t.nav.dashboard}
             displayVersion={displayVersion}
             hasUpdate={hasUpdate}
             latestTag={updateInfo?.latest_tag}
-            updateTitle={t.update.title}
-            checkNowLabel={t.update.checkNow}
             onOpenUpdateModal={() => setUpdateModalOpen(true)}
           />
-
-          {/* Grouped Navigation */}
-          <AppShellNav
-            navGroups={navGroups}
-            pathname={location.pathname}
+        }
+        sidebarFooter={
+          <SidebarBotFooter
             collapsed={railCollapsed}
-            ariaLabel={t.nav.mainNavigation}
+            botInitial={botInitial}
+            botLogin={overview?.bot_login}
+            dryRun={overview?.global_dry_run}
+            displayVersion={displayVersion}
+            hasUpdate={hasUpdate}
+            onOpenUpdateModal={() => setUpdateModalOpen(true)}
           />
-
-          {/* Sidebar Footer: Bot & Live Mode Card */}
-          <div className="p-3 border-t border-[var(--app-border)] shrink-0">
-            {railCollapsed ? (
-              <div className="flex flex-col items-center gap-2">
-                <Tooltip content={`${t.update.title} (${displayVersion})`}>
-                  <Button
-                    variant={hasUpdate ? 'secondary' : 'ghost'}
-                    size="icon"
-                    className="relative"
-                    onClick={() => setUpdateModalOpen(true)}
-                    aria-label={t.update.title}
-                  >
-                    <ArrowUpCircle className="h-4.5 w-4.5" />
-                    {hasUpdate && (
-                      <span className="absolute top-1.5 right-1.5 flex h-2.5 w-2.5">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--app-primary)] opacity-75" />
-                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[var(--app-primary)]" />
-                      </span>
-                    )}
-                  </Button>
-                </Tooltip>
-                <Tooltip
-                  content={`${overview?.bot_login || 'bot'} · ${overview?.global_dry_run ? t.status.dryRun : t.status.live}`}
-                >
-                  <div className="mx-auto h-10 w-10 rounded-xl bg-[var(--app-surface-muted)] border border-[var(--app-border)] flex items-center justify-center font-mono text-xs font-semibold text-[var(--app-fg)] relative">
-                    {botInitial}
-                    <span
-                      className={cn(
-                        'absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[var(--app-surface)]',
-                        overview?.global_dry_run ? 'bg-[var(--app-warning)]' : 'bg-[var(--app-success)]',
-                      )}
-                    />
-                  </div>
-                </Tooltip>
-              </div>
-            ) : (
-              <AppShellBotCard
-                botInitial={botInitial}
-                botLogin={overview?.bot_login}
-                dryRun={overview?.global_dry_run}
-                labels={t.status}
-                avatarClass="h-8 w-8"
-                spacingClass="space-y-2.5"
-              />
+        }
+        headerLeading={
+          <Link
+            to="/"
+            aria-label={`${t.brand} - ${t.nav.dashboard}`}
+            className="md:hidden shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+          >
+            <BrandMark className="h-7 w-7 rounded-lg shadow-2xs" />
+          </Link>
+        }
+        pageTitle={
+          <div className="flex items-center gap-1.5 text-sm min-w-0">
+            <Link
+              to="/"
+              className="hidden xl:inline text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] transition-colors truncate font-normal"
+            >
+              {t.brand}
+            </Link>
+            <ChevronRight className="hidden xl:inline h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
+            <span className="font-semibold text-[var(--app-fg)] truncate">{currentPageLabel}</span>
+            {overview?.global_dry_run && (
+              <Badge variant="warning" className="ml-1 shrink-0">
+                {t.status.dryRun}
+              </Badge>
             )}
           </div>
-        </aside>
-
-        {/* Main Column */}
-        <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          <AppShellHeader
-            currentPageLabel={currentPageLabel}
+        }
+        headerTrailing={
+          <>
+            <RealtimeStatusBadge />
+            <NotificationCenterTrigger />
+            <Tooltip content={t.shortcuts.triggerAria} side="bottom">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="hidden lg:inline-flex"
+                aria-label={t.shortcuts.triggerAria}
+                onClick={() => setShortcutsOpen(true)}
+              >
+                <Keyboard className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </Tooltip>
+            <Button
+              variant={hasUpdate ? 'secondary' : 'ghost'}
+              size="icon"
+              className="hidden sm:inline-flex md:hidden relative"
+              onClick={() => setUpdateModalOpen(true)}
+              aria-label={t.update.title}
+            >
+              <ArrowUpCircle className="h-4.5 w-4.5" />
+              {hasUpdate && (
+                <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--app-primary)]" />
+              )}
+            </Button>
+            <AppearanceMenu showWorkspaceOptions triggerClassName="hidden sm:inline-flex" />
+            <LocaleMenu triggerClassName="hidden sm:inline-flex" />
+            {authRequired && <UserAccountMenu user={user} onLogout={handleLogout} />}
+          </>
+        }
+        tabStrip={<WorkspaceTabBar allowedRouteIds={allowedRouteIds} liveQueueCount={liveQueueCount} />}
+        moreSheetFooter={
+          <MobileMoreSheetFooter
+            botInitial={botInitial}
+            botLogin={overview?.bot_login}
             dryRun={overview?.global_dry_run}
+            displayVersion={displayVersion}
             hasUpdate={hasUpdate}
-            authRequired={authRequired}
-            user={user}
-            railCollapsed={railCollapsed}
-            onToggleSidebar={handleToggleSidebar}
+            latestTag={updateInfo?.latest_tag}
             onOpenUpdateModal={() => setUpdateModalOpen(true)}
-            onOpenCommandPalette={() => setCommandOpen(true)}
-            onLogout={handleLogout}
           />
-
-          <WorkspaceTabBar allowedRouteIds={allowedRouteIds} liveQueueCount={liveQueueCount} />
-
-          {/* Bounded Main Scroll Area */}
-          <main className="flex-1 min-h-0 overflow-hidden flex flex-col">
-            <AppScrollArea className="flex-1 min-h-0" viewportRef={mainScrollRef}>
-              <div className="@container/main max-w-[92rem] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
-                {isReadOnly && (
-                  <div
-                    role="status"
-                    data-testid="viewer-readonly-banner"
-                    className="mb-4 rounded-xl border border-[var(--app-info-border)] bg-[var(--app-info-soft)] px-3.5 py-2.5 flex items-center gap-2 text-xs text-[var(--app-fg)]"
-                  >
-                    <Info className="h-4 w-4 text-[var(--app-info)] shrink-0" aria-hidden="true" />
-                    <span>{t.access.readOnlyHint}</span>
-                  </div>
-                )}
-                <Outlet />
-              </div>
-            </AppScrollArea>
-          </main>
-
-          <AppShellMobileBottomNav
-            allowedRouteIds={allowedRouteIds}
-            pathname={location.pathname}
-            liveQueueCount={liveQueueCount}
-            hasUpdate={hasUpdate}
-            moreOpen={moreSheetOpen}
-            onOpenMore={() => setMoreSheetOpen(true)}
-          />
-        </div>
-
-        <AppShellMoreSheet
-          open={moreSheetOpen}
-          onOpenChange={setMoreSheetOpen}
-          navGroups={navGroups}
-          pathname={location.pathname}
-          displayVersion={displayVersion}
-          hasUpdate={hasUpdate}
-          latestTag={updateInfo?.latest_tag}
-          botInitial={botInitial}
-          botLogin={overview?.bot_login}
-          dryRun={overview?.global_dry_run}
-          onOpenUpdateModal={() => setUpdateModalOpen(true)}
-        />
-
-        {updateModalOpen && (
-          <Suspense fallback={null}>
-            <UpdateDialog />
-          </Suspense>
+        }
+      >
+        {isReadOnly && (
+          <div
+            role="status"
+            data-testid="viewer-readonly-banner"
+            className="mb-4 rounded-xl border border-[var(--app-info-border)] bg-[var(--app-info-soft)] px-3.5 py-2.5 flex items-center gap-2 text-xs text-[var(--app-fg)]"
+          >
+            <Info className="h-4 w-4 text-[var(--app-info)] shrink-0" aria-hidden="true" />
+            <span>{t.access.readOnlyHint}</span>
+          </div>
         )}
-        <CommandPalette />
-        <ToastBanner toast={toast} onDismiss={clearToast} />
-      </div>
-    </TooltipProvider>
+        <Outlet />
+      </AppWorkbenchShell>
+
+      {updateModalOpen && (
+        <Suspense fallback={null}>
+          <UpdateDialog />
+        </Suspense>
+      )}
+      {commandOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette />
+        </Suspense>
+      )}
+      {notificationsOpen && (
+        <Suspense fallback={null}>
+          <NotificationCenterDrawer />
+        </Suspense>
+      )}
+      {shortcutsOpen && (
+        <AppShortcutDialog
+          open={shortcutsOpen}
+          onOpenChange={setShortcutsOpen}
+          title={t.shortcuts.title}
+          description={t.shortcuts.description}
+        />
+      )}
+    </>
   )
 }

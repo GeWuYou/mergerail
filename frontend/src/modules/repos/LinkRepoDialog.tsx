@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link2, Lock, Search } from 'lucide-react'
 import { api, type AvailableRepo, type LinkRepoRequest } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import {
   AppScrollArea,
   AppSelect,
+  Badge,
+  Button,
   Dialog,
   DialogBody,
   DialogContent,
@@ -18,7 +18,7 @@ import {
   Label,
   Skeleton,
   Switch,
-} from '@/components/ui/controls'
+} from '@gewuyou/gkit-ui'
 import { cn } from '@/lib/utils'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'

@@ -1,0 +1,72 @@
+import { Badge } from '@gewuyou/gkit-ui'
+import type { SecurityAuditLog } from '@/api/client'
+import { getAuditActionMeta, getAuditActorTypeLabel, getAuditCategoryMeta, getAuditResultMeta } from '@/lib/auditMeta'
+import { exportRowsAsCsv, exportRowsAsJson } from '@/lib/tableExport'
+import { formatDateTime, formatRelativeTime } from '@/lib/utils'
+import type { Locale } from '@/locales'
+import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
+import { AuditMetadataCell } from './AuditMetadataCell'
+
+export function exportSecurityAuditRows(format: 'csv' | 'json', subset: readonly SecurityAuditLog[]): void {
+  if (format === 'json') {
+    exportRowsAsJson('mergerail-security-audit.json', subset)
+    return
+  }
+  exportRowsAsCsv('mergerail-security-audit.csv', subset, [
+    { key: 'time', header: 'Time', value: (r) => r.created_at },
+    { key: 'category', header: 'Category', value: (r) => r.category },
+    { key: 'action', header: 'Action', value: (r) => r.action },
+    { key: 'result', header: 'Result', value: (r) => r.result },
+    { key: 'actor', header: 'Actor', value: (r) => r.actor_name || r.actor_type },
+    { key: 'ip', header: 'IP', value: (r) => r.ip_address ?? '' },
+    { key: 'summary', header: 'Summary', value: (r) => r.summary },
+  ])
+}
+
+export function SecurityAuditMobileCard({
+  record: rec,
+  locale,
+  formatTarget,
+}: {
+  record: SecurityAuditLog
+  locale: Locale
+  formatTarget: (rec: SecurityAuditLog) => string
+}) {
+  const catMeta = getAuditCategoryMeta(rec.category, locale)
+  const actMeta = getAuditActionMeta(rec.action, locale)
+  const resMeta = getAuditResultMeta(rec.result, locale)
+  const actorTypeLabel = getAuditActorTypeLabel(rec.actor_type, locale)
+
+  return (
+    <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2.5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+          <Badge variant={actMeta.tone}>{actMeta.label}</Badge>
+          <Badge variant={catMeta.tone}>{catMeta.label}</Badge>
+          <Badge variant={resMeta.tone} dot>
+            {resMeta.label}
+          </Badge>
+        </div>
+        <time
+          dateTime={rec.created_at}
+          className="text-[11px] text-[var(--app-fg-faint)] tabular-nums shrink-0"
+          title={formatDateTime(rec.created_at, locale)}
+        >
+          {formatRelativeTime(rec.created_at, locale)}
+        </time>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[var(--app-fg-muted)]">
+        <span className="font-semibold text-[var(--app-fg)]">
+          {rec.actor_name ? `@${rec.actor_name}` : actorTypeLabel}
+        </span>
+        {(rec.target_type || rec.target_id) && <span className="break-all">{formatTarget(rec)}</span>}
+        {rec.ip_address && <span className="tabular-nums">{rec.ip_address}</span>}
+      </div>
+      <AuditMetadataCell
+        id={rec.id}
+        summary={resolveLocalizedMessage(rec.summary_key, rec.summary_params, rec.summary, locale)}
+        metadataJson={rec.metadata_json}
+      />
+    </article>
+  )
+}

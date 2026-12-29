@@ -1,11 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, ScrollText } from 'lucide-react'
 import type { AuditEvent } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { DomainCard } from '@/components/ui/card'
-import { EmptyState, Skeleton } from '@/components/ui/controls'
-import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
+import { AppErrorFeedback, Badge, Button, DomainCard, EmptyState, Skeleton } from '@gewuyou/gkit-ui'
 import { getEventMeta } from '@/lib/eventMeta'
 import { cn, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
@@ -45,7 +41,7 @@ export function RecentActivityCard({
       }
     >
       {isError && events.length === 0 ? (
-        <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
+        <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
       ) : loading ? (
         <div className="space-y-3">
           <Skeleton className="h-12 w-full" />

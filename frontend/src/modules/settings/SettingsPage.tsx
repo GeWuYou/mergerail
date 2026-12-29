@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCopyWithFeedback } from '@gewuyou/gkit-ui'
+import {
+  AppErrorFeedback,
+  AppScrollArea,
+  Badge,
+  Button,
+  EmptyState,
+  PageHeader,
+  StickyFormSaveBar,
+  useCopyWithFeedback,
+  useRegisterUnsavedChanges,
+} from '@gewuyou/gkit-ui'
 import { Activity, AlertTriangle, Bell, RefreshCw, Shield, ShieldAlert, Wrench } from 'lucide-react'
 import {
   api,
@@ -13,10 +23,6 @@ import {
   type SystemSettings,
   type SystemSettingsResponse,
 } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { AppScrollArea, EmptyState, PageHeader } from '@/components/ui/controls'
-import { StickyFormSaveBar } from '@/components/ui/StickyFormSaveBar'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn } from '@/lib/utils'
 import { resolveApiErrorMessage } from '@/api/clientError'
@@ -96,6 +102,8 @@ export function SettingsPage() {
     const baseNorm = { ...syncedData.settings, notify_events: normalizeEvents(syncedData.settings.notify_events ?? []) }
     return JSON.stringify(currentNorm) !== JSON.stringify(baseNorm)
   }, [form, syncedData, secretInput, clearSecret])
+
+  useRegisterUnsavedChanges('system-settings', isDirty, t.settings.title)
 
   useEffect(() => {
     if (!data || data === syncedData) return
@@ -280,21 +288,7 @@ export function SettingsPage() {
       )}
 
       {isError && !data ? (
-        <div
-          role="alert"
-          className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--app-danger)]"
-        >
-          <span>{t.status.loadFailed}</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 text-xs bg-[var(--app-surface)]"
-            onClick={() => void refetch()}
-          >
-            {t.status.retry}
-          </Button>
-        </div>
+        <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={() => void refetch()} />
       ) : isLoading || !data || !form ? (
         <div className="py-12 text-center text-sm text-[var(--app-fg-muted)]">{t.settings.loading}</div>
       ) : (

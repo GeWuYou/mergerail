@@ -1,6 +1,5 @@
 import type { GlobalPolicy } from '@/api/client'
-import { Input, Label } from '@/components/ui/controls'
-import { SettingSwitchList } from '@/components/ui/SettingSwitchList'
+import { Input, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
 import type { getMessages } from '@/locales'
 
 interface GlobalPolicyHygieneFieldsProps {

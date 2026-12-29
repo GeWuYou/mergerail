@@ -2,11 +2,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, RefreshCw, Sliders } from 'lucide-react'
 import { api, type GlobalPolicy } from '@/api/client'
-import { Button } from '@/components/ui/button'
-import { DomainCard } from '@/components/ui/card'
-import { AppSelect, Input, Label, Skeleton } from '@/components/ui/controls'
-import { SettingSwitchList } from '@/components/ui/SettingSwitchList'
-import { StickyFormSaveBar } from '@/components/ui/StickyFormSaveBar'
+import {
+  AppErrorFeedback,
+  AppSelect,
+  Button,
+  DomainCard,
+  Input,
+  Label,
+  SettingSwitchList,
+  Skeleton,
+  StickyFormSaveBar,
+  useRegisterUnsavedChanges,
+} from '@gewuyou/gkit-ui'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -16,6 +23,7 @@ import { GlobalPolicyAdvancedSection } from './GlobalPolicyAdvancedSection'
 import { NamingPolicySection } from './NamingPolicySection'
 import {
   buildGlobalSwitchItems,
+  buildMergeMethodOptions,
   csvToList,
   formatPriorityWeights,
   normalizeGlobalBaseline,
@@ -145,18 +153,10 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
     if (syncedGlobal) applyGlobalSnapshot(syncedGlobal)
   }
 
+  useRegisterUnsavedChanges('policy-global', isGlobalDirty, t.policies.globalTab)
+
   if (isError && !form) {
-    return (
-      <div
-        role="alert"
-        className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] p-4 flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--app-danger)]"
-      >
-        <span>{t.status.loadFailed}</span>
-        <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
-          {t.status.retry}
-        </Button>
-      </div>
-    )
+    return <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={() => void refetch()} />
   }
 
   if (isLoading || !form) {
@@ -232,14 +232,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
                 value={form.merge_method}
                 ariaLabel={t.policies.mergeMethod}
                 onValueChange={(v) => setForm({ ...form, merge_method: v as GlobalPolicy['merge_method'] })}
-                options={[
-                  { value: 'auto', label: t.policies.mergeMethodAuto },
-                  { value: 'merge', label: t.policies.mergeMethodMerge },
-                  { value: 'squash', label: t.policies.mergeMethodSquash },
-                  { value: 'rebase', label: t.policies.mergeMethodRebase },
-                  { value: 'rebase-merge', label: t.policies.mergeMethodRebaseMerge },
-                  { value: 'fast-forward-only', label: t.policies.mergeMethodFastForward },
-                ]}
+                options={buildMergeMethodOptions(t.policies)}
               />
             </div>
             <div className="space-y-1.5">

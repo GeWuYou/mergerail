@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AppSegmentedControl } from '@gewuyou/gkit-ui'
-import { GitPullRequest, History, RefreshCw, Search, Sliders } from 'lucide-react'
-import { api, type RepoQueueView } from '@/api/client'
-import { Button } from '@/components/ui/button'
-import { DomainCard } from '@/components/ui/card'
 import {
+  AppErrorFeedback,
+  AppSegmentedControl,
+  Button,
   ConfirmDialog,
+  DomainCard,
   EmptyState,
   Input,
   PageHeader,
@@ -16,7 +15,10 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from '@/components/ui/controls'
+} from '@gewuyou/gkit-ui'
+import { GitBranch, GitPullRequest, History, RefreshCw, Search, Sliders } from 'lucide-react'
+import { api, type RepoQueueView } from '@/api/client'
+import { RealtimePauseBanner } from '@/components/layout/AppShellParts'
 import { EjectConfirmDialog } from '@/components/ui/EjectConfirmDialog'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useQueueControlMutations } from '@/lib/useQueueControlMutations'
@@ -26,6 +28,7 @@ import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { QueueHistoryTable } from './QueueHistoryTable'
+import { QueueItemDrawer, type QueueInspectTarget } from './QueueItemDrawer'
 import { getActiveBatches, isRepoQueueActive, RepoQueueCard } from './RepoQueueCard'
 
 type QueueStatusFilter = 'all' | 'active' | 'paused'
@@ -55,6 +58,11 @@ export function QueuesPage() {
   const initialCategory = searchParams.get('category') ?? ''
 
   const [query, setQuery] = useState(initialRepo)
+  const [showDag, setShowDag] = useState(false)
+  const [inspectTarget, setInspectTarget] = useState<QueueInspectTarget | null>(() => {
+    const prNum = Number.parseInt(searchParams.get('pr') ?? '', 10)
+    return initialRepo && Number.isFinite(prNum) && prNum > 0 ? { repo: initialRepo, pr: prNum } : null
+  })
   const [ejectTarget, setEjectTarget] = useState<{ full: string; pr: number } | null>(null)
   const [abortBatchTarget, setAbortBatchTarget] = useState<string | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -118,6 +126,32 @@ export function QueuesPage() {
     if (statusFilter === 'paused') return searchMatchedQueues.filter((item) => item.paused)
     return searchMatchedQueues
   }, [searchMatchedQueues, statusFilter])
+
+  const allInspectTargets = useMemo<QueueInspectTarget[]>(() => {
+    const out: QueueInspectTarget[] = []
+    for (const q of filteredQueues) {
+      const seen = new Set<number>()
+      if (q.active_head) {
+        seen.add(q.active_head.pr_number)
+        out.push({ repo: q.repo_full_name, pr: q.active_head.pr_number, item: q.active_head })
+      }
+      for (const batch of getActiveBatches(q)) {
+        for (const pr of batch.member_prs) {
+          if (!seen.has(pr)) {
+            seen.add(pr)
+            out.push({ repo: q.repo_full_name, pr })
+          }
+        }
+      }
+      for (const item of q.items) {
+        if (!seen.has(item.pr_number)) {
+          seen.add(item.pr_number)
+          out.push({ repo: q.repo_full_name, pr: item.pr_number, item })
+        }
+      }
+    }
+    return out
+  }, [filteredQueues])
 
   const refreshAll = () => {
     void qc.invalidateQueries({ queryKey: ['queues'] })
@@ -207,18 +241,20 @@ export function QueuesPage() {
         title={t.queues.title}
         description={t.queues.subtitle}
         actions={
-          canOperate ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => reconcileAllMut.mutate()}
-              disabled={reconcileAllMut.isPending}
-              className="w-full sm:w-auto"
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5', reconcileAllMut.isPending && 'animate-spin')} />
-              <span>{t.dashboard.reconcileAll}</span>
-            </Button>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-2">
+            <RealtimePauseBanner />
+            {canOperate && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => reconcileAllMut.mutate()}
+                disabled={reconcileAllMut.isPending}
+              >
+                <RefreshCw className={cn('h-3.5 w-3.5', reconcileAllMut.isPending && 'animate-spin')} />
+                <span>{t.dashboard.reconcileAll}</span>
+              </Button>
+            )}
+          </div>
         }
       />
 
@@ -246,33 +282,37 @@ export function QueuesPage() {
                 className="pl-9"
               />
             </div>
-            <AppSegmentedControl
-              value={statusFilter}
-              onValueChange={handleStatusFilterChange}
-              options={statusFilterOptions}
-              size="sm"
-              scrollable
-              ariaLabel={t.queues.statusFilterLabel}
-              className="w-full sm:w-auto"
-            />
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <Button
+                type="button"
+                size="sm"
+                variant={showDag ? 'secondary' : 'outline'}
+                aria-pressed={showDag}
+                data-testid="toggle-dag-btn"
+                onClick={() => setShowDag((v) => !v)}
+              >
+                <GitBranch className="h-3.5 w-3.5" />
+                <span>{t.p1.queues.dagToggle}</span>
+              </Button>
+              <AppSegmentedControl
+                value={statusFilter}
+                onValueChange={handleStatusFilterChange}
+                options={statusFilterOptions}
+                size="sm"
+                scrollable
+                ariaLabel={t.queues.statusFilterLabel}
+                className="w-full sm:w-auto"
+              />
+            </div>
           </div>
 
           <DomainCard title={t.dashboard.repoQueues} description={t.dashboard.repoQueuesDesc} icon={GitPullRequest}>
             {queuesError && !queuesData ? (
-              <div
-                role="alert"
-                className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--app-danger)]"
-              >
-                <span>{t.status.loadFailed}</span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 text-xs bg-[var(--app-surface)]"
-                  onClick={() => void refetchQueues()}
-                >
-                  {t.status.retry}
-                </Button>
-              </div>
+              <AppErrorFeedback
+                message={t.status.loadFailed}
+                retryLabel={t.status.retry}
+                onRetry={() => void refetchQueues()}
+              />
             ) : loadingQueues ? (
               <div className="space-y-3">
                 <Skeleton className="h-28 w-full" />
@@ -320,6 +360,8 @@ export function QueuesPage() {
                     reconcilePending={reconcileMut.isPending && reconcileMut.variables === q.repo_full_name}
                     pausePending={pauseToggleMut.isPending && pauseToggleMut.variables?.full === q.repo_full_name}
                     pendingKey={activePendingKey}
+                    showDag={showDag}
+                    onInspectItem={(repo, pr, item) => setInspectTarget({ repo, pr, item })}
                     onReconcile={(full) => reconcileMut.mutate(full)}
                     onTogglePause={(full, paused) => pauseToggleMut.mutate({ full, paused })}
                     onPromote={(full, pr) => promoteMut.mutate({ full, pr })}
@@ -336,6 +378,14 @@ export function QueuesPage() {
           <QueueHistoryTable initialRepo={initialRepo} initialState={initialState} initialCategory={initialCategory} />
         </TabsContent>
       </Tabs>
+
+      <QueueItemDrawer
+        target={inspectTarget}
+        allTargets={allInspectTargets}
+        onSelectTarget={setInspectTarget}
+        onEject={setEjectTarget}
+        onRefresh={refreshAll}
+      />
 
       <EjectConfirmDialog
         target={ejectTarget}

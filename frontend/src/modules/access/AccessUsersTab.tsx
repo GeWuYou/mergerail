@@ -1,24 +1,32 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Users } from 'lucide-react'
+import { Download, UserCheck, Users, UserX } from 'lucide-react'
 import { api, type UserProfile } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import {
   AppDataTable,
+  type AppDataTableSort,
+  AppFloatingBatchBar,
+  type AppliedFilterChip,
   AppListFilterToolbar,
   AppListPanel,
+  AppSelect,
   AppTableColumnSettings,
-  useTableColumnSettings,
-  type AppliedFilterChip,
+  Badge,
+  ConfirmDialog,
   type DataTableColumn,
-} from '@/components/data'
-import { Badge } from '@/components/ui/badge'
-import { AppSelect, ConfirmDialog, EmptyState, Switch } from '@/components/ui/controls'
-import { cn, formatRelativeTime } from '@/lib/utils'
+  EmptyState,
+  Switch,
+} from '@gewuyou/gkit-ui'
+import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
+import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
+import { sortRowsByAccessor, useTableSelection } from '@/lib/tableExport'
+import { formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { formatUserSource } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
-import { buildFallbackRoles, getRoleBadgeVariant, getRoleDescription, getRoleDisplayName } from './rbacCatalog'
+import { AccessRoleFilterGrid, AccessUserMobileCard, exportUsersRows } from './AccessUsersParts'
+import { buildFallbackRoles, getRoleDisplayName } from './rbacCatalog'
 
 export interface AccessUsersTabProps {
   users: readonly UserProfile[]
@@ -42,6 +50,8 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
+  const [sort, setSort] = useState<AppDataTableSort | null>(null)
+  const { selectedKeys, selectedRows, clearSelection, tableSelection } = useTableSelection<UserProfile>()
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [pendingChange, setPendingChange] = useState<PendingUserChange | null>(null)
@@ -73,6 +83,19 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
     },
   })
 
+  const bulkStatusMut = useMutation({
+    mutationFn: async ({ targets, disabled }: { targets: readonly UserProfile[]; disabled: boolean }) => {
+      await Promise.all(targets.map((u) => api.updateUser(u.id, { role: u.role, disabled })))
+    },
+    onSuccess: () => {
+      clearSelection()
+      showToast('success', t.access.userUpdated)
+      void qc.invalidateQueries({ queryKey: ['access-users'] })
+      void qc.invalidateQueries({ queryKey: ['roles'] })
+    },
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
+  })
+
   const roleOptions = useMemo(() => {
     const opts = roles.map((role) => ({
       value: role.slug,
@@ -98,6 +121,23 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
       return u.username.toLowerCase().includes(q) || (u.display_name || '').toLowerCase().includes(q)
     })
   }, [roleFilter, search, statusFilter, users])
+
+  const sortedUsers = useMemo(
+    () =>
+      sortRowsByAccessor(filteredUsers, sort, {
+        user: (u) => u.username,
+        source: (u) => u.source,
+        role: (u) => u.role,
+        status: (u) => (u.disabled ? 1 : 0),
+        last_login: (u) => (u.last_login_at ? Date.parse(u.last_login_at) : 0),
+      }),
+    [filteredUsers, sort],
+  )
+
+  const handleExport = (format: 'csv' | 'json', rows: readonly UserProfile[]) => {
+    exportUsersRows(format, rows)
+    showToast('success', t.p1.exportedToast.replace('{count}', String(rows.length)))
+  }
 
   const appliedFilters = useMemo<AppliedFilterChip[]>(() => {
     const chips: AppliedFilterChip[] = []
@@ -144,6 +184,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
         key: 'user',
         label: t.access.colUser,
         pinned: true,
+        sortable: true,
         render: (u) => (
           <>
             <div className="font-mono font-semibold text-[var(--app-fg)]">{u.username}</div>
@@ -154,11 +195,13 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
       {
         key: 'source',
         label: t.access.colSource,
+        sortable: true,
         render: (u) => <Badge variant="neutral">{formatUserSource(u.source, t)}</Badge>,
       },
       {
         key: 'role',
         label: t.access.colRole,
+        sortable: true,
         cellClassName: 'w-48',
         render: (u) => (
           <AppSelect
@@ -178,6 +221,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
       {
         key: 'status',
         label: t.access.colStatus,
+        sortable: true,
         render: (u) => (
           <label className="inline-flex items-center gap-2 text-xs text-[var(--app-fg-muted)] cursor-pointer">
             <Switch
@@ -197,6 +241,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
       {
         key: 'last_login',
         label: t.access.colLastLogin,
+        sortable: true,
         cellClassName: 'text-xs text-[var(--app-fg-muted)] tabular-nums whitespace-nowrap',
         render: (u) => (u.last_login_at ? formatRelativeTime(u.last_login_at, locale) : '—'),
       },
@@ -208,53 +253,15 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {roles.map((role) => {
-          const active = roleFilter === role.slug
-          const label = getRoleDisplayName(role, t.access)
-          const hint = getRoleDescription(role, t.access)
-          return (
-            <button
-              key={role.id}
-              type="button"
-              data-testid={`role-filter-card-${role.slug}`}
-              aria-pressed={active}
-              onClick={() => {
-                setRoleFilter((prev) => (prev === role.slug ? '' : role.slug))
-                setPage(1)
-              }}
-              className={cn(
-                'app-surface-card p-3.5 space-y-1.5 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
-                active
-                  ? 'border-[var(--app-primary)] bg-[var(--app-primary-soft)]/45 shadow-xs'
-                  : 'hover:border-[var(--app-border-strong)]',
-              )}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant={getRoleBadgeVariant(role.slug)}>{label}</Badge>
-                  {!role.is_system && (
-                    <Badge variant="neutral" className="text-[10px] px-1.5 py-0">
-                      {t.access.roleCustomBadge}
-                    </Badge>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {active && (
-                    <Badge variant="primary" className="text-[10px] px-1.5 py-0">
-                      {t.access.roleFilterActive}
-                    </Badge>
-                  )}
-                  <Badge variant="neutral" className="tabular-nums">
-                    {t.access.roleMemberCount.replace('{count}', String(role.user_count))}
-                  </Badge>
-                </div>
-              </div>
-              {hint && <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{hint}</p>}
-            </button>
-          )
-        })}
-      </div>
+      <AccessRoleFilterGrid
+        roles={roles}
+        roleFilter={roleFilter}
+        locale={locale}
+        onToggleRole={(slug) => {
+          setRoleFilter((prev) => (prev === slug ? '' : slug))
+          setPage(1)
+        }}
+      />
 
       <AppListPanel
         toolbar={
@@ -293,8 +300,18 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
                 />
               </>
             }
-            countBadge={`${filteredUsers.length} / ${users.length}`}
-            trailing={<AppTableColumnSettings controller={columnSettings} hideBelow="lg" />}
+            countBadge={`${sortedUsers.length} / ${users.length}`}
+            trailing={
+              <>
+                <ExportMenuButton
+                  locale={locale}
+                  disabled={sortedUsers.length === 0}
+                  onExportCsv={() => handleExport('csv', sortedUsers)}
+                  onExportJson={() => handleExport('json', sortedUsers)}
+                />
+                <AppTableColumnSettings controller={columnSettings} hideBelow="lg" />
+              </>
+            }
             appliedFilters={appliedFilters}
             onResetAll={() => {
               setSearch('')
@@ -308,53 +325,31 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
         <AppDataTable
           columns={columns}
           columnSettings={columnSettings}
-          rows={filteredUsers}
+          rows={sortedUsers}
           rowKey={(u) => u.id}
+          sort={sort ?? undefined}
+          onSortChange={(key, direction) => setSort({ key, direction })}
+          selection={tableSelection}
           loading={isLoading && users.length === 0}
           error={isError ? t.status.loadFailed : undefined}
           onRetry={onRetry}
           empty={<EmptyState icon={Users} title={t.access.emptyUsers} />}
+          responsiveBreakpoint="md"
           mobileCardsTestId="access-users-mobile-cards"
           renderMobileCard={(u) => (
-            <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="font-mono text-sm font-semibold text-[var(--app-fg)] truncate">{u.username}</div>
-                  <div className="text-xs text-[var(--app-fg-muted)] truncate">{u.display_name}</div>
-                </div>
-                <Badge variant="neutral">{formatUserSource(u.source, t)}</Badge>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <AppSelect
-                  layout="inline"
-                  value={u.role}
-                  ariaLabel={`${t.access.colRole}: ${u.username}`}
-                  onValueChange={(nextRole) => {
-                    if (nextRole !== u.role) {
-                      setPendingChange({ user: u, nextRole, nextDisabled: u.disabled, kind: 'role' })
-                    }
-                  }}
-                  options={roleOptions}
-                  className="h-9 text-xs"
-                />
-                <label className="inline-flex items-center gap-2 text-xs text-[var(--app-fg-muted)] cursor-pointer shrink-0">
-                  <Switch
-                    checked={!u.disabled}
-                    aria-label={`${t.access.colStatus}: ${u.username}`}
-                    onCheckedChange={(enabled) => {
-                      const nextDisabled = !enabled
-                      if (nextDisabled !== u.disabled) {
-                        setPendingChange({ user: u, nextRole: u.role, nextDisabled, kind: 'status' })
-                      }
-                    }}
-                  />
-                  <span>{u.disabled ? t.access.disabled : t.access.enabled}</span>
-                </label>
-              </div>
-              <div className="text-[11px] text-[var(--app-fg-faint)] tabular-nums">
-                {t.access.colLastLogin}: {u.last_login_at ? formatRelativeTime(u.last_login_at, locale) : '—'}
-              </div>
-            </article>
+            <AccessUserMobileCard
+              user={u}
+              locale={locale}
+              roleOptions={roleOptions}
+              onChangeRole={(user, nextRole) => {
+                if (nextRole !== user.role)
+                  setPendingChange({ user, nextRole, nextDisabled: user.disabled, kind: 'role' })
+              }}
+              onToggleStatus={(user, nextDisabled) => {
+                if (nextDisabled !== user.disabled)
+                  setPendingChange({ user, nextRole: user.role, nextDisabled, kind: 'status' })
+              }}
+            />
           )}
           pagination={{
             mode: 'client',
@@ -368,6 +363,35 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
           }}
         />
       </AppListPanel>
+
+      <AppFloatingBatchBar
+        visible={selectedKeys.length > 0}
+        selectionLabel={t.p1.bulkSelected.replace('{count}', String(selectedKeys.length))}
+        primaryAction={{
+          label: t.p1.bulkDisableUsers,
+          icon: <UserX className="h-3.5 w-3.5" />,
+          variant: 'danger',
+          loading: bulkStatusMut.isPending,
+          onClick: () => bulkStatusMut.mutate({ targets: selectedRows, disabled: true }),
+        }}
+        secondaryActions={[
+          {
+            key: 'enable',
+            label: t.p1.bulkEnableUsers,
+            icon: <UserCheck className="h-3.5 w-3.5" />,
+            loading: bulkStatusMut.isPending,
+            onClick: () => bulkStatusMut.mutate({ targets: selectedRows, disabled: false }),
+          },
+          {
+            key: 'export',
+            label: t.p1.exportCsv,
+            icon: <Download className="h-3.5 w-3.5" />,
+            onClick: () => handleExport('csv', selectedRows),
+          },
+        ]}
+        onClear={clearSelection}
+        clearLabel={t.p1.bulkClear}
+      />
 
       <ConfirmDialog
         open={Boolean(pendingChange)}

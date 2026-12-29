@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
-import { UserAvatar } from '@/components/ui/UserAvatar'
-import { UserAccountMenu } from './UserAccountMenu'
+import { AppAvatar } from '@gewuyou/gkit-ui'
+import { getUserInitials, UserAccountMenu } from './UserAccountMenu'
 import { useUIStore } from '@/stores/uiStore'
 import type { UserProfile } from '@/api/client'
 
@@ -22,7 +22,7 @@ const sampleUser: UserProfile = {
   created_at: '2026-01-01T00:00:00Z',
 }
 
-describe('UserAvatar & UserAccountMenu', () => {
+describe('AppAvatar & UserAccountMenu', () => {
   beforeEach(() => {
     useUIStore.getState().setLocale('en')
   })
@@ -32,9 +32,10 @@ describe('UserAvatar & UserAccountMenu', () => {
     vi.restoreAllMocks()
   })
 
-  it('falls back to initials when avatar image errors and resets error when avatarUrl changes', () => {
+  it('computes initials and falls back cleanly when avatar image errors', () => {
+    expect(getUserInitials('Ge WuYou', 'gewuyou')).toBe('GW')
     const { rerender, container } = render(
-      <UserAvatar avatarUrl="https://example.com/broken.png" displayName="Ge WuYou" username="gewuyou" size="md" />,
+      <AppAvatar src="https://example.com/broken.png" alt="Ge WuYou" fallback="GW" size="md" />,
     )
 
     const img = container.querySelector('img')
@@ -44,10 +45,7 @@ describe('UserAvatar & UserAccountMenu', () => {
     expect(container.querySelector('img')).toBeNull()
     expect(screen.getByText('GW')).toBeInTheDocument()
 
-    // Changing avatarUrl resets error state and attempts loading the new URL.
-    rerender(
-      <UserAvatar avatarUrl="https://example.com/fresh.png" displayName="Ge WuYou" username="gewuyou" size="md" />,
-    )
+    rerender(<AppAvatar src="https://example.com/fresh.png" alt="Ge WuYou" fallback="GW" size="md" />)
     const freshImg = container.querySelector('img')
     expect(freshImg).not.toBeNull()
     expect(freshImg?.getAttribute('src')).toBe('https://example.com/fresh.png')
@@ -74,14 +72,12 @@ describe('UserAvatar & UserAccountMenu', () => {
       expect(screen.getByText('Gitea OAuth2')).toBeInTheDocument()
     })
 
-    // Navigate via quick link to passkeys tab
     const passkeysItem = screen.getByRole('menuitem', { name: 'Passkeys' })
     fireEvent.click(passkeysItem)
     await waitFor(() => {
       expect(screen.getByTestId('loc')).toHaveTextContent('/access?tab=passkeys')
     })
 
-    // Re-open menu and trigger Sign Out
     fireEvent.pointerDown(trigger)
     fireEvent.click(trigger)
     const signOutItem = await screen.findByRole('menuitem', { name: 'Sign Out' })

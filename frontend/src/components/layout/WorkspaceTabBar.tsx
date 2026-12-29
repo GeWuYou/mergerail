@@ -1,41 +1,63 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { WorkbenchTabStrip, type WorkbenchTabItem } from '@gewuyou/gkit-ui'
+import { useWorkbenchTabs, WorkbenchTabStrip, type WorkbenchTabItem, type WorkbenchTabRecord } from '@gewuyou/gkit-ui'
 import type { ConsoleRouteId } from '@/app/routeManifest'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-import { matchConsoleRoute, useWorkspaceTabsStore, type WorkspaceTab } from '@/stores/workspaceTabsStore'
-import { CONSOLE_ROUTE_ICONS } from './AppShellSidebar'
+import { CONSOLE_ROUTE_ICONS, matchConsoleRoute } from './routeIcons'
+
+const STORAGE_KEY = 'mq_workspace_tabs_v2'
 
 export interface WorkspaceTabBarProps {
   allowedRouteIds: readonly ConsoleRouteId[]
   liveQueueCount: number
 }
 
-function tabUrl(tab: WorkspaceTab): string {
-  return `${tab.pathname}${tab.search}`
+function tabUrl(tab: WorkbenchTabRecord): string {
+  return `${tab.path}${tab.search ?? ''}`
+}
+
+const HOME_TAB: WorkbenchTabRecord = {
+  id: 'dashboard',
+  path: '/',
+  label: 'Dashboard',
+  pinned: true,
+  closable: false,
 }
 
 export function WorkspaceTabBar({ allowedRouteIds, liveQueueCount }: WorkspaceTabBarProps) {
   const { locale, pageTabsEnabled } = useUIStore()
-  const { tabs, openOrUpdateTab, closeTab, closeOtherTabs, closeRightTabs, closeAllClosableTabs, reconcileTabs } =
-    useWorkspaceTabsStore()
   const t = getMessages(locale)
   const location = useLocation()
   const navigate = useNavigate()
+
+  const { tabs, openTab, closeTab, closeOtherTabs, closeRightTabs, closeAllClosableTabs, reconcileTabs } =
+    useWorkbenchTabs({
+      homeTab: HOME_TAB,
+      storageKey: STORAGE_KEY,
+      storage: typeof window !== 'undefined' ? window.sessionStorage : null,
+      pinnedFirst: true,
+    })
 
   const matchedRoute = matchConsoleRoute(location.pathname)
   const activeRouteId = matchedRoute?.id ?? null
 
   useEffect(() => {
-    reconcileTabs(allowedRouteIds)
+    reconcileTabs(['dashboard', ...allowedRouteIds])
   }, [allowedRouteIds, reconcileTabs])
 
   useEffect(() => {
     if (!matchedRoute) return
     if (!allowedRouteIds.includes(matchedRoute.id)) return
-    openOrUpdateTab(matchedRoute.id, location.pathname, location.search)
-  }, [matchedRoute, allowedRouteIds, location.pathname, location.search, openOrUpdateTab])
+    openTab({
+      id: matchedRoute.id,
+      path: location.pathname,
+      search: location.search,
+      label: t.nav[matchedRoute.navKey],
+      pinned: matchedRoute.id === 'dashboard',
+      closable: matchedRoute.id !== 'dashboard',
+    })
+  }, [matchedRoute, allowedRouteIds, location.pathname, location.search, openTab, t.nav])
 
   const handleSelectTab = useCallback(
     (id: string) => {
@@ -49,52 +71,62 @@ export function WorkspaceTabBar({ allowedRouteIds, liveQueueCount }: WorkspaceTa
 
   const handleCloseTab = useCallback(
     (id: string) => {
-      const fallback = closeTab(id as ConsoleRouteId)
-      if (fallback && activeRouteId === id) {
+      const idx = tabs.findIndex((tab) => tab.id === id)
+      if (idx === -1 || tabs[idx].pinned) return
+      const remaining = tabs.filter((tab) => tab.id !== id)
+      const fallback = remaining[Math.min(idx, remaining.length - 1)] ?? remaining[0] ?? HOME_TAB
+      closeTab(id)
+      if (activeRouteId === id) {
         navigate(tabUrl(fallback))
       }
     },
-    [closeTab, activeRouteId, navigate],
+    [tabs, closeTab, activeRouteId, navigate],
   )
 
   const handleCloseOthers = useCallback(
     (id: string) => {
-      const remaining = closeOtherTabs(id as ConsoleRouteId)
+      const remaining = tabs.filter((tab) => tab.pinned || tab.id === id)
+      closeOtherTabs(id)
       if (activeRouteId && !remaining.some((tab) => tab.id === activeRouteId)) {
         const target = remaining.find((tab) => tab.id === id) ?? remaining[0]
         if (target) navigate(tabUrl(target))
       }
     },
-    [closeOtherTabs, activeRouteId, navigate],
+    [tabs, closeOtherTabs, activeRouteId, navigate],
   )
 
   const handleCloseRight = useCallback(
     (id: string) => {
-      const remaining = closeRightTabs(id as ConsoleRouteId)
+      const idx = tabs.findIndex((tab) => tab.id === id)
+      const remaining = idx === -1 ? tabs : tabs.filter((tab, i) => tab.pinned || i <= idx)
+      closeRightTabs(id)
       if (activeRouteId && !remaining.some((tab) => tab.id === activeRouteId)) {
         const target = remaining.find((tab) => tab.id === id) ?? remaining[remaining.length - 1]
         if (target) navigate(tabUrl(target))
       }
     },
-    [closeRightTabs, activeRouteId, navigate],
+    [tabs, closeRightTabs, activeRouteId, navigate],
   )
 
   const handleCloseAll = useCallback(() => {
-    const home = closeAllClosableTabs()
+    const home = tabs.find((tab) => tab.pinned) ?? HOME_TAB
+    closeAllClosableTabs()
     if (activeRouteId && activeRouteId !== home.id) {
       navigate(tabUrl(home))
     }
-  }, [closeAllClosableTabs, activeRouteId, navigate])
+  }, [tabs, closeAllClosableTabs, activeRouteId, navigate])
 
   const tabItems = useMemo<WorkbenchTabItem[]>(
     () =>
-      tabs.map((tab) => ({
-        id: tab.id,
-        label: t.nav[tab.id],
-        icon: CONSOLE_ROUTE_ICONS[tab.id],
-        pinned: tab.pinned,
-        badgeCount: tab.id === 'queues' ? liveQueueCount : undefined,
-      })),
+      tabs
+        .filter((tab): tab is WorkbenchTabRecord & { id: ConsoleRouteId } => tab.id in CONSOLE_ROUTE_ICONS)
+        .map((tab) => ({
+          id: tab.id,
+          label: t.nav[tab.id],
+          icon: CONSOLE_ROUTE_ICONS[tab.id],
+          pinned: tab.pinned,
+          badgeCount: tab.id === 'queues' ? liveQueueCount : undefined,
+        })),
     [tabs, t.nav, liveQueueCount],
   )
 

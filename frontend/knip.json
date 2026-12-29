@@ -16,7 +16,9 @@
     "scripts/**/*.ts"
   ],
   "ignoreDependencies": [
-    "tailwindcss"
+    "tailwindcss",
+    "clsx",
+    "tailwind-merge"
   ],
   "ignoreBinaries": [
     "rsvg-convert"

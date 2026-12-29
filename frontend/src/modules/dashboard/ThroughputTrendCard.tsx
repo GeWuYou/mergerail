@@ -2,11 +2,9 @@ import { useMemo, useState } from 'react'
 import { TrendingUp } from 'lucide-react'
 import type { EChartsCoreOption } from 'echarts/core'
 import type { AnalyticsTrendPoint } from '@/api/client'
-import { EChart } from '@/components/charts/EChart'
+import { AppErrorFeedback, DomainCard, EmptyState, Skeleton } from '@gewuyou/gkit-ui'
+import { AppEChart } from '@gewuyou/gkit-ui/charts'
 import { useChartPalette } from '@/components/charts/useChartPalette'
-import { DomainCard } from '@/components/ui/card'
-import { EmptyState, Skeleton } from '@/components/ui/controls'
-import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -140,13 +138,13 @@ export function ThroughputTrendCard({ trends, isLoading, isError = false, onRetr
   return (
     <DomainCard title={t.dashboard.trendTitle} description={t.dashboard.trendDesc} icon={TrendingUp}>
       {isError && trends.length === 0 ? (
-        <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
+        <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
       ) : isLoading && trends.length === 0 ? (
         <Skeleton className="h-[230px] sm:h-[268px] w-full rounded-xl" />
       ) : !hasData ? (
         <EmptyState icon={TrendingUp} title={t.dashboard.trendEmpty} />
       ) : (
-        <EChart
+        <AppEChart
           option={option}
           height={isCompact ? 228 : 268}
           ariaLabel={t.dashboard.trendTitle}

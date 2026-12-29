@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { api, type RepoDiagnostic } from '@/api/client'
-import { TooltipProvider } from '@/components/ui/controls'
+import { TooltipProvider } from '@gewuyou/gkit-ui'
 import { ReposPage } from './ReposPage'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -60,11 +60,12 @@ describe('ReposPage table restructure, filter chips & shared pagination', () => 
       </TooltipProvider>,
     )
 
-    // Wait for table header with 6 dedicated columns
+    // Wait for table header with selection column + 6 dedicated columns
     const table = await screen.findByRole('table')
     const headers = within(table)
       .getAllByRole('columnheader')
-      .map((th) => th.textContent)
+      .map((th) => (th.textContent ?? '').replace(/\s*\(Sort (?:ascending|descending)\)$/, '').trim())
+      .filter(Boolean)
     expect(headers).toEqual([
       'Repository',
       'Enrollment & Status',

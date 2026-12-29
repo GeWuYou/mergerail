@@ -1,11 +1,16 @@
-import { Send } from 'lucide-react'
-import type { NotifyEventType, NotifyTestResponse, SystemSettings } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { DomainCard } from '@/components/ui/card'
-import { AppCheckbox } from '@/components/ui/checkbox'
-import { Input, Label } from '@/components/ui/controls'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { AppCheckbox, Badge, Button, DomainCard, Input, Label } from '@gewuyou/gkit-ui'
+import { AlertTriangle, ArrowRightLeft, Send } from 'lucide-react'
+import {
+  api,
+  type NotificationEventType,
+  type NotifyEventType,
+  type NotifyTestResponse,
+  type SystemSettings,
+} from '@/api/client'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages, type Locale } from '@/locales'
+import { useUIStore } from '@/stores/uiStore'
 
 export const ALL_NOTIFY_EVENTS: readonly NotifyEventType[] = [
   'pr_ejected',
@@ -43,6 +48,38 @@ export function SettingsNotifySection({
   onTestNotify: () => void
 }) {
   const t = getMessages(locale)
+  const showToast = useUIStore((s) => s.showToast)
+  const qc = useQueryClient()
+
+  const migrateMut = useMutation({
+    mutationFn: async () => {
+      const url = form.notify_webhook_url.trim()
+      if (!url) throw new Error('missing_url')
+      const events = (
+        form.notify_events && form.notify_events.length > 0 ? form.notify_events : ['pr_ejected', 'batch_fallback']
+      ) as NotificationEventType[]
+      return api.createNotificationChannel({
+        name: 'Migrated Legacy Webhook',
+        kind: 'generic_webhook',
+        enabled: true,
+        target_url: url,
+        secret: secretInput.trim() || undefined,
+        events,
+      })
+    },
+    onSuccess: () => {
+      showToast('success', t.p1.settings.legacyNotifyMigratedToast)
+      void qc.invalidateQueries({ queryKey: ['notification-channels'] })
+    },
+    onError: (err: Error) => {
+      if (err.message === 'missing_url') {
+        showToast('error', t.p1.settings.legacyNotifyNeedUrl)
+        return
+      }
+      showToast('error', resolveApiErrorMessage(err, t.apiErrors))
+    },
+  })
+
   return (
     <DomainCard
       title={t.settings.updates.notifyTitle}
@@ -55,6 +92,35 @@ export function SettingsNotifySection({
       }
     >
       <div className="space-y-4">
+        {/* Deprecation Banner + 1-Click Migration Helper */}
+        <div
+          role="status"
+          data-testid="legacy-notify-deprecation-banner"
+          className="rounded-xl border border-[var(--app-warning-border)] bg-[var(--app-warning-soft)] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertTriangle className="h-4 w-4 text-[var(--app-warning)] shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-0.5 text-xs min-w-0">
+              <div className="font-semibold text-[var(--app-fg)]">{t.p1.settings.legacyNotifyDeprecatedTitle}</div>
+              <p className="text-[var(--app-fg-muted)] m-0 leading-relaxed">
+                {t.p1.settings.legacyNotifyDeprecatedDesc}
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-testid="migrate-legacy-notify-btn"
+            disabled={migrateMut.isPending || !form.notify_webhook_url.trim()}
+            onClick={() => migrateMut.mutate()}
+            className="shrink-0 bg-[var(--app-surface)]"
+          >
+            <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t.p1.settings.legacyNotifyMigrateBtn}</span>
+          </Button>
+        </div>
+
         <div className="space-y-1.5">
           <Label htmlFor="settings-notify-url">{t.settings.updates.notifyUrl}</Label>
           <Input

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Loader2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import {
+  Button,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -10,7 +10,7 @@ import {
   DialogTitle,
   Input,
   Label,
-} from '@/components/ui/controls'
+} from '@gewuyou/gkit-ui'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 

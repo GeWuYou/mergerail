@@ -1,9 +1,6 @@
-import { Activity, AlertTriangle, Info } from 'lucide-react'
+import { Activity, AlertTriangle, Info, PanelRightOpen } from 'lucide-react'
 import type { RunnerProbeScope, RunnerTopologyResponse } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { DomainCard } from '@/components/ui/card'
-import { AppHoverPopover, Skeleton } from '@/components/ui/controls'
-import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
+import { AppErrorFeedback, AppHoverPopover, Badge, Button, DomainCard, Skeleton } from '@gewuyou/gkit-ui'
 import { cn, formatDuration, formatNumber, formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -13,6 +10,7 @@ interface RunnerPulseCardProps {
   isLoading: boolean
   isError?: boolean
   onRetry?: () => void
+  onOpenTopology?: () => void
 }
 
 function scopeBadgeMeta(
@@ -31,7 +29,13 @@ function scopeBadgeMeta(
   }
 }
 
-export function RunnerPulseCard({ topology, isLoading, isError = false, onRetry }: RunnerPulseCardProps) {
+export function RunnerPulseCard({
+  topology,
+  isLoading,
+  isError = false,
+  onRetry,
+  onOpenTopology,
+}: RunnerPulseCardProps) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const scope = topology?.probe_scope ?? 'unavailable'
@@ -56,11 +60,23 @@ export function RunnerPulseCard({ topology, isLoading, isError = false, onRetry 
             </Badge>
           )}
           <Badge variant={scopeBadge.variant}>{scopeBadge.label}</Badge>
+          {onOpenTopology && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-testid="open-runner-topology-btn"
+              onClick={onOpenTopology}
+            >
+              <PanelRightOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.p1.dashboard.runnerTopologyOpen}</span>
+            </Button>
+          )}
         </div>
       }
     >
       {isError && !topology ? (
-        <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
+        <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
       ) : isLoading && !topology ? (
         <div className="grid grid-cols-2 gap-2.5">
           <Skeleton className="h-16 w-full rounded-xl" />

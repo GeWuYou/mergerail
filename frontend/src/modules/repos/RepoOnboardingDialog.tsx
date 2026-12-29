@@ -3,9 +3,10 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { api, ApiError, type RepoDiagnostic } from '@/api/client'
-import { Badge, type BadgeProps } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import {
+  Badge,
+  type BadgeProps,
+  Button,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -14,7 +15,7 @@ import {
   DialogTitle,
   Input,
   Label,
-} from '@/components/ui/controls'
+} from '@gewuyou/gkit-ui'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { formatDateTime } from '@/lib/utils'
 import { getMessages } from '@/locales'

@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, type AuditEvent, type DiagnosticBriefResponse, type RepoDiagnostic } from '@/api/client'
-import { TooltipProvider } from '@/components/ui/controls'
+import { TooltipProvider } from '@gewuyou/gkit-ui'
 import { formatDateTime } from '@/lib/utils'
 import { useUIStore } from '@/stores/uiStore'
 import { RepoOnboardingDialog } from './RepoOnboardingDialog'

@@ -1,4 +1,4 @@
-import { AppSelect, Input, Label } from '@/components/ui/controls'
+import { AppSelect, Input, Label } from '@gewuyou/gkit-ui'
 import type { getMessages } from '@/locales'
 
 type TriSelectValue = 'inherit' | 'true' | 'false'

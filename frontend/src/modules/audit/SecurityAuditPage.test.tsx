@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { api } from '@/api/client'
-import { TooltipProvider } from '@/components/ui/controls'
+import { TooltipProvider } from '@gewuyou/gkit-ui'
 import { useUIStore } from '@/stores/uiStore'
 import { SecurityAuditPage } from './SecurityAuditPage'
 
@@ -106,7 +106,7 @@ describe('SecurityAuditPage admin-only audit console', () => {
     expect((await screen.findAllByText('令牌重放吊销')).length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('系统风控').length).toBeGreaterThanOrEqual(1)
     expect(screen.queryByText('调度机器人')).not.toBeInTheDocument()
-    expect(screen.getByTestId('security-audit-mobile-cards')).toBeInTheDocument()
+    expect(screen.getByRole('table')).toBeInTheDocument()
 
     // Expand structured metadata via AppCollapsible.
     const metaBtns = screen.getAllByRole('button', { name: /展开元数据/i })

@@ -1,13 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Layers, Play, ShieldAlert, Snowflake } from 'lucide-react'
-import { api, type PolicyFieldProvenance, type PolicySimulationPR, type PolicySimulationResponse } from '@/api/client'
-import { resolveApiErrorMessage } from '@/api/clientError'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import {
   AppScrollArea,
   AppSelect,
+  Badge,
+  Button,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -17,13 +14,27 @@ import {
   EmptyState,
   Input,
   Label,
-} from '@/components/ui/controls'
+  Switch,
+  Textarea,
+} from '@gewuyou/gkit-ui'
+import { AlertTriangle, CheckCircle2, Layers, Play, ShieldAlert, Snowflake } from 'lucide-react'
+import {
+  api,
+  type PolicyFieldProvenance,
+  type PolicySimulationPR,
+  type PolicySimulationResponse,
+  type RepoOverride,
+} from '@/api/client'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+import { PolicySimulationDiffPanel } from './PolicySimulationDiffPanel'
 
 interface PolicySimulatorDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  initialRepo?: string
+  initialDraftOverride?: RepoOverride
 }
 
 function sourceBadgeVariant(source: PolicyFieldProvenance['source']): 'neutral' | 'info' | 'primary' | 'warning' {
@@ -49,13 +60,23 @@ function formatProvenanceValue(value: unknown): string {
   }
 }
 
-export function PolicySimulatorDialog({ open, onOpenChange }: PolicySimulatorDialogProps) {
+export function PolicySimulatorDialog({
+  open,
+  onOpenChange,
+  initialRepo,
+  initialDraftOverride,
+}: PolicySimulatorDialogProps) {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
 
-  const [selectedRepo, setSelectedRepo] = useState('')
+  const [selectedRepo, setSelectedRepo] = useState(initialRepo ?? '')
   const [baseBranch, setBaseBranch] = useState('')
+  const [diffEnabled, setDiffEnabled] = useState(Boolean(initialDraftOverride))
+  const [draftJson, setDraftJson] = useState(() =>
+    initialDraftOverride ? JSON.stringify(initialDraftOverride, null, 2) : '',
+  )
   const [result, setResult] = useState<PolicySimulationResponse | null>(null)
+  const [baselineResult, setBaselineResult] = useState<PolicySimulationResponse | null>(null)
 
   const { data: reposData } = useQuery({
     queryKey: ['policy-simulator-repos'],
@@ -65,24 +86,57 @@ export function PolicySimulatorDialog({ open, onOpenChange }: PolicySimulatorDia
   })
 
   const repoOptions = useMemo(() => {
-    const names = (reposData?.repos ?? []).map((r) => r.full_name).sort()
-    return names.map((name) => ({ value: name, label: name }))
-  }, [reposData?.repos])
+    const names = new Set((reposData?.repos ?? []).map((r) => r.full_name))
+    if (selectedRepo) names.add(selectedRepo)
+    return [...names].sort().map((name) => ({ value: name, label: name }))
+  }, [reposData?.repos, selectedRepo])
 
   useEffect(() => {
-    if (open && !selectedRepo && repoOptions.length > 0) {
+    if (!open) return
+    if (initialRepo) {
+      setSelectedRepo(initialRepo)
+    } else if (!selectedRepo && repoOptions.length > 0) {
       setSelectedRepo(repoOptions[0].value)
     }
-  }, [open, selectedRepo, repoOptions])
+    if (initialDraftOverride) {
+      setDiffEnabled(true)
+      setDraftJson(JSON.stringify(initialDraftOverride, null, 2))
+    }
+  }, [open, initialRepo, initialDraftOverride, selectedRepo, repoOptions])
 
   const simulateMut = useMutation({
-    mutationFn: () =>
-      api.simulatePolicy({
-        repo: selectedRepo.trim(),
-        base_branch: baseBranch.trim() || undefined,
-      }),
-    onSuccess: setResult,
-    onError: (err: Error) => showToast('error', resolveApiErrorMessage(err, t.apiErrors)),
+    mutationFn: async () => {
+      const repo = selectedRepo.trim()
+      const branch = baseBranch.trim() || undefined
+      let parsedDraft: RepoOverride | undefined
+      if (diffEnabled && draftJson.trim()) {
+        try {
+          parsedDraft = JSON.parse(draftJson) as RepoOverride
+        } catch {
+          throw new Error(t.p1.policies.draftJsonInvalid)
+        }
+      }
+      if (parsedDraft) {
+        const [baseline, draftSim] = await Promise.all([
+          api.simulatePolicy({ repo, base_branch: branch }),
+          api.simulatePolicy({ repo, base_branch: branch, draft_override: parsedDraft }),
+        ])
+        return { baseline, result: draftSim }
+      }
+      const single = await api.simulatePolicy({ repo, base_branch: branch })
+      return { baseline: null, result: single }
+    },
+    onSuccess: ({ baseline, result: nextResult }) => {
+      setBaselineResult(baseline)
+      setResult(nextResult)
+    },
+    onError: (err: Error) => {
+      if (err.message === t.p1.policies.draftJsonInvalid) {
+        showToast('error', t.p1.policies.draftJsonInvalid)
+        return
+      }
+      showToast('error', resolveApiErrorMessage(err, t.apiErrors))
+    },
   })
 
   function handleRun(e: React.FormEvent) {
@@ -103,6 +157,11 @@ export function PolicySimulatorDialog({ open, onOpenChange }: PolicySimulatorDia
             <span className="text-[var(--app-fg)] truncate max-w-[260px]">{pr.title}</span>
           </div>
           <div className="flex flex-wrap items-center gap-1 shrink-0">
+            {pr.lane && (
+              <Badge variant="info" className="font-mono">
+                {pr.lane}
+              </Badge>
+            )}
             {pr.urgent && <Badge variant="warning">{t.policies.simulateUrgentBadge}</Badge>}
             {pr.cycle_detected && <Badge variant="danger">{t.policies.simulateCycleBadge}</Badge>}
             {pr.priority_label && (
@@ -134,7 +193,7 @@ export function PolicySimulatorDialog({ open, onOpenChange }: PolicySimulatorDia
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         scrollable={false}
-        className="sm:w-[min(96vw,52rem)] p-4 sm:p-6 gap-4"
+        className="sm:w-[min(96vw,54rem)] p-4 sm:p-6 gap-4"
         data-testid="policy-simulator-dialog"
       >
         <DialogHeader>
@@ -142,48 +201,80 @@ export function PolicySimulatorDialog({ open, onOpenChange }: PolicySimulatorDia
           <DialogDescription>{t.policies.simulateDesc}</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleRun} className="grid grid-cols-1 sm:grid-cols-[1fr_12rem_auto] gap-3 items-end shrink-0">
-          <div className="space-y-1.5 min-w-0">
-            <Label htmlFor="sim-repo-input">{t.policies.simulateRepoLabel}</Label>
-            {repoOptions.length > 0 ? (
-              <AppSelect
-                layout="field"
-                value={selectedRepo}
-                ariaLabel={t.policies.simulateRepoLabel}
-                onValueChange={setSelectedRepo}
-                options={repoOptions}
-              />
-            ) : (
+        <form onSubmit={handleRun} className="space-y-3 shrink-0">
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_12rem_auto] gap-3 items-end">
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="sim-repo-input">{t.policies.simulateRepoLabel}</Label>
+              {repoOptions.length > 0 ? (
+                <AppSelect
+                  layout="field"
+                  value={selectedRepo}
+                  ariaLabel={t.policies.simulateRepoLabel}
+                  onValueChange={setSelectedRepo}
+                  options={repoOptions}
+                />
+              ) : (
+                <Input
+                  id="sim-repo-input"
+                  value={selectedRepo}
+                  onChange={(e) => setSelectedRepo(e.target.value)}
+                  placeholder={t.policies.simulateRepoPlaceholder}
+                  required
+                />
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="sim-base-branch">{t.policies.simulateBaseBranchLabel}</Label>
               <Input
-                id="sim-repo-input"
-                value={selectedRepo}
-                onChange={(e) => setSelectedRepo(e.target.value)}
-                placeholder={t.policies.simulateRepoPlaceholder}
-                required
+                id="sim-base-branch"
+                value={baseBranch}
+                onChange={(e) => setBaseBranch(e.target.value)}
+                placeholder={t.policies.simulateBaseBranchPlaceholder}
               />
+            </div>
+            <Button type="submit" disabled={simulateMut.isPending || !selectedRepo.trim()}>
+              <Play className="h-4 w-4" />
+              <span>{simulateMut.isPending ? t.policies.simulateRunning : t.policies.simulateRun}</span>
+            </Button>
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/30 p-3">
+            <label className="flex items-center justify-between gap-3 cursor-pointer text-xs">
+              <div className="min-w-0">
+                <span className="font-semibold text-[var(--app-fg)] block">{t.p1.policies.diffModeToggle}</span>
+                <span className="text-[var(--app-fg-muted)]">{t.p1.policies.diffModeDesc}</span>
+              </div>
+              <Switch
+                checked={diffEnabled}
+                aria-label={t.p1.policies.diffModeToggle}
+                onCheckedChange={setDiffEnabled}
+              />
+            </label>
+            {diffEnabled && (
+              <div className="space-y-1">
+                <Label htmlFor="sim-draft-json" className="text-xs">
+                  {t.p1.policies.draftJsonLabel}
+                </Label>
+                <Textarea
+                  id="sim-draft-json"
+                  rows={4}
+                  value={draftJson}
+                  onChange={(e) => setDraftJson(e.target.value)}
+                  placeholder='{"repo_full_name":"acme/app","paused":false,"batch_enabled":true}'
+                  className="font-mono text-xs"
+                />
+              </div>
             )}
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="sim-base-branch">{t.policies.simulateBaseBranchLabel}</Label>
-            <Input
-              id="sim-base-branch"
-              value={baseBranch}
-              onChange={(e) => setBaseBranch(e.target.value)}
-              placeholder={t.policies.simulateBaseBranchPlaceholder}
-            />
-          </div>
-          <Button type="submit" disabled={simulateMut.isPending || !selectedRepo.trim()}>
-            <Play className="h-4 w-4" />
-            <span>{simulateMut.isPending ? t.policies.simulateRunning : t.policies.simulateRun}</span>
-          </Button>
         </form>
 
-        <AppScrollArea className="flex-1 min-h-0" viewportClassName="max-h-[55vh] pr-1">
+        <AppScrollArea className="flex-1 min-h-0" viewportClassName="max-h-[52vh] pr-1">
           {!result ? (
             <EmptyState icon={Layers} title={t.policies.simulateEmpty} />
           ) : (
             <div data-testid="policy-simulation-result" className="space-y-4">
-              {/* Freeze Status & Summary */}
+              {baselineResult && <PolicySimulationDiffPanel baseline={baselineResult} draft={result} t={t} />}
+
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 px-3.5 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={result.freeze_active ? 'warning' : 'success'}>
@@ -214,7 +305,6 @@ export function PolicySimulatorDialog({ open, onOpenChange }: PolicySimulatorDia
                 </div>
               </div>
 
-              {/* Candidate Batch Preview */}
               <section className="space-y-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)] flex items-center gap-1.5">
                   <Layers className="h-3.5 w-3.5" />
@@ -232,6 +322,11 @@ export function PolicySimulatorDialog({ open, onOpenChange }: PolicySimulatorDia
                         <Badge variant="primary" className="font-mono">
                           {batch.candidate_kind}
                         </Badge>
+                        {batch.lane && (
+                          <Badge variant="info" className="font-mono">
+                            {batch.lane}
+                          </Badge>
+                        )}
                         <span className="font-mono text-[var(--app-fg-muted)]">{batch.base_branch}</span>
                         {batch.member_prs.map((pr) => (
                           <Badge key={pr} variant="neutral" className="font-mono">
@@ -244,7 +339,6 @@ export function PolicySimulatorDialog({ open, onOpenChange }: PolicySimulatorDia
                 )}
               </section>
 
-              {/* Eligible & Rejected PRs */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <section className="space-y-2 min-w-0">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-success)] flex items-center gap-1.5">
@@ -271,7 +365,6 @@ export function PolicySimulatorDialog({ open, onOpenChange }: PolicySimulatorDia
                 </section>
               </div>
 
-              {/* 4-Layer Field Provenance */}
               <section className="space-y-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)] flex items-center gap-1.5">
                   <AlertTriangle className="h-3.5 w-3.5" />

@@ -1,10 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, Bell } from 'lucide-react'
 import { api, type SystemUpdateChannel } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { DomainCard } from '@/components/ui/card'
-import { AppScrollArea, AppSelect, Label } from '@/components/ui/controls'
-import { SettingSwitchList } from '@/components/ui/SettingSwitchList'
+import { AppScrollArea, AppSelect, Badge, DomainCard, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 

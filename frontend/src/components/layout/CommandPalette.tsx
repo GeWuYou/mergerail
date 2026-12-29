@@ -1,32 +1,60 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AppCommandPalette, type CommandPaletteItem } from '@gewuyou/gkit-ui'
-import { ArrowUpCircle, Languages, Moon, PanelTop, RefreshCw, Sun } from 'lucide-react'
+import {
+  ArrowUpCircle,
+  FolderGit2,
+  GitMerge,
+  GitPullRequest,
+  Keyboard,
+  Languages,
+  Moon,
+  PanelTop,
+  RefreshCw,
+  Sun,
+} from 'lucide-react'
 import { api } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { CONSOLE_ROUTES } from '@/app/routeManifest'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-import { CONSOLE_ROUTE_ICONS } from './AppShellSidebar'
+import { CONSOLE_ROUTE_ICONS } from './routeIcons'
 
 export function CommandPalette() {
   const {
     locale,
-    theme,
+    resolvedTheme,
     commandOpen,
     setCommandOpen,
     toggleTheme,
     toggleLocale,
     togglePageTabs,
     setUpdateModalOpen,
+    setShortcutsOpen,
     showToast,
   } = useUIStore()
   const t = getMessages(locale)
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { authRequired, isAdmin, can } = useAuthCapabilities()
+  const canReadQueues = can('queues.read')
+  const canReadRepos = can('repos.read')
+
+  const { data: queuesData } = useQuery({
+    queryKey: ['queues'],
+    queryFn: api.listQueues,
+    enabled: commandOpen && canReadQueues,
+    staleTime: 10_000,
+  })
+
+  const { data: reposData } = useQuery({
+    queryKey: ['repos'],
+    queryFn: api.listRepos,
+    enabled: commandOpen && canReadRepos,
+    staleTime: 30_000,
+  })
 
   const commands = useMemo<CommandPaletteItem[]>(() => {
     const navCommands: CommandPaletteItem[] = CONSOLE_ROUTES.filter(
@@ -39,8 +67,44 @@ export function CommandPalette() {
       onSelect: () => navigate(route.path),
     }))
 
+    const repoCommands: CommandPaletteItem[] = (reposData?.repos ?? []).slice(0, 20).map((repo) => ({
+      id: `repo-${repo.full_name}`,
+      group: t.nav.repos,
+      label: repo.full_name,
+      keywords: [repo.pool_name || '', repo.default_branch],
+      icon: FolderGit2,
+      onSelect: () => navigate(`/queues?repo=${encodeURIComponent(repo.full_name)}`),
+    }))
+
+    const queueAndPrCommands: CommandPaletteItem[] = []
+    for (const q of queuesData?.queues ?? []) {
+      const items = [...(q.active_head ? [q.active_head] : []), ...q.items]
+      if (items.length > 0) {
+        queueAndPrCommands.push({
+          id: `queue-${q.repo_full_name}`,
+          group: t.nav.queues,
+          label: `${q.repo_full_name} (${items.length})`,
+          keywords: [q.pool_name || ''],
+          icon: GitMerge,
+          onSelect: () => navigate(`/queues?repo=${encodeURIComponent(q.repo_full_name)}`),
+        })
+      }
+      for (const item of items.slice(0, 8)) {
+        queueAndPrCommands.push({
+          id: `pr-${q.repo_full_name}-${item.pr_number}`,
+          group: t.queues.tabLive,
+          label: `${q.repo_full_name}#${item.pr_number} · ${item.title}`,
+          keywords: [String(item.pr_number), item.author || '', item.head_branch],
+          icon: GitPullRequest,
+          onSelect: () => navigate(`/queues?repo=${encodeURIComponent(q.repo_full_name)}&pr=${item.pr_number}`),
+        })
+      }
+    }
+
     return [
       ...navCommands,
+      ...queueAndPrCommands,
+      ...repoCommands,
       ...(can('queues.operate')
         ? [
             {
@@ -63,6 +127,13 @@ export function CommandPalette() {
           ]
         : []),
       {
+        id: 'act-shortcuts',
+        group: t.command.groupActions,
+        label: t.shortcuts.openShortcuts,
+        icon: Keyboard,
+        onSelect: () => setShortcutsOpen(true),
+      },
+      {
         id: 'act-update',
         group: t.command.groupActions,
         label: t.command.openUpdate,
@@ -80,7 +151,7 @@ export function CommandPalette() {
         id: 'act-theme',
         group: t.command.groupActions,
         label: t.command.toggleTheme,
-        icon: theme === 'dark' ? Sun : Moon,
+        icon: resolvedTheme === 'dark' ? Sun : Moon,
         onSelect: () => toggleTheme(),
       },
       {
@@ -93,13 +164,16 @@ export function CommandPalette() {
     ]
   }, [
     t,
-    theme,
+    resolvedTheme,
     authRequired,
     isAdmin,
     can,
     navigate,
     qc,
+    queuesData?.queues,
+    reposData?.repos,
     showToast,
+    setShortcutsOpen,
     setUpdateModalOpen,
     togglePageTabs,
     toggleTheme,

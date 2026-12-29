@@ -59,7 +59,7 @@ type AccentPreset = (typeof ACCENT_PRESETS)[number]
 function readThemePalette(css: string, mode: 'light' | 'dark', accent: AccentPreset = 'cobalt'): BrandMarkPalette {
   const baseBlock =
     mode === 'light'
-      ? extractBlocks(css, /:root\s*\{/)
+      ? extractBlocks(css, /:root\s*[,{]/)
       : extractBlocks(css, /:root\[data-theme=['"]dark['"]\]\s*[,{]/)
   if (accent === 'cobalt') {
     return {
@@ -70,7 +70,7 @@ function readThemePalette(css: string, mode: 'light' | 'dark', accent: AccentPre
   }
   const accentRegex =
     mode === 'light'
-      ? new RegExp(`:root\\[data-accent=['"]${accent}['"]\\]\\s*\\{`)
+      ? new RegExp(`:root\\[data-accent=['"]${accent}['"]\\]\\s*[,{]`)
       : new RegExp(`:root\\[data-theme=['"]dark['"]\\]\\[data-accent=['"]${accent}['"]\\]`)
   const accentBlock = extractBlocks(css, accentRegex)
   return {
