@@ -44,6 +44,7 @@ func (e *Engine) mergeActiveBatch(
 	if !hadPendingAttempt && !e.recordPendingBatchMergeIntent(ctx, &batch) {
 		return
 	}
+	e.publishBatchReadyCommitStatuses(ctx, owner, repo, eff, batch, itemByPR)
 	mergeSHA, err := e.forge.MergePull(ctx, owner, repo, batch.BatchPRNumber, forge.MergeOptions{
 		Method:                 "fast-forward-only",
 		HeadCommitID:           batch.BatchHeadSHA,

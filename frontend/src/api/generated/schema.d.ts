@@ -1223,6 +1223,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/repos/{owner}/{repo}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a revert branch and pull request reverting a merged commit on the default branch */
+        post: operations["createRepoRevertPR"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -1964,6 +1981,7 @@ export interface components {
             conflict_check_count?: number;
             auto_resolve_count?: number;
             branch_update_count?: number;
+            preemption_count?: number;
             batch_id?: components["schemas"]["ResourceID"];
             force_serial?: boolean;
             eject_category?: components["schemas"]["EjectCategory"];
@@ -2064,6 +2082,7 @@ export interface components {
             repo_full_name: string;
             pool_name: string;
             paused: boolean;
+            red_main_paused?: boolean;
             dry_run: boolean;
             enrollment_mode: components["schemas"]["EnrollmentMode"];
             batch_enabled?: boolean;
@@ -2233,6 +2252,8 @@ export interface components {
             /** @enum {string} */
             required_checks_mode: "branch_protection" | "explicit" | "any_success";
             explicit_required_checks?: string[];
+            pre_enqueue_required_checks?: string[];
+            queue_required_checks?: string[];
             /** @enum {string} */
             on_active_push: "reverify" | "requeue_tail" | "eject";
             max_active_push_retries: number;
@@ -2250,8 +2271,20 @@ export interface components {
             cancel_superseded_main_ci: boolean;
             cancel_queued_pr_ci?: boolean;
             pr_status_comment_enabled?: boolean;
+            pr_commit_status_enabled?: boolean;
+            pr_commit_status_context?: string;
             pr_commands_enabled?: boolean;
             require_approvals_before_enqueue?: boolean;
+            require_codeowners_approval?: boolean;
+            dismiss_stale_approvals_on_head_change?: boolean;
+            codeowners_team_members?: {
+                [key: string]: string[];
+            };
+            auto_pause_on_red_main?: boolean;
+            auto_resume_on_green_main?: boolean;
+            red_main_workflows?: string[];
+            priority_aging_sec_per_point?: number;
+            max_preemptions_per_pr?: number;
             auto_ready_skip_failed_ci?: boolean;
             preempt_on_urgent?: boolean;
             freeze_windows?: components["schemas"]["FreezeWindow"][];
@@ -2294,6 +2327,7 @@ export interface components {
         RepoOverride: {
             repo_full_name: string;
             paused: boolean;
+            readonly red_main_paused?: boolean;
             dry_run?: boolean | null;
             enrollment_mode?: string;
             merge_method?: string;
@@ -2301,6 +2335,8 @@ export interface components {
             delete_branch_after_merge?: string;
             required_checks_mode?: string;
             explicit_required_checks?: string[];
+            pre_enqueue_required_checks?: string[];
+            queue_required_checks?: string[];
             on_active_push?: string;
             ci_timeout_min?: number | null;
             ci_queue_wait_timeout_min?: number | null;
@@ -2313,8 +2349,20 @@ export interface components {
             cancel_superseded_main_ci?: boolean | null;
             cancel_queued_pr_ci?: boolean | null;
             pr_status_comment_enabled?: boolean | null;
+            pr_commit_status_enabled?: boolean | null;
+            pr_commit_status_context?: string;
             pr_commands_enabled?: boolean | null;
             require_approvals_before_enqueue?: boolean | null;
+            require_codeowners_approval?: boolean | null;
+            dismiss_stale_approvals_on_head_change?: boolean | null;
+            codeowners_team_members?: {
+                [key: string]: string[];
+            } | null;
+            auto_pause_on_red_main?: boolean | null;
+            auto_resume_on_green_main?: boolean | null;
+            red_main_workflows?: string[];
+            priority_aging_sec_per_point?: number | null;
+            max_preemptions_per_pr?: number | null;
             auto_ready_skip_failed_ci?: boolean | null;
             preempt_on_urgent?: boolean | null;
             freeze_windows?: components["schemas"]["FreezeWindow"][];
@@ -3136,6 +3184,13 @@ export interface components {
             lane?: string;
             extra_approvals?: number | null;
             required_checks?: string[];
+            pre_enqueue_required_checks?: string[];
+            queue_required_checks?: string[];
+            require_codeowners_approval?: boolean | null;
+            dismiss_stale_approvals_on_head_change?: boolean | null;
+            codeowners_team_members?: {
+                [key: string]: string[];
+            } | null;
             auto_hold?: boolean | null;
             auto_hold_reason?: string;
             freeze_override?: boolean | null;
@@ -3170,10 +3225,35 @@ export interface components {
             lane?: string;
             extra_approvals: number;
             required_checks: string[];
+            pre_enqueue_required_checks?: string[];
+            queue_required_checks?: string[];
+            require_codeowners_approval?: boolean | null;
+            dismiss_stale_approvals_on_head_change?: boolean | null;
+            codeowners_team_members?: {
+                [key: string]: string[];
+            };
             auto_hold: boolean;
             auto_hold_reason?: string;
             freeze_override?: boolean | null;
             resolved_codeowners: string[];
+        };
+        CreateRepoRevertRequest: {
+            /** @description Commit SHA on the default branch to revert */
+            commit_sha: string;
+            /** @description Optional original merged pull request number associated with the commit */
+            pr_number?: number;
+            /** @description Optional operator reason included in the revert pull request body */
+            reason?: string;
+        };
+        CreateRepoRevertResponse: {
+            repo_full_name: string;
+            base_branch: string;
+            reverted_sha: string;
+            revert_branch: string;
+            revert_commit_sha: string;
+            pr_number: number;
+            pr_url: string;
+            title: string;
         };
         OffsiteBackupObject: {
             key: string;
@@ -5781,6 +5861,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+        };
+    };
+    createRepoRevertPR: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRepoRevertRequest"];
+            };
+        };
+        responses: {
+            /** @description Revert pull request created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateRepoRevertResponse"];
+                };
+            };
+            /** @description Invalid revert request parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Revert conflicted cleanly against the target branch */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

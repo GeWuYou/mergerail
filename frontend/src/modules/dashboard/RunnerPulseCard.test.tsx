@@ -51,9 +51,66 @@ describe('RunnerPulseCard', () => {
     expect(screen.getByTestId('runner-stale-badge')).toHaveTextContent('1')
     expect(screen.getByText('linux-box-1')).toBeInTheDocument()
 
+    // AppMeter displays live runner utilization (1 busy / 2 online = 50%) and queue saturation
+    const meterWrap = screen.getByTestId('runner-utilization-meter')
+    expect(meterWrap).toHaveTextContent('50% (1/2)')
+    const meters = screen.getAllByRole('meter')
+    expect(meters.length).toBeGreaterThanOrEqual(2)
+    expect(meters[0]).toHaveAttribute('aria-valuenow', '50')
+
     const trigger = screen.getByRole('button', { name: /label/i })
     fireEvent.click(trigger)
     expect(screen.getByTestId('runner-label-breakdown-popover')).toHaveTextContent('ci-general')
+  })
+
+  it('applies danger tone on AppMeter when runner utilization reaches >= 90%', () => {
+    render(
+      <RunnerPulseCard
+        isLoading={false}
+        topology={{
+          probe_scope: 'admin',
+          observed_at: '2026-12-22T18:00:00Z',
+          online_count: 2,
+          offline_count: 0,
+          stale_count: 0,
+          waiting_jobs_total: 0,
+          running_jobs_total: 2,
+          max_wait_sec: 0,
+          runners: [
+            {
+              id: 1,
+              name: 'linux-box-1',
+              scope: 'admin',
+              labels: ['ci'],
+              status: 'online',
+              busy: true,
+              online: true,
+              stale: false,
+              ephemeral: false,
+              observed_only: false,
+            },
+            {
+              id: 2,
+              name: 'linux-box-2',
+              scope: 'admin',
+              labels: ['ci'],
+              status: 'online',
+              busy: true,
+              online: true,
+              stale: false,
+              ephemeral: false,
+              observed_only: false,
+            },
+          ],
+          label_backlogs: [],
+          repo_backlogs: [],
+        }}
+      />,
+    )
+
+    const meterWrap = screen.getByTestId('runner-utilization-meter')
+    expect(meterWrap).toHaveTextContent('100% (2/2)')
+    expect(meterWrap.querySelector('[data-slot="meter"]')).toHaveAttribute('data-tone', 'danger')
   })
 
   it('renders observed badge in non-admin repo_jobs_only mode', () => {

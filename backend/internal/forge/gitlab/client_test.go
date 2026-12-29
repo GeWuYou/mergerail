@@ -127,6 +127,7 @@ func newMRGitLabHandler(rec *mrTestRecorder) http.Handler {
 		},
 		"GET /api/v4/projects/acme%2Fapp/merge_requests/15/approvals": func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
+				"sha":         "head-sha",
 				"approved_by": []map[string]any{{"user": map[string]any{"id": 3, "username": "bob"}}},
 			})
 		},
@@ -204,7 +205,7 @@ func TestClientMRsApprovalsAndChanges(t *testing.T) {
 		t.Fatalf("expected ErrHeadDrift on 409, got %v", err)
 	}
 	reviews, err := cli.ListPullReviews(ctx, "acme", "app", 15)
-	if err != nil || len(reviews) != 2 || reviews[0].State != "APPROVED" || reviews[0].User != "bob" {
+	if err != nil || len(reviews) != 2 || reviews[0].State != "APPROVED" || reviews[0].User != "bob" || reviews[0].CommitID != "head-sha" {
 		t.Fatalf("ListPullReviews failed: %+v err=%v", reviews, err)
 	}
 	files, err := cli.ListPullFiles(ctx, "acme", "app", 15)

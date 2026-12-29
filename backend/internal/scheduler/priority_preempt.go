@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
@@ -69,6 +70,10 @@ func selectBatchCandidatesByBase(eff domain.EffectivePolicy, reloaded []domain.Q
 }
 
 func selectOrderedBatchBaseGroups(eff domain.EffectivePolicy, reloaded []domain.QueueItem, activeBatches []domain.QueueBatch) []baseBatchGroup {
+	return selectOrderedBatchBaseGroupsAt(eff, reloaded, activeBatches, time.Now().UTC())
+}
+
+func selectOrderedBatchBaseGroupsAt(eff domain.EffectivePolicy, reloaded []domain.QueueItem, activeBatches []domain.QueueBatch, now time.Time) []baseBatchGroup {
 	// Group QUEUED non-force-serial items by (baseBranch, lane), skipping slots blocked by active heads/batches.
 	activeLanes := collectActiveBranchLanes(reloaded, activeBatches)
 
@@ -86,7 +91,7 @@ func selectOrderedBatchBaseGroups(eff domain.EffectivePolicy, reloaded []domain.
 
 	groups := make([]baseBatchGroup, 0, len(bySlot))
 	for _, list := range bySlot {
-		sort.Slice(list, func(i, j int) bool { return domain.PriorityLess(list[i], list[j]) })
+		sort.Slice(list, func(i, j int) bool { return PriorityLessEffective(list[i], list[j], eff, now) })
 		laneList, urgent := isolatePriorityLaneCandidates(list)
 		isolated := isolateBatchCandidatesByAuthorClass(eff, laneList)
 		if len(isolated) > 0 {
@@ -99,10 +104,10 @@ func selectOrderedBatchBaseGroups(eff domain.EffectivePolicy, reloaded []domain.
 		}
 	}
 	sort.Slice(groups, func(i, j int) bool {
-		if domain.PriorityLess(groups[i].candidates[0], groups[j].candidates[0]) {
+		if PriorityLessEffective(groups[i].candidates[0], groups[j].candidates[0], eff, now) {
 			return true
 		}
-		if domain.PriorityLess(groups[j].candidates[0], groups[i].candidates[0]) {
+		if PriorityLessEffective(groups[j].candidates[0], groups[i].candidates[0], eff, now) {
 			return false
 		}
 		if groups[i].base != groups[j].base {
@@ -186,7 +191,7 @@ func (e *Engine) maybePreemptForUrgent(
 	preempted := make(map[string]bool)
 	for _, urgentItem := range urgentItems {
 		branchBatches := filterConflictingLaneBatches(byBranch[urgentItem.BaseBranch], urgentItem.Lane, preempted)
-		if !canPreemptBranchBatches(branchBatches, itemByPR) {
+		if !canPreemptBranchBatches(branchBatches, itemByPR, eff) {
 			continue
 		}
 		sort.Slice(branchBatches, func(i, j int) bool {
@@ -250,7 +255,7 @@ func indexUrgentQueuedByBranchLane(items []domain.QueueItem) map[string]domain.Q
 	return urgentBySlot
 }
 
-func canPreemptBranchBatches(branchBatches []domain.QueueBatch, itemByPR map[int]domain.QueueItem) bool {
+func canPreemptBranchBatches(branchBatches []domain.QueueBatch, itemByPR map[int]domain.QueueItem, eff domain.EffectivePolicy) bool {
 	if len(branchBatches) == 0 {
 		return false
 	}
@@ -260,6 +265,13 @@ func canPreemptBranchBatches(branchBatches []domain.QueueBatch, itemByPR map[int
 		}
 		if isBatchUrgent(b, itemByPR) {
 			return false
+		}
+		if eff.MaxPreemptionsPerPR > 0 {
+			for _, prNum := range b.MemberPRs {
+				if it, ok := itemByPR[prNum]; ok && !CanPreemptQueueItem(it, eff) {
+					return false
+				}
+			}
 		}
 	}
 	return true
@@ -303,6 +315,7 @@ func (e *Engine) preemptWaitingCIBatch(
 	for _, prNum := range batch.MemberPRs {
 		if it, ok := itemByPR[prNum]; ok && it.BatchID == batch.ID {
 			it.BatchID = ""
+			it.PreemptionCount++
 			if !e.transitionLocalized(ctx, &it, domain.StateQueued, domain.QueueEventBatchPreempted, reason, "event_msg.batch_preempted", params) {
 				return
 			}

@@ -90,6 +90,10 @@ func resolveRequiredCheckContexts(
 	owner, repo, baseBranch string,
 	eff domain.EffectivePolicy,
 ) ([]string, error) {
+	configured := eff.ExplicitRequiredChecks
+	if len(eff.QueueRequiredChecks) > 0 {
+		configured = eff.QueueRequiredChecks
+	}
 	switch eff.RequiredChecksMode {
 	case "branch_protection":
 		bps, err := client.ListBranchProtections(ctx, owner, repo)
@@ -109,15 +113,15 @@ func resolveRequiredCheckContexts(
 				required = append(required, bp.StatusCheckContexts...)
 			}
 		}
-		if len(eff.ExplicitRequiredChecks) > 0 {
-			required = appendUniqueStringsCI(required, eff.ExplicitRequiredChecks)
+		if len(configured) > 0 {
+			required = appendUniqueStringsCI(required, configured)
 		}
 		return required, nil
 	case "explicit":
-		return append([]string(nil), eff.ExplicitRequiredChecks...), nil
+		return append([]string(nil), configured...), nil
 	default:
-		if len(eff.ExplicitRequiredChecks) > 0 {
-			return append([]string(nil), eff.ExplicitRequiredChecks...), nil
+		if len(configured) > 0 {
+			return append([]string(nil), configured...), nil
 		}
 		return nil, nil
 	}

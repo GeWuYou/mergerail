@@ -170,6 +170,12 @@ func (s *Server) UpsertRepoOverride(ctx context.Context, request generated.Upser
 		return nil, domain.ErrInvalidPolicy
 	}
 	ov := fromRepoOverrideDTO(fullName, *request.Body)
+	if ov.Paused && s.store != nil {
+		if existing, getErr := s.store.GetRepoOverride(ctx, fullName); getErr == nil && existing != nil && existing.RedMainPaused {
+			ov.RedMainPaused = true
+			ov.RedMainFailedSHA = existing.RedMainFailedSHA
+		}
+	}
 	saved, err := s.policy.UpsertRepoOverride(ctx, ov)
 	if err != nil {
 		return nil, err

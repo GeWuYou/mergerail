@@ -190,6 +190,7 @@ type Broker struct {
 	mu             sync.RWMutex
 	subs           map[*Subscriber]struct{}
 	userCounts     map[string]int
+	onPublish      func([]Topic)
 	closed         bool
 	maxSubscribers int
 	maxPerUser     int
@@ -279,8 +280,15 @@ func (b *Broker) Unsubscribe(sub *Subscriber) {
 	sub.close()
 }
 
-// Publish broadcasts one or more invalidated topics to all matching subscribers without blocking.
-func (b *Broker) Publish(topics ...Topic) {
+// SetOnPublish registers an optional hook invoked on Publish calls for cross-replica fanout.
+func (b *Broker) SetOnPublish(fn func([]Topic)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.onPublish = fn
+}
+
+// PublishLocal broadcasts one or more invalidated topics to local subscribers without invoking the onPublish hook.
+func (b *Broker) PublishLocal(topics ...Topic) {
 	if len(topics) == 0 {
 		return
 	}
@@ -297,6 +305,28 @@ func (b *Broker) Publish(topics ...Topic) {
 
 	for _, sub := range snapshot {
 		sub.enqueue(topics)
+	}
+}
+
+// Publish broadcasts one or more invalidated topics to local subscribers and invokes the optional onPublish hook.
+func (b *Broker) Publish(topics ...Topic) {
+	if len(topics) == 0 {
+		return
+	}
+	b.mu.RLock()
+	closed := b.closed
+	hook := b.onPublish
+	b.mu.RUnlock()
+	if closed {
+		return
+	}
+
+	b.PublishLocal(topics...)
+
+	if hook != nil {
+		copied := make([]Topic, len(topics))
+		copy(copied, topics)
+		hook(copied)
 	}
 }
 

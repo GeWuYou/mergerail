@@ -33,6 +33,8 @@ func runRepos(ctx context.Context, opts globalOpts, args []string, stdout, stder
 		return runReposSyncLabels(ctx, cli, opts, args[1:], stdout, stderr)
 	case "enable-batch-prereqs":
 		return runReposSimpleAction(ctx, cli, opts, "enable-batch-prereqs", args[1:], stdout, stderr)
+	case "revert":
+		return runReposRevert(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
 		return fmt.Errorf("unknown repos subcommand %q", args[0])
 	}
@@ -188,6 +190,45 @@ func runReposSyncLabels(ctx context.Context, cli *railclient.Client, opts global
 		return writeJSON(stdout, res)
 	}
 	outf(stdout, "Labels synced: created=%v existing=%v\n", res.Created, res.Existing)
+	return nil
+}
+
+func runReposRevert(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("repos revert", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	sha := fs.String("sha", "", "Commit SHA on default branch to revert (required)")
+	prNum := fs.Int("pr", 0, "Optional original merged PR number")
+	reason := fs.String("reason", "", "Optional reason included in the revert PR body")
+	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 || strings.TrimSpace(*sha) == "" {
+		return fmt.Errorf("usage: mergerail repos revert <owner/repo> --sha <commit-sha> [--pr <num>] [--reason <text>] [--json]")
+	}
+	owner, repo, err := parseRepoArg(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	req := generated.CreateRepoRevertRequest{
+		CommitSha: strings.TrimSpace(*sha),
+	}
+	if *prNum > 0 {
+		n := *prNum
+		req.PrNumber = &n
+	}
+	if r := strings.TrimSpace(*reason); r != "" {
+		req.Reason = &r
+	}
+	res, err := cli.CreateRepoRevertPR(ctx, owner, repo, req)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return writeJSON(stdout, res)
+	}
+	outf(stdout, "Opened revert PR #%d (%s) for %s -> %s (%s)\n",
+		res.PrNumber, res.RevertBranch, res.RevertedSha, res.BaseBranch, res.PrURL)
 	return nil
 }
 

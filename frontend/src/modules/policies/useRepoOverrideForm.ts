@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react'
 import type { FreezeWindow, PolicyRule, QueueLane, RepoOverride } from '@/api/client'
 import type { NamingTemplates } from '@/api/naming'
+import { buildRepoOverridePayload, normalizeNamingTemplates, triBoolToSelect } from './policyHelpers'
 import {
-  buildRepoOverridePayload,
-  formatPriorityWeights,
-  normalizeNamingTemplates,
-  parseAuthorPriorityWeights,
-  triBoolToSelect,
-} from './policyHelpers'
+  EMPTY_WAVE3_OVERRIDE_DRAFT,
+  numberMapToStringMap,
+  parseWeightStringMap,
+  populateWave3OverrideDraft,
+  type TriSelectValue,
+  type Wave3OverrideDraft,
+} from './wave3PolicyHelpers'
 
-export type TriSelectValue = 'inherit' | 'true' | 'false'
+export type { TriSelectValue }
 
 interface OverrideDraftSnapshot {
   repo: string
@@ -36,13 +38,14 @@ interface OverrideDraftSnapshot {
   prCommandsEnabled: TriSelectValue
   autoReadySkipFailedCI: TriSelectValue
   botAuthors: string
-  authorPriorityWeights: string
+  authorPriorityWeights: Record<string, string>
   paused: boolean
   naming: NamingTemplates | undefined
   laneCarryGreen: TriSelectValue
   lanes: QueueLane[]
   freezeWindows: FreezeWindow[]
   rules: PolicyRule[]
+  wave3: Wave3OverrideDraft
 }
 
 const EMPTY_SNAPSHOT: OverrideDraftSnapshot = {
@@ -70,13 +73,14 @@ const EMPTY_SNAPSHOT: OverrideDraftSnapshot = {
   prCommandsEnabled: 'inherit',
   autoReadySkipFailedCI: 'inherit',
   botAuthors: '',
-  authorPriorityWeights: '',
+  authorPriorityWeights: {},
   paused: false,
   naming: undefined,
   laneCarryGreen: 'inherit',
   lanes: [],
   freezeWindows: [],
   rules: [],
+  wave3: EMPTY_WAVE3_OVERRIDE_DRAFT,
 }
 
 const EMPTY_SNAPSHOT_JSON = JSON.stringify(EMPTY_SNAPSHOT)
@@ -106,13 +110,14 @@ export function useRepoOverrideForm() {
   const [prCommandsEnabled, setPRCommandsEnabled] = useState<TriSelectValue>('inherit')
   const [autoReadySkipFailedCI, setAutoReadySkipFailedCI] = useState<TriSelectValue>('inherit')
   const [botAuthors, setBotAuthors] = useState('')
-  const [authorPriorityWeights, setAuthorPriorityWeights] = useState('')
+  const [authorPriorityWeights, setAuthorPriorityWeights] = useState<Record<string, string>>({})
   const [paused, setPaused] = useState(false)
   const [naming, setNaming] = useState<NamingTemplates | undefined>(undefined)
   const [laneCarryGreen, setLaneCarryGreen] = useState<TriSelectValue>('inherit')
   const [lanes, setLanes] = useState<QueueLane[]>([])
   const [freezeWindows, setFreezeWindows] = useState<FreezeWindow[]>([])
   const [rules, setRules] = useState<PolicyRule[]>([])
+  const [wave3, setWave3] = useState<Wave3OverrideDraft>(EMPTY_WAVE3_OVERRIDE_DRAFT)
   const [baselineJson, setBaselineJson] = useState(EMPTY_SNAPSHOT_JSON)
 
   const currentJson = useMemo(
@@ -149,6 +154,7 @@ export function useRepoOverrideForm() {
         lanes,
         freezeWindows,
         rules,
+        wave3,
       } satisfies OverrideDraftSnapshot),
     [
       repo,
@@ -182,6 +188,7 @@ export function useRepoOverrideForm() {
       lanes,
       freezeWindows,
       rules,
+      wave3,
     ],
   )
   const isDirty = currentJson !== baselineJson
@@ -211,13 +218,14 @@ export function useRepoOverrideForm() {
     setPRCommandsEnabled('inherit')
     setAutoReadySkipFailedCI('inherit')
     setBotAuthors('')
-    setAuthorPriorityWeights('')
+    setAuthorPriorityWeights({})
     setPaused(false)
     setNaming(undefined)
     setLaneCarryGreen('inherit')
     setLanes([])
     setFreezeWindows([])
     setRules([])
+    setWave3(EMPTY_WAVE3_OVERRIDE_DRAFT)
     setBaselineJson(EMPTY_SNAPSHOT_JSON)
   }
 
@@ -248,13 +256,14 @@ export function useRepoOverrideForm() {
       prCommandsEnabled: triBoolToSelect(ov.pr_commands_enabled),
       autoReadySkipFailedCI: triBoolToSelect(ov.auto_ready_skip_failed_ci),
       botAuthors: (ov.bot_authors ?? []).join(', '),
-      authorPriorityWeights: formatPriorityWeights(ov.author_priority_weights ?? undefined),
+      authorPriorityWeights: numberMapToStringMap(ov.author_priority_weights),
       paused: Boolean(ov.paused),
       naming: normalizeNamingTemplates(ov.naming),
       laneCarryGreen: triBoolToSelect(ov.lane_carry_green_on_disjoint_base),
       lanes: ov.lanes ? ov.lanes.map((l) => ({ name: l.name, paths: [...l.paths] })) : [],
       freezeWindows: ov.freeze_windows ? ov.freeze_windows.map((w) => ({ ...w })) : [],
       rules: ov.rules ? ov.rules.map((r) => ({ ...r, match: { ...r.match }, actions: { ...r.actions } })) : [],
+      wave3: populateWave3OverrideDraft(ov),
     }
     setRepo(snap.repo)
     setEnrollmentMode(snap.enrollmentMode)
@@ -287,6 +296,7 @@ export function useRepoOverrideForm() {
     setLanes(snap.lanes)
     setFreezeWindows(snap.freezeWindows)
     setRules(snap.rules)
+    setWave3(snap.wave3)
     setBaselineJson(JSON.stringify(snap))
   }
 
@@ -294,7 +304,12 @@ export function useRepoOverrideForm() {
     fullName: string,
     existing?: RepoOverride,
   ): { ok: true; payload: RepoOverride } | { ok: false; error: 'author_weights' } {
-    const parsedAuthorWeights = parseAuthorPriorityWeights(authorPriorityWeights)
+    const parsedAuthorWeights = parseWeightStringMap(authorPriorityWeights, {
+      min: 0,
+      max: 1000,
+      caseInsensitive: true,
+      maxEntries: 50,
+    })
     if (!parsedAuthorWeights.ok) {
       return { ok: false, error: 'author_weights' }
     }
@@ -333,6 +348,7 @@ export function useRepoOverrideForm() {
         lanes: lanes.filter((l) => l.name.trim().length > 0),
         freezeWindows,
         rules: rules.filter((r) => r.name.trim().length > 0),
+        wave3,
       }),
     }
   }
@@ -400,6 +416,8 @@ export function useRepoOverrideForm() {
     setFreezeWindows,
     rules,
     setRules,
+    wave3,
+    setWave3,
     isDirty,
     reset,
     populate,

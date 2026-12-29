@@ -169,3 +169,25 @@ func (b *mcpBackend) CreateDiagnosticsBundle(ctx context.Context, req generated.
 		return generated.DiagnosticsBundleResponse{}, fmt.Errorf("unexpected response type %T", resp)
 	}
 }
+
+func (b *mcpBackend) CreateRepoRevertPR(ctx context.Context, owner, repo string, req generated.CreateRepoRevertRequest) (generated.CreateRepoRevertResponse, error) {
+	body := req
+	resp, err := b.srv.CreateRepoRevertPR(ctx, generated.CreateRepoRevertPRRequestObject{
+		Owner: owner,
+		Repo:  repo,
+		Body:  &body,
+	})
+	if err != nil {
+		return generated.CreateRepoRevertResponse{}, formatMCPBackendErr(err)
+	}
+	switch r := resp.(type) {
+	case generated.CreateRepoRevertPR201JSONResponse:
+		return generated.CreateRepoRevertResponse(r), nil
+	case generated.CreateRepoRevertPR400JSONResponse:
+		return generated.CreateRepoRevertResponse{}, fmt.Errorf("400 bad request (%s): %s", r.Code, r.Message)
+	case generated.CreateRepoRevertPR409JSONResponse:
+		return generated.CreateRepoRevertResponse{}, fmt.Errorf("409 conflict (%s): %s", r.Code, r.Message)
+	default:
+		return generated.CreateRepoRevertResponse{}, fmt.Errorf("unexpected response type %T", resp)
+	}
+}

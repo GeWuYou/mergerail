@@ -31,6 +31,7 @@ export interface UIState {
   shortcutsOpen: boolean
   notificationsOpen: boolean
   notificationsLastReadAt: string | null
+  notificationsReadIds: string[]
   realtimeStatus: RealtimeConnectionStatus
   realtimePaused: boolean
   bufferedTopics: RealtimeTopic[]
@@ -48,6 +49,7 @@ export interface UIState {
   setShortcutsOpen: (open: boolean) => void
   setNotificationsOpen: (open: boolean) => void
   markNotificationsRead: (iso?: string) => void
+  markNotificationItemRead: (id: string) => void
   setRealtimeStatus: (status: RealtimeConnectionStatus) => void
   setRealtimePaused: (paused: boolean) => void
   setBufferedTopics: (topics: readonly RealtimeTopic[]) => void
@@ -110,6 +112,33 @@ function initialSidebarCollapsed(): boolean {
 
 function initialPageTabsEnabled(): boolean {
   return safeStorageGet('mq_page_tabs_enabled') !== 'false'
+}
+
+function initialNotificationReadIds(): string[] {
+  const raw = safeStorageGet('mq_notifications_read_ids')
+  if (!raw) return []
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (Array.isArray(parsed)) {
+      return parsed.filter((v): v is string => typeof v === 'string').slice(-100)
+    }
+  } catch {
+    // Ignore malformed localStorage value.
+  }
+  return []
+}
+
+export function isNotificationEventRead(
+  ev: { id: string; created_at: string },
+  cutoffMs: number,
+  readIdSet: ReadonlySet<string>,
+): boolean {
+  if (readIdSet.has(ev.id)) return true
+  if (cutoffMs > 0) {
+    const evMs = Date.parse(ev.created_at)
+    if (!Number.isNaN(evMs) && evMs <= cutoffMs) return true
+  }
+  return false
 }
 
 function syncDynamicFavicon(resolved: ResolvedTheme, accent: AccentPreset): void {
@@ -175,6 +204,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   shortcutsOpen: false,
   notificationsOpen: false,
   notificationsLastReadAt: safeStorageGet('mq_notifications_read_at'),
+  notificationsReadIds: initialNotificationReadIds(),
   realtimeStatus: 'idle',
   realtimePaused: false,
   bufferedTopics: [],
@@ -231,7 +261,15 @@ export const useUIStore = create<UIState>((set, get) => ({
   markNotificationsRead: (iso) => {
     const stamp = iso ?? new Date().toISOString()
     safeStorageSet('mq_notifications_read_at', stamp)
-    set({ notificationsLastReadAt: stamp })
+    safeStorageSet('mq_notifications_read_ids', '[]')
+    set({ notificationsLastReadAt: stamp, notificationsReadIds: [] })
+  },
+  markNotificationItemRead: (id) => {
+    const current = get().notificationsReadIds
+    if (current.includes(id)) return
+    const next = [...current, id].slice(-100)
+    safeStorageSet('mq_notifications_read_ids', JSON.stringify(next))
+    set({ notificationsReadIds: next })
   },
   setRealtimeStatus: (realtimeStatus) => set({ realtimeStatus }),
   setRealtimePaused: (realtimePaused) => set({ realtimePaused }),

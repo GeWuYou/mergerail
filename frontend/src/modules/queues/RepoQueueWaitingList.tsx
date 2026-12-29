@@ -1,9 +1,68 @@
-import { Badge, Button } from '@gewuyou/gkit-ui'
-import { ArrowUp, Loader2, PanelRightOpen, XCircle } from 'lucide-react'
+import { AppCheckbox, Badge, Button } from '@gewuyou/gkit-ui'
+import { ArrowUp, Clock, ExternalLink, Loader2, PanelRightOpen, XCircle } from 'lucide-react'
 import type { QueueItem, RepoQueueView } from '@/api/client'
-import { formatDuration } from '@/lib/utils'
+import { formatDuration, formatElapsedSince, formatRelativeTime } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
+import { buildWaitingItemSelectionKey } from './useLiveQueueBulkTriage'
+
+export function LaneBadge({ lane, template }: { lane?: string; template: string }) {
+  if (!lane) return null
+  return (
+    <Badge variant={lane === 'shared' ? 'warning' : 'neutral'} className="font-mono">
+      {template.replace('{lane}', lane)}
+    </Badge>
+  )
+}
+
+export function StageElapsedFooter({
+  summary,
+  stateEnteredAt,
+  ciTimeoutMin,
+  ciUrl,
+  updatedAt,
+  nowMs,
+  locale,
+}: {
+  summary: string
+  stateEnteredAt?: string
+  ciTimeoutMin?: number
+  ciUrl?: string
+  updatedAt?: string
+  nowMs: number
+  locale: Locale
+}) {
+  const t = getMessages(locale)
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-2 border-t border-[var(--app-border)]/70 text-xs text-[var(--app-fg-muted)] min-w-0">
+      <span className="min-w-0 max-w-full font-mono break-words line-clamp-2 sm:truncate">{summary}</span>
+      <div className="flex min-w-0 max-w-full items-center flex-wrap gap-x-3 gap-y-1.5 tabular-nums">
+        <span className="inline-flex flex-wrap items-center gap-1 min-w-0">
+          <Clock className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
+          <span>{t.queues.stageElapsed}:</span>
+          <strong className="text-[var(--app-fg)]">{formatElapsedSince(stateEnteredAt, nowMs)}</strong>
+          {Boolean(ciTimeoutMin) && (
+            <span className="text-[var(--app-fg-faint)]">
+              ({t.queues.timeoutLimit} {ciTimeoutMin}m)
+            </span>
+          )}
+        </span>
+        {ciUrl && (
+          <a
+            href={ciUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-[var(--app-primary-text)] font-medium hover:underline whitespace-nowrap"
+          >
+            {t.dashboard.viewCI}
+            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+          </a>
+        )}
+        {updatedAt && <span className="whitespace-nowrap">{formatRelativeTime(updatedAt, locale)}</span>}
+      </div>
+    </div>
+  )
+}
 
 export function collectQueueInspectTargets(
   queues: readonly RepoQueueView[],
@@ -51,6 +110,8 @@ export function RepoQueueWaitingList({
   canOperate,
   promotePending,
   pendingKey,
+  selectedKeys,
+  onToggleSelect,
   onPromote,
   onEject,
   onInspectItem,
@@ -63,6 +124,8 @@ export function RepoQueueWaitingList({
   canOperate: boolean
   promotePending: boolean
   pendingKey: string | null
+  selectedKeys?: ReadonlySet<string>
+  onToggleSelect?: (key: string, checked: boolean) => void
   onPromote: (full: string, pr: number) => void
   onEject: (target: { full: string; pr: number }) => void
   onInspectItem?: (repo: string, pr: number, item?: QueueItem) => void
@@ -80,6 +143,7 @@ export function RepoQueueWaitingList({
           const queuePosition = idx + 1 + activeAheadCount
           const etaUnits = Math.max(1, idx + activeAheadCount)
           const etaSec = avgLeadSec ? Math.round(avgLeadSec * etaUnits) : null
+          const selectionKey = buildWaitingItemSelectionKey(repoFullName, item.pr_number)
           const isPromotingItem = promotePending || pendingKey === `promote:${repoFullName}#${item.pr_number}`
           return (
             <div
@@ -87,6 +151,15 @@ export function RepoQueueWaitingList({
               className="px-2.5 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sm hover:bg-[var(--app-surface-hover)] transition-colors"
             >
               <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
+                {canOperate && onToggleSelect && (
+                  <AppCheckbox
+                    checked={selectedKeys?.has(selectionKey) ?? false}
+                    onCheckedChange={(checked) => onToggleSelect(selectionKey, checked === true)}
+                    ariaLabel={t.queues.bulkTriage.selectItemAria
+                      .replace('{repo}', repoFullName)
+                      .replace('{pr}', String(item.pr_number))}
+                  />
+                )}
                 <Badge variant={item.state === 'WAITING_DEP' ? 'warning' : 'neutral'}>#{item.pr_number}</Badge>
                 {item.held && (
                   <Badge variant="warning" title={item.hold_reason} data-testid={`held-badge-${item.pr_number}`}>

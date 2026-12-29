@@ -67,6 +67,7 @@ var toolMetadataRegistry = map[string]toolMeta{
 	"mq_unlink_repo":          meta([]auth.Capability{auth.CapReposWrite, auth.CapPoliciesWrite}, ann(false, true, true, false)),
 	"mq_sync_repo_labels":     meta([]auth.Capability{auth.CapReposWrite}, ann(false, false, true, true)),
 	"mq_enable_batch_prereqs": meta([]auth.Capability{auth.CapReposWrite}, ann(false, false, true, true)),
+	"mq_revert_merge":         meta([]auth.Capability{auth.CapQueuesOperate}, ann(false, false, false, true)),
 	"mq_reconcile_all":        meta([]auth.Capability{auth.CapQueuesOperate}, ann(false, false, true, true)),
 	"mq_reconcile_repo":       meta([]auth.Capability{auth.CapQueuesOperate}, ann(false, false, true, true)),
 	"mq_pause_repo":           meta([]auth.Capability{auth.CapQueuesOperate}, ann(false, false, true, false)),

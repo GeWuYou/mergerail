@@ -1,0 +1,1 @@
+ALTER TABLE queue_items ADD COLUMN preemption_count INTEGER NOT NULL DEFAULT 0;

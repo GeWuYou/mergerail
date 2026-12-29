@@ -1,18 +1,19 @@
 import { AppSelect, Input, Label } from '@gewuyou/gkit-ui'
 import type { getMessages } from '@/locales'
-
-type TriSelectValue = 'inherit' | 'true' | 'false'
+import { AuthorPriorityWeightsEditor } from './PolicyKeyValueEditors'
+import { type TriSelectValue } from './wave3PolicyHelpers'
 
 interface RepoOverrideHygieneFieldsProps {
   autoReadySkipFailedCI: TriSelectValue
   prCommandsEnabled: TriSelectValue
   botAuthors: string
-  authorPriorityWeights: string
+  authorPriorityWeights: Record<string, string>
+  canWritePolicies?: boolean
   t: ReturnType<typeof getMessages>
   onChangeAutoReadySkipFailedCI: (v: TriSelectValue) => void
   onChangePRCommandsEnabled: (v: TriSelectValue) => void
   onChangeBotAuthors: (v: string) => void
-  onChangeAuthorPriorityWeights: (v: string) => void
+  onChangeAuthorPriorityWeights: (v: Record<string, string>) => void
 }
 
 export function RepoOverrideHygieneFields({
@@ -20,6 +21,7 @@ export function RepoOverrideHygieneFields({
   prCommandsEnabled,
   botAuthors,
   authorPriorityWeights,
+  canWritePolicies = true,
   t,
   onChangeAutoReadySkipFailedCI,
   onChangePRCommandsEnabled,
@@ -62,15 +64,13 @@ export function RepoOverrideHygieneFields({
           onChange={(e) => onChangeBotAuthors(e.target.value)}
         />
       </div>
-      <div className="space-y-1.5 @md/card:col-span-2">
-        <Label htmlFor="ov-author-priority-weights">{t.policies.overrideAuthorPriorityWeights}</Label>
-        <textarea
-          id="ov-author-priority-weights"
-          rows={2}
+      <div className="space-y-1.5 @md/card:col-span-2" data-testid="ov-author-priority-weights-editor">
+        <Label>{t.policies.overrideAuthorPriorityWeights}</Label>
+        <AuthorPriorityWeightsEditor
           value={authorPriorityWeights}
-          placeholder={t.policies.inheritGlobalPlaceholder}
-          onChange={(e) => onChangeAuthorPriorityWeights(e.target.value)}
-          className="flex w-full rounded-lg border border-[var(--app-border-control)] bg-[var(--app-surface)] px-3 py-1.5 font-mono text-xs text-[var(--app-fg)] placeholder:text-[var(--app-fg-faint)] shadow-2xs transition-colors focus-visible:outline-none focus-visible:border-[var(--app-primary)] focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+          onChange={onChangeAuthorPriorityWeights}
+          readOnly={!canWritePolicies}
+          wave3Msg={t.wave3}
         />
       </div>
     </>

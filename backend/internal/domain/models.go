@@ -178,6 +178,7 @@ type QueueItem struct {
 	ConflictCheckCount  int               `json:"conflict_check_count"`
 	AutoResolveCount    int               `json:"auto_resolve_count,omitempty"`
 	BranchUpdateCount   int               `json:"branch_update_count"`
+	PreemptionCount     int               `json:"preemption_count,omitempty"`
 	BatchID             string            `json:"batch_id,omitempty"`
 	ForceSerial         bool              `json:"force_serial,omitempty"`
 	EjectCategory       EjectCategory     `json:"eject_category,omitempty"`

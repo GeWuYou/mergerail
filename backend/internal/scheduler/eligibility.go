@@ -49,7 +49,21 @@ func (e *Engine) evaluatePREligibilityWithRules(
 	if ruleEval.AutoHold {
 		return false, ruleEval.AutoHoldReason, ruleEval, false
 	}
-	ok, reason := e.checkPRApprovalGateWithExtra(ctx, owner, repo, eff, pr, ruleEval.ExtraApprovals)
+	requireCodeowners := eff.RequireCodeownersApproval
+	if ruleEval.RequireCodeownersApproval != nil {
+		requireCodeowners = *ruleEval.RequireCodeownersApproval
+	}
+	dismissStale := eff.DismissStaleApprovalsOnHeadChange
+	if ruleEval.DismissStaleApprovalsOnHeadChange != nil {
+		dismissStale = *ruleEval.DismissStaleApprovalsOnHeadChange
+	}
+	teamMembers := domain.MergeStringSliceMaps(eff.CodeownersTeamMembers, ruleEval.CodeownersTeamMembers)
+	ok, reason := e.checkPRApprovalGate(ctx, owner, repo, defaultBranch, eff, pr, approvalGateOptions{
+		ExtraApprovals:    ruleEval.ExtraApprovals,
+		RequireCodeowners: requireCodeowners,
+		DismissStale:      dismissStale,
+		TeamMembers:       teamMembers,
+	})
 	return ok, reason, ruleEval, false
 }
 

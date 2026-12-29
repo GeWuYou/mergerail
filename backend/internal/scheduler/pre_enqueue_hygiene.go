@@ -79,10 +79,16 @@ func (e *Engine) isHeadCIDefinitivelyFailed(
 	if headSHA == "" {
 		return false, ""
 	}
-	requiredContexts, reqErr := resolveRequiredCheckContexts(ctx, e.forge, owner, repo, pr.BaseBranch, eff)
-	if reqErr != nil {
-		e.logger.Debug("pre-enqueue required checks lookup failed; failing open", "repo", owner+"/"+repo, "pr", pr.Number, "error", reqErr)
-		return false, ""
+	var requiredContexts []string
+	if len(eff.PreEnqueueRequiredChecks) > 0 {
+		requiredContexts = append([]string(nil), eff.PreEnqueueRequiredChecks...)
+	} else {
+		var reqErr error
+		requiredContexts, reqErr = resolveRequiredCheckContexts(ctx, e.forge, owner, repo, pr.BaseBranch, eff)
+		if reqErr != nil {
+			e.logger.Debug("pre-enqueue required checks lookup failed; failing open", "repo", owner+"/"+repo, "pr", pr.Number, "error", reqErr)
+			return false, ""
+		}
 	}
 	if len(requiredContexts) > 0 {
 		return e.isRequiredHeadCIDefinitivelyFailed(ctx, owner, repo, pr, headSHA, requiredContexts, runsCache)
@@ -237,6 +243,145 @@ func isPendingCommitStatus(status string) bool {
 	default:
 		return false
 	}
+}
+
+func (e *Engine) shouldBlockPreEnqueueCI(
+	ctx context.Context,
+	owner, repo, fullName string,
+	eff domain.EffectivePolicy,
+	pr forge.PullRequest,
+	rulePreChecks []string,
+	runsCache *repoActionRunsCache,
+	ineligibleReason map[int]string,
+) bool {
+	preChecks := mergeUniqueCI(eff.PreEnqueueRequiredChecks, rulePreChecks)
+	if len(preChecks) > 0 {
+		if e.hasManualRetryBypass(fullName, pr.Number, pr.HeadSHA) {
+			return false
+		}
+		ok, reason := e.evaluatePreEnqueueRequiredChecks(ctx, owner, repo, pr, preChecks, runsCache)
+		if !ok {
+			ineligibleReason[pr.Number] = reason
+			return true
+		}
+		return false
+	}
+	return e.shouldSkipAutoReadyFailedHead(ctx, owner, repo, fullName, eff, pr, runsCache, ineligibleReason)
+}
+
+func (e *Engine) evaluatePreEnqueueRequiredChecks(
+	ctx context.Context,
+	owner, repo string,
+	pr forge.PullRequest,
+	preChecks []string,
+	runsCache *repoActionRunsCache,
+) (bool, string) {
+	headSHA := strings.TrimSpace(pr.HeadSHA)
+	if headSHA == "" {
+		return false, "PR head commit SHA is missing for pre-enqueue check evaluation"
+	}
+	combined, statusErr := e.forge.GetCombinedStatus(ctx, owner, repo, headSHA)
+	runs, runsErr := runsCache.get(ctx, e.forge, owner, repo)
+	if statusErr != nil && runsErr != nil {
+		e.logger.Warn("pre-enqueue required checks lookup failed; blocking enqueue",
+			"repo", owner+"/"+repo, "pr", pr.Number, "status_err", statusErr, "runs_err", runsErr)
+		return false, "unable to verify pre-enqueue required checks"
+	}
+	statusByCtx := map[string]forge.CommitStatus{}
+	if statusErr == nil {
+		statusByCtx, _ = indexLatestCommitStatuses(combined.Statuses)
+	}
+	var prRuns []forge.ActionRun
+	if runsErr == nil {
+		prRuns = latestPRRunsByWorkflow(runs, headSHA)
+	}
+	var matchedStatuses []forge.CommitStatus
+	var missing []string
+	var pending []string
+	for _, reqCtx := range preChecks {
+		st, matched, state, failReason := evaluateSinglePreEnqueueCheck(reqCtx, statusByCtx, prRuns)
+		if matched {
+			matchedStatuses = append(matchedStatuses, st)
+		}
+		switch state {
+		case preCheckFailed:
+			return false, failReason
+		case preCheckPending:
+			pending = append(pending, reqCtx)
+		case preCheckMissing:
+			missing = append(missing, reqCtx)
+		}
+	}
+	if runsErr == nil {
+		if reason := preEnqueueFilteredRunBlockReason(prRuns, preChecks, matchedStatuses); reason != "" {
+			return false, reason
+		}
+	}
+	if len(pending) > 0 {
+		return false, fmt.Sprintf("waiting for pre-enqueue required check(s): %s", strings.Join(pending, ", "))
+	}
+	if len(missing) > 0 {
+		return false, fmt.Sprintf("missing pre-enqueue required check(s): %s", strings.Join(missing, ", "))
+	}
+	return true, ""
+}
+
+type preCheckOutcome int
+
+const (
+	preCheckPassed preCheckOutcome = iota
+	preCheckPending
+	preCheckMissing
+	preCheckFailed
+)
+
+func evaluateSinglePreEnqueueCheck(
+	reqCtx string,
+	statusByCtx map[string]forge.CommitStatus,
+	prRuns []forge.ActionRun,
+) (forge.CommitStatus, bool, preCheckOutcome, string) {
+	if st, ok := findStatus(statusByCtx, reqCtx); ok {
+		if isFailureStatus(st.Status) {
+			return st, true, preCheckFailed, fmt.Sprintf("pre-enqueue required check %q failed (%s)", reqCtx, st.Status)
+		}
+		if isPendingCommitStatus(st.Status) || !strings.EqualFold(st.Status, "success") {
+			return st, true, preCheckPending, ""
+		}
+		return st, true, preCheckPassed, ""
+	}
+	matchedRuns := filterRequiredActionRuns(prRuns, []string{reqCtx}, nil)
+	if len(matchedRuns) == 0 {
+		return forge.CommitStatus{}, false, preCheckMissing, ""
+	}
+	active, failed, reason := evaluateFilteredHeadRuns(matchedRuns)
+	if failed {
+		return forge.CommitStatus{}, false, preCheckFailed, fmt.Sprintf("pre-enqueue required check %q failed: %s", reqCtx, reason)
+	}
+	if active || !allRunsCompletedSuccess(matchedRuns) {
+		return forge.CommitStatus{}, false, preCheckPending, ""
+	}
+	return forge.CommitStatus{}, false, preCheckPassed, ""
+}
+
+func allRunsCompletedSuccess(runs []forge.ActionRun) bool {
+	for _, r := range runs {
+		if !strings.EqualFold(r.Status, "completed") || !strings.EqualFold(r.Conclusion, "success") {
+			return false
+		}
+	}
+	return true
+}
+
+func preEnqueueFilteredRunBlockReason(prRuns []forge.ActionRun, preChecks []string, matchedStatuses []forge.CommitStatus) string {
+	reqRuns := filterRequiredActionRuns(prRuns, preChecks, matchedStatuses)
+	active, failed, reason := evaluateFilteredHeadRuns(reqRuns)
+	if failed {
+		return fmt.Sprintf("pre-enqueue required check failed: %s", reason)
+	}
+	if active {
+		return fmt.Sprintf("waiting for pre-enqueue required checks: %s", strings.Join(preChecks, ", "))
+	}
+	return ""
 }
 
 // isolateBatchCandidatesByAuthorClass prevents mixing configured bot_authors PRs into

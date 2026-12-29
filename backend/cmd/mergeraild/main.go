@@ -117,13 +117,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	httpSrv, wh, err := assembleHTTP(ctx, cfg, observedStore, pm, eng, runnerMon, settingsMgr, notifier, rtBroker, offsiteMgr, tracer, errWriter, logger)
+	httpSrv, wh, pgFanout, err := assembleHTTP(ctx, cfg, observedStore, pm, eng, runnerMon, settingsMgr, notifier, rtBroker, offsiteMgr, tracer, errWriter, logger)
 	if err != nil {
 		logger.Error("initialize http server failed", "error", err)
 		os.Exit(1)
 	}
 	runHTTPServer(ctx, httpSrv, cfg, rtBroker, logger)
-	drainBackgroundWorkers(wh, eng, runnerMon, notifier, offsiteMgr, logger)
+	drainBackgroundWorkers(wh, eng, runnerMon, notifier, offsiteMgr, pgFanout, logger)
 }
 
 func assembleTracer(cfg config.Config, logger *slog.Logger) *telemetry.Tracer {
@@ -177,6 +177,8 @@ func assembleOffsiteBackup(
 		EncryptionKey:  cfg.OffsiteBackup.EncryptionKey,
 		Schedule:       cfg.OffsiteBackup.Schedule,
 		RetentionCount: cfg.OffsiteBackup.RetentionCount,
+		StorageDriver:  cfg.Storage.Driver,
+		PostgresDSN:    cfg.Storage.PostgresDSN,
 	}, st, os.TempDir(), cfg.SQLitePath, logger)
 	if err != nil {
 		return nil, err
@@ -191,10 +193,16 @@ func drainBackgroundWorkers(
 	runnerMon interface{ Wait(context.Context) error },
 	notifier *notify.WebhookNotifier,
 	offsiteMgr *backupfile.OffsiteManager,
+	pgFanout interface{ Wait(context.Context) error },
 	logger *slog.Logger,
 ) {
 	drainCtx, drainCancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer drainCancel()
+	if pgFanout != nil {
+		if err := pgFanout.Wait(drainCtx); err != nil {
+			logger.Warn("graceful pg realtime fanout drain timeout", "error", err)
+		}
+	}
 	if offsiteMgr != nil {
 		if err := offsiteMgr.Wait(drainCtx); err != nil {
 			logger.Warn("graceful offsite backup drain timeout", "error", err)

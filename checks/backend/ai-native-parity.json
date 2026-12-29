@@ -34,6 +34,14 @@
         "repo_patterns": "repos"
       }
     },
+    "createRepoRevertPR": {
+      "cli": "repos revert",
+      "mcp": "mq_revert_merge",
+      "cliAliases": {
+        "commit_sha": "sha",
+        "pr_number": "pr"
+      }
+    },
     "createRole": {
       "cli": "roles create",
       "mcp": "mq_create_role"

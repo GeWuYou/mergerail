@@ -59,6 +59,7 @@ func (e *Engine) stepMerging(
 	if !hadPendingAttempt && !e.recordPendingSerialMergeIntent(ctx, &item, mergeMethod) {
 		return
 	}
+	e.publishPRCommitStatus(ctx, owner, repo, eff, item.PRNumber, item.HeadSHA, "success", "MergeRail checks passed; merging PR", true)
 	mergeSHA, err := e.forge.MergePull(ctx, owner, repo, item.PRNumber, buildSerialMergeOptions(eff, mergeMethod, deleteBranch, item, pr))
 	if err != nil {
 		e.handleSerialMergeError(ctx, owner, repo, eff, item, pr, baseBranch, hadPendingAttempt, err)
@@ -189,7 +190,7 @@ func (e *Engine) verifySerialFastForwardReady(
 			e.waitForSerialCheck(ctx, *item)
 			return false
 		}
-		checkEff = applyRuleChecksToPolicy(eff, ruleEval.RequiredChecks)
+		checkEff = applyRuleChecksToPolicy(eff, ruleEval.RequiredChecks, ruleEval.QueueRequiredChecks)
 	}
 	eval, err := evaluateVerifiedChecks(ctx, e.forge, owner, repo, pr.BaseBranch, item.HeadSHA, pr.Number, item.CIStartedAt, checkEff, e.now())
 	if err != nil {

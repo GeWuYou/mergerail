@@ -17,6 +17,7 @@ type apiPullReview struct {
 	ID          int64    `json:"id"`
 	User        *apiUser `json:"user"`
 	State       string   `json:"state"`
+	CommitID    string   `json:"commit_id"`
 	Dismissed   bool     `json:"dismissed"`
 	SubmittedAt string   `json:"submitted_at"`
 }
@@ -57,6 +58,7 @@ func toPullReview(r apiPullReview) forge.PullReview {
 		ID:          r.ID,
 		User:        user,
 		State:       strings.ToUpper(strings.TrimSpace(r.State)),
+		CommitID:    strings.TrimSpace(r.CommitID),
 		Dismissed:   r.Dismissed,
 		SubmittedAt: submitted,
 	}

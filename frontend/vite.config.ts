@@ -35,7 +35,7 @@ export default defineConfig({
             {
               name: 'vendor-gkit-forms',
               match: [
-                /@gewuyou\/gkit-ui\/dist\/components\/ui\/(AppCombobox|AppDateRangePicker|AppTimeInput|AppSelect|AppPagination|AppSlider|AppCommandPalette|AppTagInput|SettingSwitchList|StickyFormSaveBar|AppInlineEditInput|NumberScrubberInput)/,
+                /@gewuyou\/gkit-ui\/dist\/components\/ui\/(AppCombobox|AppDateRangePicker|AppTimeInput|AppSelect|AppPagination|AppSlider|AppCommandPalette|AppTagInput|AppKeyValueEditor|AppMeter|AppNotificationDrawer|AppHoverPopover|AppStatCard|SettingSwitchList|StickyFormSaveBar|AppInlineEditInput|NumberScrubberInput)/,
               ],
             },
             {

@@ -88,6 +88,19 @@ func setQuarantinedChecksJSONPtr(dst **[]generated.QuarantinedCheck, raw string)
 	return nil
 }
 
+func setCodeownersTeamMembersJSONPtr(dst **map[string][]string, raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	var teams map[string][]string
+	if err := json.Unmarshal([]byte(trimmed), &teams); err != nil {
+		return fmt.Errorf("invalid JSON object (expected {\"@org/team\":[\"user\"]}): %w", err)
+	}
+	*dst = &teams
+	return nil
+}
+
 func setAuthorPriorityWeightsPtr(dst **map[string]int, raw string) error {
 	if strings.TrimSpace(raw) == "" {
 		return nil

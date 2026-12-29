@@ -48,6 +48,7 @@ const SECURITY_AUDIT_ACTION_META = {
   'repo.unlinked': { category: 'repo', tone: 'warning' },
   'repo.paused': { category: 'repo', tone: 'warning' },
   'repo.resumed': { category: 'repo', tone: 'success' },
+  'repo.revert_created': { category: 'repo', tone: 'warning' },
   'repo.batch_prerequisites_enabled': { category: 'repo', tone: 'info' },
   'repo.queue_rerun_failed': { category: 'repo', tone: 'info' },
   'repo.pr_command': { category: 'repo', tone: 'info' },

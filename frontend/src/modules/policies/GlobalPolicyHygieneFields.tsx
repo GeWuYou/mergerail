@@ -1,23 +1,24 @@
 import type { GlobalPolicy } from '@/api/client'
 import { Input, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
 import type { getMessages } from '@/locales'
+import { AuthorPriorityWeightsEditor } from './PolicyKeyValueEditors'
 
 interface GlobalPolicyHygieneFieldsProps {
   form: GlobalPolicy
   canWritePolicies: boolean
   botAuthorsText: string
-  authorPriorityWeightsText: string
+  authorPriorityWeights: Record<string, string>
   t: ReturnType<typeof getMessages>
   onChangeForm: (next: GlobalPolicy) => void
   onChangeBotAuthors: (value: string) => void
-  onChangeAuthorPriorityWeights: (value: string) => void
+  onChangeAuthorPriorityWeights: (value: Record<string, string>) => void
 }
 
 export function GlobalPolicyHygieneFields({
   form,
   canWritePolicies,
   botAuthorsText,
-  authorPriorityWeightsText,
+  authorPriorityWeights,
   t,
   onChangeForm,
   onChangeBotAuthors,
@@ -58,16 +59,13 @@ export function GlobalPolicyHygieneFields({
           />
           <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.botAuthorsHint}</p>
         </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="policy-author-priority-weights">{t.policies.authorPriorityWeights}</Label>
-          <textarea
-            id="policy-author-priority-weights"
-            rows={3}
-            disabled={!canWritePolicies}
-            value={authorPriorityWeightsText}
-            onChange={(e) => onChangeAuthorPriorityWeights(e.target.value)}
-            placeholder={'renovate[bot]=95\ndependabot[bot]=90\nrelease-bot=10'}
-            className="flex w-full rounded-lg border border-[var(--app-border-control)] bg-[var(--app-surface)] px-3 py-2 font-mono text-xs text-[var(--app-fg)] placeholder:text-[var(--app-fg-faint)] shadow-2xs transition-colors focus-visible:outline-none focus-visible:border-[var(--app-primary)] focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] disabled:opacity-50"
+        <div className="space-y-1.5" data-testid="author-priority-weights-editor">
+          <Label>{t.policies.authorPriorityWeights}</Label>
+          <AuthorPriorityWeightsEditor
+            value={authorPriorityWeights}
+            onChange={onChangeAuthorPriorityWeights}
+            readOnly={!canWritePolicies}
+            wave3Msg={t.wave3}
           />
           <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.authorPriorityWeightsHint}</p>
         </div>

@@ -95,6 +95,7 @@ def groups() -> dict[str, list[Check]]:
             check("ai-native-parity", python, "-B", "checks/backend/check_ai_native_parity.py"),
             check("sql-migrations", python, "-B", "checks/backend/check_sql_migrations.py"),
             check("image-security-allowlist", python, "-B", "checks/repository/check_image_security.py", "--check-allowlist"),
+            check("helm-chart", python, "-B", "checks/repository/check_helm_chart.py"),
             check("backend-check-tests", python, "-B", "-m", "unittest", "checks/backend/test_checks.py"),
             check("ai-native-parity-tests", python, "-B", "-m", "unittest", "checks/backend/test_ai_native_parity.py"),
             check("openapi-breaking-tests", python, "-B", "-m", "unittest", "checks/openapi/test_check_breaking.py"),

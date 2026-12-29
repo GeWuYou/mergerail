@@ -53,6 +53,7 @@ type Engine struct {
 	forgeType      string
 	forgeURL       string
 	forgePublicURL string
+	publicURL      string
 	policy         *policy.Manager
 	resolver       resolver.ConflictResolver
 	gitBuilder     gitops.Builder
@@ -99,6 +100,9 @@ type Engine struct {
 
 	manualRetryBypassMu sync.Mutex
 	manualRetryBypass   map[string]string
+
+	commitStatusMu   sync.Mutex
+	lastCommitStatus map[string]string
 
 	runnerOfflineNotifyMu   sync.Mutex
 	lastRunnerOfflineNotify time.Time

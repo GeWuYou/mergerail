@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { Badge } from '@gewuyou/gkit-ui'
+import { AppTextDiff } from '@gewuyou/gkit-ui/editor'
 import { ArrowRight, GitCompare, Layers } from 'lucide-react'
 import type { PolicySimulationResponse } from '@/api/client'
 import type { getMessages } from '@/locales'
@@ -14,6 +15,13 @@ function stringifyVal(value: unknown): string {
   } catch {
     return String(value)
   }
+}
+
+function formatEffectivePolicyText(policy: PolicySimulationResponse['effective_policy']): string {
+  const sorted = Object.fromEntries(
+    Object.entries(policy as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)),
+  )
+  return JSON.stringify(sorted, null, 2)
 }
 
 export function PolicySimulationDiffPanel({
@@ -49,6 +57,12 @@ export function PolicySimulationDiffPanel({
     return { newlyEligible, newlyRejected }
   }, [baseline.eligible_prs, draft.eligible_prs])
 
+  const beforePolicyText = useMemo(
+    () => formatEffectivePolicyText(baseline.effective_policy),
+    [baseline.effective_policy],
+  )
+  const afterPolicyText = useMemo(() => formatEffectivePolicyText(draft.effective_policy), [draft.effective_policy])
+
   return (
     <div
       data-testid="policy-simulation-diff"
@@ -83,6 +97,22 @@ export function PolicySimulationDiffPanel({
           ))}
         </div>
       )}
+
+      <div
+        className="space-y-1.5 border-t border-[var(--app-border)] pt-2.5 text-xs"
+        data-testid="policy-simulation-text-diff"
+      >
+        <div className="font-semibold text-[var(--app-fg-muted)]">{t.p1.policies.diffRawPolicyTitle}</div>
+        <AppTextDiff
+          before={beforePolicyText}
+          after={afterPolicyText}
+          defaultMode="unified"
+          beforeLabel={t.p1.policies.diffBefore}
+          afterLabel={t.p1.policies.diffAfter}
+          contextLines={2}
+          maxHeight={260}
+        />
+      </div>
 
       <div className="space-y-1.5 border-t border-[var(--app-border)] pt-2.5 text-xs">
         <div className="font-semibold text-[var(--app-fg-muted)]">{t.p1.policies.diffEligibilityDelta}</div>

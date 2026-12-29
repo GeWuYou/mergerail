@@ -19,7 +19,7 @@ func toGlobalPolicyDTO(p domain.GlobalPolicy) generated.GlobalPolicy {
 	authorWeights := cloneIntMapOrEmpty(p.AuthorPriorityWeights)
 	fallback := generated.GlobalPolicyBatchFallbackStrategy(p.EffectiveBatchFallbackStrategy())
 	commitStyle := generated.GlobalPolicyBatchCommitStyle(p.EffectiveBatchCommitStyle())
-	return generated.GlobalPolicy{
+	dto := generated.GlobalPolicy{
 		Version:                            p.Version,
 		Enabled:                            p.Enabled,
 		DryRun:                             p.DryRun,
@@ -73,6 +73,8 @@ func toGlobalPolicyDTO(p domain.GlobalPolicy) generated.GlobalPolicy {
 		RepoAllowlist:         allow,
 		RepoDenylist:          deny,
 	}
+	applyWave3ToGlobalPolicyDTO(&dto, p)
+	return dto
 }
 
 func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
@@ -109,7 +111,7 @@ func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
 	if dto.CiFlakyRetryJobPatterns != nil {
 		ciFlakyPatterns = append([]string(nil), (*dto.CiFlakyRetryJobPatterns)...)
 	}
-	return domain.GlobalPolicy{
+	gp := domain.GlobalPolicy{
 		Version:                            dto.Version,
 		Enabled:                            dto.Enabled,
 		DryRun:                             dto.DryRun,
@@ -163,6 +165,8 @@ func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
 		RepoAllowlist:         append([]string(nil), dto.RepoAllowlist...),
 		RepoDenylist:          append([]string(nil), dto.RepoDenylist...),
 	}
+	applyWave3FromGlobalPolicyDTO(&gp, dto)
+	return gp
 }
 
 func toRunnerPoolDTO(p domain.RunnerPool) generated.RunnerPool {
@@ -201,7 +205,7 @@ func toRepoOverrideDTO(ov domain.RepoOverride) generated.RepoOverride {
 		authorWeights = &cp
 	}
 	upd := ov.UpdatedAt
-	return generated.RepoOverride{
+	dto := generated.RepoOverride{
 		RepoFullName:                       ov.RepoFullName,
 		Paused:                             ov.Paused,
 		DryRun:                             ov.DryRun,
@@ -244,6 +248,8 @@ func toRepoOverrideDTO(ov domain.RepoOverride) generated.RepoOverride {
 		Naming:                             toNamingTemplatesDTO(ov.Naming),
 		UpdatedAt:                          &upd,
 	}
+	applyWave3ToRepoOverrideDTO(&dto, ov)
+	return dto
 }
 
 func fromRepoOverrideDTO(fullName string, dto generated.RepoOverride) domain.RepoOverride {
@@ -317,6 +323,7 @@ func fromRepoOverrideDTO(fullName string, dto generated.RepoOverride) domain.Rep
 		ov.BotAuthors = append([]string(nil), (*dto.BotAuthors)...)
 	}
 	ov.Naming = fromNamingTemplatesDTO(dto.Naming)
+	applyWave3FromRepoOverrideDTO(&ov, dto)
 	return ov
 }
 

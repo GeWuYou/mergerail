@@ -167,20 +167,32 @@ func (c *Client) MarkPullManuallyMerged(_ context.Context, _, _ string, _ int, _
 // ListPullReviews lists merge request approvals and non-system comment notes.
 func (c *Client) ListPullReviews(ctx context.Context, owner, repo string, number int) ([]forge.PullReview, error) {
 	out := make([]forge.PullReview, 0)
-	var approvals apiMRApprovals
+	var approvals struct {
+		apiMRApprovals
+		SHA      string `json:"sha"`
+		HeadSHA  string `json:"head_sha"`
+		DiffRefs *struct {
+			HeadSHA string `json:"head_sha"`
+		} `json:"diff_refs"`
+	}
 	p := fmt.Sprintf("/projects/%s/merge_requests/%d/approvals", projectID(owner, repo), number)
 	status, _, err := c.doRaw(ctx, http.MethodGet, p, nil, &approvals)
 	if err != nil && status != http.StatusNotFound {
 		return nil, err
+	}
+	approvalCommitID := firstNonEmpty(approvals.SHA, approvals.HeadSHA)
+	if approvalCommitID == "" && approvals.DiffRefs != nil {
+		approvalCommitID = strings.TrimSpace(approvals.DiffRefs.HeadSHA)
 	}
 	for _, entry := range approvals.ApprovedBy {
 		if entry.User == nil || strings.TrimSpace(entry.User.Username) == "" {
 			continue
 		}
 		out = append(out, forge.PullReview{
-			ID:    entry.User.ID,
-			User:  entry.User.Username,
-			State: "APPROVED",
+			ID:       entry.User.ID,
+			User:     entry.User.Username,
+			State:    "APPROVED",
+			CommitID: approvalCommitID,
 		})
 	}
 	var notes []apiMRNote

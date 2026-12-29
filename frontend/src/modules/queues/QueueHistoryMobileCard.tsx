@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ExternalLink, RotateCcw } from 'lucide-react'
+import { ExternalLink, RotateCcw, Undo2 } from 'lucide-react'
 import type { QueueHistoryItem } from '@/api/client'
 import { Badge, Button, ConfirmDialog } from '@gewuyou/gkit-ui'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
@@ -58,14 +58,18 @@ export function QueueHistoryRowActions({
   retryPending,
   viewCiLabel,
   retryLabel,
+  revertLabel,
   onRetry,
+  onRevert,
 }: {
   item: QueueHistoryItem
   canOperate: boolean
   retryPending: boolean
   viewCiLabel: string
   retryLabel: string
+  revertLabel: string
   onRetry: (item: QueueHistoryItem) => void
+  onRevert: (item: QueueHistoryItem) => void
 }) {
   return (
     <div className="inline-flex items-center gap-1.5">
@@ -82,6 +86,12 @@ export function QueueHistoryRowActions({
         <Button variant="outline" size="sm" onClick={() => onRetry(item)} disabled={retryPending}>
           <RotateCcw className="h-3.5 w-3.5" />
           <span>{retryLabel}</span>
+        </Button>
+      )}
+      {canOperate && item.state === 'MERGED' && (
+        <Button variant="outline" size="sm" data-testid={`revert-pr-${item.pr_number}`} onClick={() => onRevert(item)}>
+          <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{revertLabel}</span>
         </Button>
       )}
     </div>
@@ -110,6 +120,7 @@ interface QueueHistoryMobileCardProps {
   retryPending: boolean
   renderOutcomeBadges: (item: QueueHistoryItem) => ReactNode
   onRetry: (item: QueueHistoryItem) => void
+  onRevert: (item: QueueHistoryItem) => void
 }
 
 export function QueueHistoryMobileCard({
@@ -119,11 +130,13 @@ export function QueueHistoryMobileCard({
   retryPending,
   renderOutcomeBadges,
   onRetry,
+  onRevert,
 }: QueueHistoryMobileCardProps) {
   const t = getMessages(locale)
   const hasCi = Boolean(item.last_ci_url)
   const hasRetry = canOperate && item.state === 'EJECTED'
-  const actionCount = 1 + (hasCi ? 1 : 0) + (hasRetry ? 1 : 0)
+  const hasRevert = canOperate && item.state === 'MERGED'
+  const actionCount = 1 + (hasCi ? 1 : 0) + (hasRetry ? 1 : 0) + (hasRevert ? 1 : 0)
 
   return (
     <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2.5">
@@ -207,6 +220,18 @@ export function QueueHistoryMobileCard({
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>{t.queues.retry}</span>
+          </Button>
+        )}
+        {hasRevert && (
+          <Button
+            variant="outline"
+            size="sm"
+            data-action-layout="block"
+            className={cn('w-full', actionCount === 3 && 'col-span-2')}
+            onClick={() => onRevert(item)}
+          >
+            <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t.queues.revert.button}</span>
           </Button>
         )}
       </div>

@@ -58,6 +58,9 @@ const (
 	QueueEventDryRunMergeReady               QueueEventKind = "dry_run_merge_ready"
 	QueueEventDryRunRequeued                 QueueEventKind = "dry_run_requeued"
 	QueueEventPRCommand                      QueueEventKind = "pr_command"
+	QueueEventMainCIFailed                   QueueEventKind = "main_ci_failed"
+	QueueEventMainCIRecovered                QueueEventKind = "main_ci_recovered"
+	QueueEventRevertPRCreated                QueueEventKind = "revert_pr_created"
 )
 
 // SecurityAuditCategory groups admin-only security & operations audit records.
@@ -140,6 +143,7 @@ const (
 	AuditActionRepoUnlinked              SecurityAuditAction = "repo.unlinked"
 	AuditActionRepoPaused                SecurityAuditAction = "repo.paused"
 	AuditActionRepoResumed               SecurityAuditAction = "repo.resumed"
+	AuditActionRepoRevertCreated         SecurityAuditAction = "repo.revert_created"
 	AuditActionRepoBatchPrereqsEnabled   SecurityAuditAction = "repo.batch_prerequisites_enabled"
 	AuditActionQueueRerunFailed          SecurityAuditAction = "repo.queue_rerun_failed"
 	AuditActionPRCommand                 SecurityAuditAction = "repo.pr_command"

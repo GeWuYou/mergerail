@@ -36,6 +36,11 @@ type StatusComments interface {
 	EditIssueComment(ctx context.Context, owner, repo string, id int64, body string) error
 }
 
+// StatusReporter is an optional forge capability for publishing commit statuses (e.g. mergerail/queue).
+type StatusReporter interface {
+	ReportCommitStatus(ctx context.Context, owner, repo, sha, state, contextName, description, targetURL string) error
+}
+
 // User represents an authenticated Gitea user or bot account.
 type User struct {
 	ID      int64

@@ -1,6 +1,8 @@
 import { buildQuery, request, requestBlob } from './authSession'
 import type {
   ChatOpsStatusResponse,
+  CreateRepoRevertRequest,
+  CreateRepoRevertResponse,
   OffsiteBackupListResponse,
   OffsiteBackupPushResponse,
   OffsiteBackupRestoreRequest,
@@ -41,6 +43,12 @@ export const p2Api = {
     }),
 
   getChatOpsStatus: () => request<ChatOpsStatusResponse>('/api/v1/chatops/status'),
+
+  revertRepoMerge: (owner: string, repo: string, body: CreateRepoRevertRequest) =>
+    request<CreateRepoRevertResponse>(`/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/revert`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   exportSecurityAuditLogs: async (params: AuditSiemExportParams): Promise<{ blob: Blob; filename: string }> => {
     const query = buildQuery({

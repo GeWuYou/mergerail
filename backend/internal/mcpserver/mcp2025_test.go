@@ -50,8 +50,8 @@ func TestMCP2025CapabilitiesAnnotationsAndCapabilityFiltering(t *testing.T) {
 	if err := json.Unmarshal(listRaw, &listResp); err != nil {
 		t.Fatal(err)
 	}
-	if len(listResp.Result.Tools) != 90 {
-		t.Fatalf("expected 90 tools for nil actor, got %d", len(listResp.Result.Tools))
+	if len(listResp.Result.Tools) != 91 {
+		t.Fatalf("expected 91 tools for nil actor, got %d", len(listResp.Result.Tools))
 	}
 	for _, td := range listResp.Result.Tools {
 		if td.Annotations == nil || td.Annotations.ReadOnlyHint == nil || td.Annotations.DestructiveHint == nil || td.Annotations.IdempotentHint == nil || td.Annotations.OpenWorldHint == nil {

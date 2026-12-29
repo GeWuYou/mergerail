@@ -183,12 +183,12 @@ func (m *OffsiteManager) Wait(ctx context.Context) error {
 	}
 }
 
-// Push snapshots SQLite, encrypts with AES-256-GCM, uploads to the offsite backend, and prunes old archives.
+// Push snapshots the configured database, encrypts with AES-256-GCM, uploads to the offsite backend, and prunes old archives.
 func (m *OffsiteManager) Push(ctx context.Context) (OffsitePushResult, error) {
 	if !m.Enabled() {
 		return OffsitePushResult{}, fmt.Errorf("%w: offsite backups are not configured", domain.ErrInvalidPolicy)
 	}
-	if m.creator == nil {
+	if !isPostgresOffsiteDriver(m.cfg.StorageDriver) && m.creator == nil {
 		return OffsitePushResult{}, fmt.Errorf("%w: backup source store unavailable", domain.ErrServiceUnavailable)
 	}
 	now := m.now().UTC()
@@ -204,14 +204,12 @@ func (m *OffsiteManager) Push(ctx context.Context) (OffsitePushResult, error) {
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	stamp := now.Format("20060102-150405.000")
-	plainName := fmt.Sprintf("mergerail-backup-%s.db", stamp)
-	plainPath := filepath.Join(tmpDir, plainName)
-	encPath := filepath.Join(tmpDir, plainName+".mrbackup.enc")
-
-	if err := m.creator.Backup(ctx, plainPath); err != nil {
+	plainName, plainPath, err := m.createOffsitePlainSnapshot(ctx, tmpDir, stamp)
+	if err != nil {
 		m.recordFailure(err)
 		return OffsitePushResult{}, err
 	}
+	encPath := filepath.Join(tmpDir, plainName+".mrbackup.enc")
 	plainInfo, err := os.Stat(plainPath)
 	if err != nil {
 		m.recordFailure(err)

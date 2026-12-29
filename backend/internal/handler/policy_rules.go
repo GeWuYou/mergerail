@@ -51,17 +51,37 @@ func (s *Server) EvaluatePolicyRules(ctx context.Context, request generated.Eval
 		return nil, err
 	}
 
+	var preChecks, queueChecks *[]string
+	if len(eval.PreEnqueueRequiredChecks) > 0 {
+		cp := append([]string(nil), eval.PreEnqueueRequiredChecks...)
+		preChecks = &cp
+	}
+	if len(eval.QueueRequiredChecks) > 0 {
+		cp := append([]string(nil), eval.QueueRequiredChecks...)
+		queueChecks = &cp
+	}
+	var teamMembers *map[string][]string
+	if len(eval.CodeownersTeamMembers) > 0 {
+		cp := cloneStringSliceMapOrEmpty(eval.CodeownersTeamMembers)
+		teamMembers = &cp
+	}
+
 	return generated.EvaluatePolicyRules200JSONResponse{
-		MatchedRules:       nonNilStringSlice(eval.MatchedRules),
-		Explanations:       toPolicyRuleExplanationsDTO(eval.Explanations),
-		PriorityWeight:     eval.PriorityWeight,
-		Lane:               strPtrOrNil(eval.Lane),
-		ExtraApprovals:     eval.ExtraApprovals,
-		RequiredChecks:     nonNilStringSlice(eval.RequiredChecks),
-		AutoHold:           eval.AutoHold,
-		AutoHoldReason:     strPtrOrNil(eval.AutoHoldReason),
-		FreezeOverride:     eval.FreezeOverride,
-		ResolvedCodeowners: nonNilStringSlice(resolvedOwners),
+		MatchedRules:                      nonNilStringSlice(eval.MatchedRules),
+		Explanations:                      toPolicyRuleExplanationsDTO(eval.Explanations),
+		PriorityWeight:                    eval.PriorityWeight,
+		Lane:                              strPtrOrNil(eval.Lane),
+		ExtraApprovals:                    eval.ExtraApprovals,
+		RequiredChecks:                    nonNilStringSlice(eval.RequiredChecks),
+		PreEnqueueRequiredChecks:          preChecks,
+		QueueRequiredChecks:               queueChecks,
+		RequireCodeownersApproval:         eval.RequireCodeownersApproval,
+		DismissStaleApprovalsOnHeadChange: eval.DismissStaleApprovalsOnHeadChange,
+		CodeownersTeamMembers:             teamMembers,
+		AutoHold:                          eval.AutoHold,
+		AutoHoldReason:                    strPtrOrNil(eval.AutoHoldReason),
+		FreezeOverride:                    eval.FreezeOverride,
+		ResolvedCodeowners:                nonNilStringSlice(resolvedOwners),
 	}, nil
 }
 
@@ -147,16 +167,30 @@ func toPolicyRulesDTO(src []domain.PolicyRule) *[]generated.PolicyRule {
 			match.Codeowners = &cp
 		}
 		actions := generated.PolicyRuleActions{
-			PriorityWeight: r.Actions.PriorityWeight,
-			Lane:           strPtrOrNil(r.Actions.Lane),
-			ExtraApprovals: r.Actions.ExtraApprovals,
-			AutoHold:       r.Actions.AutoHold,
-			AutoHoldReason: strPtrOrNil(r.Actions.AutoHoldReason),
-			FreezeOverride: r.Actions.FreezeOverride,
+			PriorityWeight:                    r.Actions.PriorityWeight,
+			Lane:                              strPtrOrNil(r.Actions.Lane),
+			ExtraApprovals:                    r.Actions.ExtraApprovals,
+			RequireCodeownersApproval:         r.Actions.RequireCodeownersApproval,
+			DismissStaleApprovalsOnHeadChange: r.Actions.DismissStaleApprovalsOnHeadChange,
+			AutoHold:                          r.Actions.AutoHold,
+			AutoHoldReason:                    strPtrOrNil(r.Actions.AutoHoldReason),
+			FreezeOverride:                    r.Actions.FreezeOverride,
 		}
 		if len(r.Actions.RequiredChecks) > 0 {
 			cp := append([]string(nil), r.Actions.RequiredChecks...)
 			actions.RequiredChecks = &cp
+		}
+		if len(r.Actions.PreEnqueueRequiredChecks) > 0 {
+			cp := append([]string(nil), r.Actions.PreEnqueueRequiredChecks...)
+			actions.PreEnqueueRequiredChecks = &cp
+		}
+		if len(r.Actions.QueueRequiredChecks) > 0 {
+			cp := append([]string(nil), r.Actions.QueueRequiredChecks...)
+			actions.QueueRequiredChecks = &cp
+		}
+		if len(r.Actions.CodeownersTeamMembers) > 0 {
+			cp := cloneStringSliceMapOrEmpty(r.Actions.CodeownersTeamMembers)
+			actions.CodeownersTeamMembers = &cp
 		}
 		out = append(out, generated.PolicyRule{
 			Name:    r.Name,
@@ -174,38 +208,51 @@ func fromPolicyRulesDTO(src *[]generated.PolicyRule) []domain.PolicyRule {
 	}
 	out := make([]domain.PolicyRule, 0, len(*src))
 	for _, r := range *src {
-		rule := domain.PolicyRule{
-			Name:    r.Name,
-			Enabled: r.Enabled,
-			Actions: domain.PolicyRuleActions{
-				PriorityWeight: r.Actions.PriorityWeight,
-				ExtraApprovals: r.Actions.ExtraApprovals,
-				AutoHold:       r.Actions.AutoHold,
-				FreezeOverride: r.Actions.FreezeOverride,
-			},
-		}
-		if r.Match.BaseBranches != nil {
-			rule.Match.BaseBranches = append([]string(nil), (*r.Match.BaseBranches)...)
-		}
-		if r.Match.Paths != nil {
-			rule.Match.Paths = append([]string(nil), (*r.Match.Paths)...)
-		}
-		if r.Match.Labels != nil {
-			rule.Match.Labels = append([]string(nil), (*r.Match.Labels)...)
-		}
-		if r.Match.Codeowners != nil {
-			rule.Match.Codeowners = append([]string(nil), (*r.Match.Codeowners)...)
-		}
-		if r.Actions.Lane != nil {
-			rule.Actions.Lane = *r.Actions.Lane
-		}
-		if r.Actions.RequiredChecks != nil {
-			rule.Actions.RequiredChecks = append([]string(nil), (*r.Actions.RequiredChecks)...)
-		}
-		if r.Actions.AutoHoldReason != nil {
-			rule.Actions.AutoHoldReason = *r.Actions.AutoHoldReason
-		}
-		out = append(out, rule)
+		out = append(out, fromSinglePolicyRuleDTO(r))
 	}
 	return out
+}
+
+func fromSinglePolicyRuleDTO(r generated.PolicyRule) domain.PolicyRule {
+	rule := domain.PolicyRule{
+		Name:    r.Name,
+		Enabled: r.Enabled,
+		Match: domain.PolicyRuleMatch{
+			BaseBranches: cloneOptStringSlice(r.Match.BaseBranches),
+			Paths:        cloneOptStringSlice(r.Match.Paths),
+			Labels:       cloneOptStringSlice(r.Match.Labels),
+			Codeowners:   cloneOptStringSlice(r.Match.Codeowners),
+		},
+		Actions: domain.PolicyRuleActions{
+			PriorityWeight:                    r.Actions.PriorityWeight,
+			Lane:                              derefOptString(r.Actions.Lane),
+			ExtraApprovals:                    r.Actions.ExtraApprovals,
+			RequiredChecks:                    cloneOptStringSlice(r.Actions.RequiredChecks),
+			PreEnqueueRequiredChecks:          cloneOptStringSlice(r.Actions.PreEnqueueRequiredChecks),
+			QueueRequiredChecks:               cloneOptStringSlice(r.Actions.QueueRequiredChecks),
+			RequireCodeownersApproval:         r.Actions.RequireCodeownersApproval,
+			DismissStaleApprovalsOnHeadChange: r.Actions.DismissStaleApprovalsOnHeadChange,
+			AutoHold:                          r.Actions.AutoHold,
+			AutoHoldReason:                    derefOptString(r.Actions.AutoHoldReason),
+			FreezeOverride:                    r.Actions.FreezeOverride,
+		},
+	}
+	if r.Actions.CodeownersTeamMembers != nil {
+		rule.Actions.CodeownersTeamMembers = cloneStringSliceMapOrEmpty(*r.Actions.CodeownersTeamMembers)
+	}
+	return rule
+}
+
+func cloneOptStringSlice(src *[]string) []string {
+	if src == nil {
+		return nil
+	}
+	return append([]string(nil), (*src)...)
+}
+
+func derefOptString(src *string) string {
+	if src == nil {
+		return ""
+	}
+	return *src
 }

@@ -89,6 +89,27 @@ func ResolveCodeowners(entries []CodeownersEntry, changedFiles []string) []strin
 	return out
 }
 
+// ResolveCodeownersForFile returns the CODEOWNERS owners of the last matching rule for file, or nil if unmatched.
+func ResolveCodeownersForFile(entries []CodeownersEntry, rawFile string) []string {
+	if len(entries) == 0 {
+		return nil
+	}
+	file := normalizeLanePath(rawFile)
+	if file == "" {
+		return nil
+	}
+	var matched []string
+	for _, entry := range entries {
+		if matchCodeownersPattern(entry.Pattern, file) {
+			matched = entry.Owners
+		}
+	}
+	if len(matched) == 0 {
+		return nil
+	}
+	return append([]string(nil), matched...)
+}
+
 func matchCodeownersPattern(rawPattern, file string) bool {
 	pat := strings.TrimSpace(strings.ReplaceAll(rawPattern, "\\", "/"))
 	if pat == "" {
