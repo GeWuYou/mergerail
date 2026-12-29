@@ -46,8 +46,11 @@ func (s *Service) refreshForgeOAuthToken(ctx context.Context, refreshToken strin
 
 func (s *Service) requestForgeOAuthToken(ctx context.Context, form url.Values) (forgeOAuthToken, error) {
 	var out forgeOAuthToken
-	tokenURL := strings.TrimSuffix(s.opts.ForgeURL, "/api/v1") + "/login/oauth/access_token"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
+	endpoints, err := s.resolveOAuthEndpoints(ctx)
+	if err != nil {
+		return out, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoints.tokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return out, err
 	}

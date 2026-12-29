@@ -55,16 +55,17 @@ const (
 
 // Handler receives Forge webhooks with provider-aware signature/token verification.
 type Handler struct {
-	secret         string
-	allowUnsigned  bool
-	parser         Parser
-	notifier       Notifier
-	recorder       DeliveryRecorder
-	eventNotifier  EventNotifier
-	commandHandler CommandHandler
-	repoFilter     func(repoFullName string) bool
-	writer         *httpresponse.Writer
-	logger         *slog.Logger
+	secret          string
+	secondarySecret string
+	allowUnsigned   bool
+	parser          Parser
+	notifier        Notifier
+	recorder        DeliveryRecorder
+	eventNotifier   EventNotifier
+	commandHandler  CommandHandler
+	repoFilter      func(repoFullName string) bool
+	writer          *httpresponse.Writer
+	logger          *slog.Logger
 
 	now            func() time.Time
 	rateLimiter    *ipRateLimiter
@@ -319,12 +320,7 @@ func (h *Handler) readAndVerifyBody(c *gin.Context, parser Parser, meta RequestM
 		h.writer.WriteError(c, http.StatusRequestEntityTooLarge, "payload_too_large", "webhook payload exceeds 2 MiB limit")
 		return nil, false
 	}
-	if h.secret == "" {
-		if !h.allowUnsigned {
-			h.handleInvalidSignature(c, meta.DeliveryID, meta.Event, meta.EventType, startedAt)
-			return nil, false
-		}
-	} else if !parser.Verify(meta, h.secret, c.Request.Header, body) {
+	if !h.verifySecret(parser, meta, c.Request.Header, body) {
 		h.handleInvalidSignature(c, meta.DeliveryID, meta.Event, meta.EventType, startedAt)
 		return nil, false
 	}

@@ -35,17 +35,60 @@ func (b engineWebhookBridge) BotLogin() string {
 
 func buildConflictResolver(cfg config.Config, caps forge.Capabilities) resolver.ConflictResolver {
 	mode := strings.ToLower(strings.TrimSpace(cfg.ConflictResolver))
-	if mode == "lockfile" || (mode == "" && cfg.AutoResolveLockfiles) {
+	baseURL := normalizeResolverBaseURL(cfg.ForgeURL)
+	workDir := resolver.DefaultWorkDir(cfg.GitCacheDir)
+	var cmdRunner resolver.CommandRunner
+	if cfg.LockfileRegenEnabled {
+		cmdRunner = resolver.NewExecCommandRunner(0)
+	}
+	newLockfile := func() *resolver.DeterministicLockfileResolver {
 		return resolver.NewDeterministicLockfileResolver(resolver.LockfileResolverConfig{
 			Enabled:         true,
-			WorkDir:         resolver.DefaultWorkDir(cfg.GitCacheDir),
-			BaseURL:         normalizeResolverBaseURL(cfg.ForgeURL),
+			WorkDir:         workDir,
+			BaseURL:         baseURL,
+			Token:           cfg.ForgeToken,
+			PRRefFormat:     caps.PRRefFormat,
+			GitAuthUsername: caps.GitAuthUsername,
+			CommandRunner:   cmdRunner,
+		})
+	}
+	newRebase := func() *resolver.RebaseFirstResolver {
+		return resolver.NewRebaseFirstResolver(resolver.RebaseResolverConfig{
+			Enabled:         true,
+			WorkDir:         workDir,
+			BaseURL:         baseURL,
 			Token:           cfg.ForgeToken,
 			PRRefFormat:     caps.PRRefFormat,
 			GitAuthUsername: caps.GitAuthUsername,
 		})
 	}
-	return resolver.NoopResolver{}
+	switch mode {
+	case "noop":
+		return resolver.NoopResolver{}
+	case "lockfile":
+		return newLockfile()
+	case "rebase":
+		return newRebase()
+	case "webhook":
+		return resolver.NewExternalWebhookResolver(resolver.ExternalWebhookConfig{
+			EndpointURL: cfg.ResolverWebhookURL,
+			Secret:      cfg.ResolverWebhookSecret,
+		})
+	case "chain":
+		chain := []resolver.ConflictResolver{newRebase(), newLockfile()}
+		if strings.TrimSpace(cfg.ResolverWebhookURL) != "" {
+			chain = append(chain, resolver.NewExternalWebhookResolver(resolver.ExternalWebhookConfig{
+				EndpointURL: cfg.ResolverWebhookURL,
+				Secret:      cfg.ResolverWebhookSecret,
+			}))
+		}
+		return &resolver.ChainResolver{Resolvers: chain}
+	default:
+		if cfg.AutoResolveLockfiles {
+			return newLockfile()
+		}
+		return resolver.NoopResolver{}
+	}
 }
 
 func normalizeResolverBaseURL(rawURL string) string {

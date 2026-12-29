@@ -242,6 +242,31 @@ type PullFilesInspector interface {
 	ListPullFiles(ctx context.Context, owner, repo string, number int) ([]string, error)
 }
 
+// RefUpdater is an optional forge capability for advancing a branch ref directly to a verified commit SHA.
+type RefUpdater interface {
+	UpdateBranchRef(ctx context.Context, owner, repo, branch, newSHA string, force bool) error
+}
+
+// PullBaseUpdater is an optional forge capability for retargeting a pull/merge request base branch.
+type PullBaseUpdater interface {
+	UpdatePullBase(ctx context.Context, owner, repo string, number int, newBase string) error
+}
+
+// CheckRunAnnotation captures a single test/lint failure annotation from a CI check run.
+type CheckRunAnnotation struct {
+	CheckRunID int64
+	CheckName  string
+	Path       string
+	Title      string
+	Message    string
+	Level      string
+}
+
+// CheckRunAnnotationsInspector is an optional forge capability for listing check-run annotations on a commit SHA.
+type CheckRunAnnotationsInspector interface {
+	ListCheckRunAnnotations(ctx context.Context, owner, repo, sha string) ([]CheckRunAnnotation, error)
+}
+
 // MergeOptions specifies parameters for merging a pull request.
 type MergeOptions struct {
 	Method                 string

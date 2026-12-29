@@ -38,6 +38,12 @@ type Options struct {
 	ForgePublicURL         string
 	ForgeOAuthClientID     string
 	ForgeOAuthClientSecret string
+	ForgeOAuthProvider     string
+	OIDCIssuerURL          string
+	OIDCAuthURL            string
+	OIDCTokenURL           string
+	OIDCUserInfoURL        string
+	OIDCScopes             string
 	TrustedOrigins         []string
 	WebAuthnEnabled        *bool
 	WebAuthnRPID           string
@@ -91,6 +97,7 @@ type Service struct {
 	roleCacheMu                sync.RWMutex
 	roleCache                  map[string]roleSnapshot
 	passkeys                   *passkeyChallengeStore
+	oidcCache                  *oidcDiscoveryCache
 	now                        func() time.Time
 	trustedOrigins             map[string]bool
 }
@@ -125,6 +132,7 @@ func NewService(ctx context.Context, st store.Store, opts Options) (*Service, er
 		adminBearerAuditAt:         make(map[string]time.Time),
 		tokenTouchAt:               make(map[string]time.Time),
 		passkeys:                   newPasskeyChallengeStore(),
+		oidcCache:                  &oidcDiscoveryCache{},
 		now:                        func() time.Time { return time.Now().UTC() },
 		trustedOrigins:             buildTrustedOrigins(opts.TrustedOrigins, opts.PublicURL),
 	}, nil
@@ -211,9 +219,16 @@ func (s *Service) ForgeType() string {
 	return s.opts.ForgeType
 }
 
-// ForgeOAuthEnabled reports whether Forge OAuth2 authorization code login is configured.
+// ForgeOAuthEnabled reports whether Forge/OIDC OAuth2 authorization code login is configured.
 func (s *Service) ForgeOAuthEnabled() bool {
-	return s.opts.ForgeOAuthClientID != "" && s.opts.ForgeOAuthClientSecret != "" && s.opts.ForgeURL != ""
+	if s.opts.ForgeOAuthClientID == "" || s.opts.ForgeOAuthClientSecret == "" {
+		return false
+	}
+	if s.effectiveOAuthProvider() == OAuthProviderOIDC {
+		return strings.TrimSpace(s.opts.OIDCIssuerURL) != "" ||
+			(strings.TrimSpace(s.opts.OIDCAuthURL) != "" && strings.TrimSpace(s.opts.OIDCTokenURL) != "" && strings.TrimSpace(s.opts.OIDCUserInfoURL) != "")
+	}
+	return s.opts.ForgeURL != ""
 }
 
 // WithSettingsProvider attaches a dynamic runtime settings provider to the auth service.

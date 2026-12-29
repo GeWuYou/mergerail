@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 )
 
 // Supported MCP protocol versions negotiated during initialize.
@@ -123,6 +124,16 @@ func marshalNoEscape(v any) ([]byte, error) {
 func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	var writeMu sync.Mutex
+	writeLine := func(raw []byte) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		_, err := w.Write(append(raw, '\n'))
+		return err
+	}
+	serveCtx := WithNotificationSink(ctx, func(notifJSON []byte) {
+		_ = writeLine(notifJSON)
+	})
 
 	for scanner.Scan() {
 		if ctx.Err() != nil {
@@ -132,11 +143,11 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 		if line == "" {
 			continue
 		}
-		respJSON, isNotification, _, _, _ := s.HandleMessage(ctx, []byte(line))
+		respJSON, isNotification, _, _, _ := s.HandleMessage(serveCtx, []byte(line))
 		if isNotification || len(respJSON) == 0 {
 			continue
 		}
-		if _, err := w.Write(append(respJSON, '\n')); err != nil {
+		if err := writeLine(respJSON); err != nil {
 			return err
 		}
 	}
@@ -205,7 +216,8 @@ func (s *Server) handleRequest(ctx context.Context, req rpcRequest) (*rpcRespons
 				Error:   &rpcError{Code: -32602, Message: "invalid tools/call params: " + err.Error()},
 			}, ""
 		}
-		res, rpcErr := s.callTool(ctx, params.Name, params.Arguments)
+		callCtx := withProgressToken(ctx, extractProgressToken(req.Params))
+		res, rpcErr := s.callTool(callCtx, params.Name, params.Arguments)
 		if rpcErr != nil {
 			return &rpcResponse{
 				JSONRPC: "2.0",
@@ -223,6 +235,12 @@ func (s *Server) handleRequest(ctx context.Context, req rpcRequest) (*rpcRespons
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Result:  handleResourcesList(ctx),
+		}, ""
+	case "resources/templates/list":
+		return &rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result:  handleResourceTemplatesList(ctx),
 		}, ""
 	case "resources/read":
 		res, rpcErr := s.handleResourcesRead(ctx, req.Params)
@@ -321,6 +339,9 @@ func (s *Server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 	if data, handled, err := s.callWave3CTool(ctx, name, rawArgs); handled {
 		return data, true, err
 	}
+	if data, handled, err := s.callP1Tool(ctx, name, rawArgs); handled {
+		return data, true, err
+	}
 	return s.callSystemTool(ctx, name, rawArgs)
 }
 
@@ -374,6 +395,7 @@ func toolDefinitions() []toolDefinition {
 	defs = append(defs, rbacToolDefinitions()...)
 	defs = append(defs, notifyToolDefinitions()...)
 	defs = append(defs, wave3CToolDefinitions()...)
+	defs = append(defs, p1ToolDefinitions()...)
 	defs = append(defs, systemToolDefinitions()...)
 	return applyToolMetadata(defs)
 }

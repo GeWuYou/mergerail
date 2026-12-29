@@ -69,6 +69,7 @@ func assembleHTTP(
 			EnvPRStatusRepos: cfg.PRStatusRepos,
 		})
 	wh := webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger).
+		WithSecondarySecret(cfg.WebhookSecretSecondary).
 		WithForgeType(cfg.ForgeType).
 		WithAllowUnsigned(cfg.AllowUnsignedWebhooks).
 		WithContext(ctx).
@@ -98,7 +99,7 @@ func assembleHTTP(
 		SSEStats:      rtBroker,
 	})
 	mcpSrv := mcpserver.New(handler.NewMCPBackend(apiSrv), version)
-	mcpHandler := mcphttp.NewHandler(mcpSrv, apiSrv.AuthService(), logger)
+	mcpHandler := mcphttp.NewHandler(mcpSrv, apiSrv.AuthService(), logger).WithRealtimeBroker(rtBroker)
 	ginEngine := router.New(apiSrv, wh, errWriter, router.Options{
 		WebEnabled:     cfg.WebEnabled,
 		WebHandler:     webHandler,
@@ -193,6 +194,12 @@ func assembleAuthService(
 		ForgePublicURL:         cfg.ForgePublicURL,
 		ForgeOAuthClientID:     cfg.ForgeOAuthClientID,
 		ForgeOAuthClientSecret: cfg.ForgeOAuthClientSecret,
+		ForgeOAuthProvider:     cfg.ForgeOAuthProvider,
+		OIDCIssuerURL:          cfg.OIDCIssuerURL,
+		OIDCAuthURL:            cfg.OIDCAuthURL,
+		OIDCTokenURL:           cfg.OIDCTokenURL,
+		OIDCUserInfoURL:        cfg.OIDCUserInfoURL,
+		OIDCScopes:             cfg.OIDCScopes,
 		TrustedOrigins:         cfg.TrustedOrigins,
 		WebAuthnEnabled:        &webAuthnEnabled,
 		WebAuthnRPID:           cfg.WebAuthnRPID,

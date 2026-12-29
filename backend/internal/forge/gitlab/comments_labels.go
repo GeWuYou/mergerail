@@ -233,39 +233,30 @@ func (c *Client) rememberLabel(owner, repo string, id int64, name string) {
 	if id <= 0 || strings.TrimSpace(name) == "" {
 		return
 	}
-	c.cacheMu.Lock()
-	c.labelName[cacheKey(owner, repo, id)] = name
-	c.cacheMu.Unlock()
+	c.labelCache.Set(cacheKey(owner, repo, id), name)
 }
 
 func (c *Client) rememberNoteMR(owner, repo string, noteID int64, mrIID int) {
 	if noteID <= 0 || mrIID <= 0 {
 		return
 	}
-	c.cacheMu.Lock()
-	c.noteMR[cacheKey(owner, repo, noteID)] = mrIID
-	c.cacheMu.Unlock()
+	c.noteMR.Set(cacheKey(owner, repo, noteID), mrIID)
 }
 
 func (c *Client) lookupNoteMR(owner, repo string, noteID int64) (int, bool) {
-	c.cacheMu.RLock()
-	mrIID, ok := c.noteMR[cacheKey(owner, repo, noteID)]
-	c.cacheMu.RUnlock()
-	return mrIID, ok
+	return c.noteMR.Get(cacheKey(owner, repo, noteID))
 }
 
 func (c *Client) resolveLabelNames(ctx context.Context, owner, repo string, ids []int64) ([]string, error) {
 	missing := false
 	names := make([]string, 0, len(ids))
-	c.cacheMu.RLock()
 	for _, id := range ids {
-		if n, ok := c.labelName[cacheKey(owner, repo, id)]; ok {
+		if n, ok := c.labelCache.Get(cacheKey(owner, repo, id)); ok {
 			names = append(names, n)
 		} else {
 			missing = true
 		}
 	}
-	c.cacheMu.RUnlock()
 	if !missing {
 		return names, nil
 	}
@@ -273,12 +264,10 @@ func (c *Client) resolveLabelNames(ctx context.Context, owner, repo string, ids 
 		return nil, err
 	}
 	names = names[:0]
-	c.cacheMu.RLock()
 	for _, id := range ids {
-		if n, ok := c.labelName[cacheKey(owner, repo, id)]; ok {
+		if n, ok := c.labelCache.Get(cacheKey(owner, repo, id)); ok {
 			names = append(names, n)
 		}
 	}
-	c.cacheMu.RUnlock()
 	return names, nil
 }

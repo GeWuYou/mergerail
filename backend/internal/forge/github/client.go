@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
@@ -21,21 +20,22 @@ import (
 )
 
 const (
-	defaultAPIBaseURL = "https://api.github.com"
-	githubAPIVersion  = "2022-11-28"
+	defaultAPIBaseURL    = "https://api.github.com"
+	githubAPIVersion     = "2022-11-28"
+	maxLabelCacheEntries = 2048
+	maxETagCacheEntries  = 1024
 )
 
 // Client implements forge.Client and optional capabilities against GitHub REST API v3.
 type Client struct {
 	baseURL    string
 	token      string
+	appAuth    *AppTokenProvider
 	httpClient *http.Client
 
-	labelMu   sync.RWMutex
-	labelName map[string]string // lower(owner/repo):id -> label name
-
-	mergeBaseMu    sync.RWMutex
-	mergeBaseCache map[string]string // lower(owner/repo)\x00baseSHA\x00headSHA -> merge base SHA
+	labelCache     *forge.BoundedCache[string, string]
+	mergeBaseCache *forge.BoundedCache[string, string]
+	etagCache      *forge.BoundedCache[string, forge.ETagEntry]
 }
 
 var (
@@ -56,9 +56,36 @@ func NewClient(baseURL, token string, httpClient *http.Client) *Client {
 		baseURL:        normalizeBaseURL(baseURL),
 		token:          strings.TrimSpace(token),
 		httpClient:     httpClient,
-		labelName:      make(map[string]string),
-		mergeBaseCache: make(map[string]string),
+		labelCache:     forge.NewBoundedCache[string, string](maxLabelCacheEntries),
+		mergeBaseCache: forge.NewBoundedCache[string, string](maxMergeBaseCacheEntries),
+		etagCache:      forge.NewBoundedCache[string, forge.ETagEntry](maxETagCacheEntries),
 	}
+}
+
+// WithAppAuth configures RS256 GitHub App installation token authentication alongside PAT fallback.
+func (c *Client) WithAppAuth(cfg AppAuthConfig) (*Client, error) {
+	prov, err := NewAppTokenProvider(c.baseURL, cfg, c.httpClient)
+	if err != nil {
+		return nil, err
+	}
+	c.appAuth = prov
+	return c, nil
+}
+
+// CurrentToken returns the active bearer token (GitHub App installation token when configured, else PAT).
+func (c *Client) CurrentToken(ctx context.Context) (string, error) {
+	if c.appAuth != nil {
+		return c.appAuth.Token(ctx)
+	}
+	return c.token, nil
+}
+
+func (c *Client) authHeader(ctx context.Context) (string, error) {
+	tok, err := c.CurrentToken(ctx)
+	if err != nil {
+		return "", err
+	}
+	return "Bearer " + tok, nil
 }
 
 func normalizeBaseURL(raw string) string {
@@ -85,7 +112,11 @@ func (c *Client) GetCurrentUser(ctx context.Context) (forge.User, error) {
 
 // ListAccessibleRepos returns non-archived repositories accessible to the configured token.
 func (c *Client) ListAccessibleRepos(ctx context.Context) ([]forge.Repository, error) {
-	return c.listReposWithAuth(ctx, "Bearer "+c.token)
+	authHdr, err := c.authHeader(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return c.listReposWithAuth(ctx, authHdr)
 }
 
 // ListUserReposWithToken returns non-archived repositories accessible using a user OAuth bearer token.
@@ -158,55 +189,6 @@ func (c *Client) UpdateRepoSettings(ctx context.Context, owner, repo string, _ f
 	return c.GetRepo(ctx, owner, repo)
 }
 
-// ListBranchProtections returns protection rules for all protected branches on owner/repo.
-func (c *Client) ListBranchProtections(ctx context.Context, owner, repo string) ([]forge.BranchProtection, error) {
-	var branches []apiBranch
-	p := fmt.Sprintf("/repos/%s/%s/branches?protected=true&per_page=100", url.PathEscape(owner), url.PathEscape(repo))
-	if err := c.doJSON(ctx, http.MethodGet, p, nil, &branches); err != nil {
-		return nil, err
-	}
-	out := make([]forge.BranchProtection, 0, len(branches))
-	for _, b := range branches {
-		bp, ok, err := c.getBranchProtection(ctx, owner, repo, b.Name)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			out = append(out, bp)
-		}
-	}
-	return out, nil
-}
-
-func (c *Client) getBranchProtection(ctx context.Context, owner, repo, branch string) (forge.BranchProtection, bool, error) {
-	var raw apiBranchProtection
-	p := fmt.Sprintf("/repos/%s/%s/branches/%s/protection",
-		url.PathEscape(owner), url.PathEscape(repo), escapeBranchPath(branch))
-	status, _, err := c.doRaw(ctx, http.MethodGet, p, nil, &raw)
-	if status == http.StatusNotFound {
-		return forge.BranchProtection{}, false, nil
-	}
-	if err != nil {
-		return forge.BranchProtection{}, false, err
-	}
-	bp := forge.BranchProtection{
-		RuleName:   branch,
-		BranchName: branch,
-	}
-	if raw.RequiredStatusChecks != nil {
-		bp.EnableStatusCheck = true
-		bp.BlockOnOutdatedBranch = raw.RequiredStatusChecks.Strict
-		bp.StatusCheckContexts = collectStatusCheckContexts(raw.RequiredStatusChecks.Contexts, raw.RequiredStatusChecks.Checks)
-	}
-	if raw.EnforceAdmins != nil {
-		bp.BlockAdminMergeOverride = raw.EnforceAdmins.Enabled
-	}
-	if raw.RequiredPullRequestReviews != nil {
-		bp.RequiredApprovals = raw.RequiredPullRequestReviews.RequiredApprovingReviewCount
-	}
-	return bp, true, nil
-}
-
 func collectStatusCheckContexts(contexts []string, checks []struct {
 	Context string `json:"context"`
 }) []string {
@@ -256,19 +238,22 @@ func (c *Client) AddCollaboratorWithToken(ctx context.Context, bearerToken, owne
 	return nil
 }
 
-// GetFileContent fetches and decodes filePath from owner/repo at ref.
+// GetFileContent fetches and decodes filePath from owner/repo at ref with ETag caching.
 func (c *Client) GetFileContent(ctx context.Context, owner, repo, filePath, ref string) ([]byte, bool, error) {
 	var fc apiFileContent
 	p := fmt.Sprintf("/repos/%s/%s/contents/%s", url.PathEscape(owner), url.PathEscape(repo), escapeBranchPath(filePath))
 	if ref != "" {
 		p += "?ref=" + url.QueryEscape(ref)
 	}
-	status, _, err := c.doRaw(ctx, http.MethodGet, p, nil, &fc)
+	rawBody, status, err := c.doGETWithETag(ctx, p)
 	if status == http.StatusNotFound {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, err
+	}
+	if err := json.Unmarshal(rawBody, &fc); err != nil {
+		return nil, false, fmt.Errorf("decode github file content %s: %w", filePath, err)
 	}
 	if fc.Encoding == "base64" {
 		cleaned := strings.ReplaceAll(fc.Content, "\n", "")
@@ -287,7 +272,11 @@ func (c *Client) doJSON(ctx context.Context, method, path string, reqBody any, o
 }
 
 func (c *Client) doRaw(ctx context.Context, method, path string, reqBody any, out any) (int, string, error) {
-	return c.doRawWithAuth(ctx, "Bearer "+c.token, method, path, reqBody, out)
+	authHdr, err := c.authHeader(ctx)
+	if err != nil {
+		return 0, "", err
+	}
+	return c.doRawWithAuth(ctx, authHdr, method, path, reqBody, out)
 }
 
 func (c *Client) doRawWithAuth(ctx context.Context, authHeader, method, path string, reqBody any, out any) (int, string, error) {

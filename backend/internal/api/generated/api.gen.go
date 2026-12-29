@@ -1830,6 +1830,11 @@ type CreateUserRequest struct {
 	Username    string  `json:"username"`
 }
 
+// DequeueRequest defines model for DequeueRequest.
+type DequeueRequest struct {
+	Reason *string `json:"reason,omitempty"`
+}
+
 // DiagnosticBriefResponse defines model for DiagnosticBriefResponse.
 type DiagnosticBriefResponse struct {
 	AnalyticsSummary AnalyticsSummary           `json:"analytics_summary"`
@@ -1954,11 +1959,15 @@ type FailedJobSummary struct {
 // FlakyJobStat defines model for FlakyJobStat.
 type FlakyJobStat struct {
 	FailedCount   int       `json:"failed_count"`
+	FlakeRatePct  *float32  `json:"flake_rate_pct,omitempty"`
+	FlakyTests    *[]string `json:"flaky_tests,omitempty"`
 	JobName       string    `json:"job_name"`
 	LastSeenAt    time.Time `json:"last_seen_at"`
+	Quarantined   *bool     `json:"quarantined,omitempty"`
 	RepoFullName  string    `json:"repo_full_name"`
 	RetryCount    int       `json:"retry_count"`
 	SuggestedGlob string    `json:"suggested_glob"`
+	TotalRuns     *int      `json:"total_runs,omitempty"`
 }
 
 // FlakyJobsResponse defines model for FlakyJobsResponse.
@@ -2045,6 +2054,7 @@ type GlobalPolicy struct {
 	FreezeWindows                      *[]FreezeWindow                    `json:"freeze_windows,omitempty"`
 	HoldLabels                         []string                           `json:"hold_labels"`
 	Labels                             LabelConfig                        `json:"labels"`
+	LaneCarryGreenOnDisjointBase       *bool                              `json:"lane_carry_green_on_disjoint_base,omitempty"`
 	MaxActivePushRetries               int                                `json:"max_active_push_retries"`
 	MergeMethod                        GlobalPolicyMergeMethod            `json:"merge_method"`
 	Naming                             *NamingTemplates                   `json:"naming,omitempty"`
@@ -2053,6 +2063,7 @@ type GlobalPolicy struct {
 	PrStatusCommentEnabled             *bool                              `json:"pr_status_comment_enabled,omitempty"`
 	PreemptOnUrgent                    *bool                              `json:"preempt_on_urgent,omitempty"`
 	PriorityWeights                    map[string]int                     `json:"priority_weights"`
+	QuarantinedChecks                  *[]QuarantinedCheck                `json:"quarantined_checks,omitempty"`
 	ReconcileActiveSec                 int                                `json:"reconcile_active_sec"`
 	ReconcileIdleSec                   int                                `json:"reconcile_idle_sec"`
 	RepoAllowlist                      []string                           `json:"repo_allowlist"`
@@ -2387,6 +2398,26 @@ type OverviewResponse struct {
 	WebhookReceived24H *int         `json:"webhook_received_24h,omitempty"`
 }
 
+// PRStack defines model for PRStack.
+type PRStack struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	ID             ResourceID `json:"id"`
+	MemberPrs      []int      `json:"member_prs"`
+	RepoFullName   string     `json:"repo_full_name"`
+	RootBaseBranch string     `json:"root_base_branch"`
+	State          string     `json:"state"`
+	TipPrNumber    int        `json:"tip_pr_number"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
+
+// PRStackListResponse defines model for PRStackListResponse.
+type PRStackListResponse struct {
+	RepoFullName string    `json:"repo_full_name"`
+	Stacks       []PRStack `json:"stacks"`
+}
+
 // PasskeyChallengeResponse defines model for PasskeyChallengeResponse.
 type PasskeyChallengeResponse struct {
 	ChallengeID string         `json:"challenge_id"`
@@ -2509,6 +2540,13 @@ type PoolStatus struct {
 	Name         string   `json:"name"`
 	QueuedCount  int      `json:"queued_count"`
 	RepoPatterns []string `json:"repo_patterns"`
+}
+
+// QuarantinedCheck defines model for QuarantinedCheck.
+type QuarantinedCheck struct {
+	ExpiresAt *time.Time `json:"expires_at"`
+	Name      string     `json:"name"`
+	Reason    *string    `json:"reason,omitempty"`
 }
 
 // QueueDiagnosticAction defines model for QueueDiagnosticAction.
@@ -2773,44 +2811,46 @@ type RepoHealthScoreGrade string
 
 // RepoOverride defines model for RepoOverride.
 type RepoOverride struct {
-	AuthorPriorityWeights              *map[string]int  `json:"author_priority_weights"`
-	AutoReadySkipFailedCi              *bool            `json:"auto_ready_skip_failed_ci"`
-	BatchCommitStyle                   *string          `json:"batch_commit_style,omitempty"`
-	BatchEnabled                       *bool            `json:"batch_enabled"`
-	BatchFallbackStrategy              *string          `json:"batch_fallback_strategy,omitempty"`
-	BatchMaxSize                       *int             `json:"batch_max_size"`
-	BatchMinWaitSec                    *int             `json:"batch_min_wait_sec"`
-	BotAuthors                         *[]string        `json:"bot_authors,omitempty"`
-	CancelQueuedPrCi                   *bool            `json:"cancel_queued_pr_ci"`
-	CancelSupersededMainCi             *bool            `json:"cancel_superseded_main_ci"`
-	CiEarlyFailFast                    *bool            `json:"ci_early_fail_fast"`
-	CiFlakyRetryJobPatterns            *[]string        `json:"ci_flaky_retry_job_patterns,omitempty"`
-	CiFlakyRetryMax                    *int             `json:"ci_flaky_retry_max"`
-	CiFlakyRetryMaxFailedJobs          *int             `json:"ci_flaky_retry_max_failed_jobs"`
-	CiQueueWaitTimeoutMin              *int             `json:"ci_queue_wait_timeout_min"`
-	CiTimeoutMin                       *int             `json:"ci_timeout_min"`
-	DeleteBranchAfterMerge             *string          `json:"delete_branch_after_merge,omitempty"`
-	DryRun                             *bool            `json:"dry_run"`
-	EnrollmentMode                     *string          `json:"enrollment_mode,omitempty"`
-	ExplicitRequiredChecks             *[]string        `json:"explicit_required_checks,omitempty"`
-	FreezeWindows                      *[]FreezeWindow  `json:"freeze_windows,omitempty"`
-	Lanes                              *[]QueueLane     `json:"lanes,omitempty"`
-	MergeMethod                        *string          `json:"merge_method,omitempty"`
-	Naming                             *NamingTemplates `json:"naming,omitempty"`
-	OnActivePush                       *string          `json:"on_active_push,omitempty"`
-	Paused                             bool             `json:"paused"`
-	PrCommandsEnabled                  *bool            `json:"pr_commands_enabled"`
-	PrStatusCommentEnabled             *bool            `json:"pr_status_comment_enabled"`
-	PreemptOnUrgent                    *bool            `json:"preempt_on_urgent"`
-	RepoFullName                       string           `json:"repo_full_name"`
-	RequireApprovalsBeforeEnqueue      *bool            `json:"require_approvals_before_enqueue"`
-	RequiredChecksMode                 *string          `json:"required_checks_mode,omitempty"`
-	RunnerBackpressureEnabled          *bool            `json:"runner_backpressure_enabled"`
-	RunnerBackpressureWaitingThreshold *int             `json:"runner_backpressure_waiting_threshold"`
-	SpeculativeDepth                   *int             `json:"speculative_depth"`
-	SupersededMainWorkflows            *[]string        `json:"superseded_main_workflows,omitempty"`
-	UpdateStyle                        *string          `json:"update_style,omitempty"`
-	UpdatedAt                          *time.Time       `json:"updated_at,omitempty"`
+	AuthorPriorityWeights              *map[string]int     `json:"author_priority_weights"`
+	AutoReadySkipFailedCi              *bool               `json:"auto_ready_skip_failed_ci"`
+	BatchCommitStyle                   *string             `json:"batch_commit_style,omitempty"`
+	BatchEnabled                       *bool               `json:"batch_enabled"`
+	BatchFallbackStrategy              *string             `json:"batch_fallback_strategy,omitempty"`
+	BatchMaxSize                       *int                `json:"batch_max_size"`
+	BatchMinWaitSec                    *int                `json:"batch_min_wait_sec"`
+	BotAuthors                         *[]string           `json:"bot_authors,omitempty"`
+	CancelQueuedPrCi                   *bool               `json:"cancel_queued_pr_ci"`
+	CancelSupersededMainCi             *bool               `json:"cancel_superseded_main_ci"`
+	CiEarlyFailFast                    *bool               `json:"ci_early_fail_fast"`
+	CiFlakyRetryJobPatterns            *[]string           `json:"ci_flaky_retry_job_patterns,omitempty"`
+	CiFlakyRetryMax                    *int                `json:"ci_flaky_retry_max"`
+	CiFlakyRetryMaxFailedJobs          *int                `json:"ci_flaky_retry_max_failed_jobs"`
+	CiQueueWaitTimeoutMin              *int                `json:"ci_queue_wait_timeout_min"`
+	CiTimeoutMin                       *int                `json:"ci_timeout_min"`
+	DeleteBranchAfterMerge             *string             `json:"delete_branch_after_merge,omitempty"`
+	DryRun                             *bool               `json:"dry_run"`
+	EnrollmentMode                     *string             `json:"enrollment_mode,omitempty"`
+	ExplicitRequiredChecks             *[]string           `json:"explicit_required_checks,omitempty"`
+	FreezeWindows                      *[]FreezeWindow     `json:"freeze_windows,omitempty"`
+	LaneCarryGreenOnDisjointBase       *bool               `json:"lane_carry_green_on_disjoint_base"`
+	Lanes                              *[]QueueLane        `json:"lanes,omitempty"`
+	MergeMethod                        *string             `json:"merge_method,omitempty"`
+	Naming                             *NamingTemplates    `json:"naming,omitempty"`
+	OnActivePush                       *string             `json:"on_active_push,omitempty"`
+	Paused                             bool                `json:"paused"`
+	PrCommandsEnabled                  *bool               `json:"pr_commands_enabled"`
+	PrStatusCommentEnabled             *bool               `json:"pr_status_comment_enabled"`
+	PreemptOnUrgent                    *bool               `json:"preempt_on_urgent"`
+	QuarantinedChecks                  *[]QuarantinedCheck `json:"quarantined_checks,omitempty"`
+	RepoFullName                       string              `json:"repo_full_name"`
+	RequireApprovalsBeforeEnqueue      *bool               `json:"require_approvals_before_enqueue"`
+	RequiredChecksMode                 *string             `json:"required_checks_mode,omitempty"`
+	RunnerBackpressureEnabled          *bool               `json:"runner_backpressure_enabled"`
+	RunnerBackpressureWaitingThreshold *int                `json:"runner_backpressure_waiting_threshold"`
+	SpeculativeDepth                   *int                `json:"speculative_depth"`
+	SupersededMainWorkflows            *[]string           `json:"superseded_main_workflows,omitempty"`
+	UpdateStyle                        *string             `json:"update_style,omitempty"`
+	UpdatedAt                          *time.Time          `json:"updated_at,omitempty"`
 }
 
 // RepoOverrideListResponse defines model for RepoOverrideListResponse.
@@ -3439,6 +3479,9 @@ type UpsertRepoOverrideJSONRequestBody = RepoOverride
 // SimulatePolicyJSONRequestBody defines body for SimulatePolicy for application/json ContentType.
 type SimulatePolicyJSONRequestBody = PolicySimulateRequest
 
+// DequeueQueueItemJSONRequestBody defines body for DequeueQueueItem for application/json ContentType.
+type DequeueQueueItemJSONRequestBody = DequeueRequest
+
 // EjectQueueItemJSONRequestBody defines body for EjectQueueItem for application/json ContentType.
 type EjectQueueItemJSONRequestBody = EjectRequest
 
@@ -3636,12 +3679,18 @@ type ServerInterface interface {
 	// AbortRepoBatch Abort the active speculative batch on this repository and return members to serial verification
 	// (POST /api/v1/queues/{owner}/{repo}/batch/abort)
 	AbortRepoBatch(c *gin.Context, owner OwnerParam, repo RepoParam)
+	// DequeueQueueItem Cleanly dequeue a pull request from the merge queue without marking it failed
+	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/dequeue)
+	DequeueQueueItem(c *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam)
 	// GetQueueItemDiagnostics Explain the recorded state of a single pull request queue attempt
 	// (GET /api/v1/queues/{owner}/{repo}/items/{pr}/diagnostics)
 	GetQueueItemDiagnostics(c *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam, params GetQueueItemDiagnosticsParams)
 	// EjectQueueItem Manually eject a PR from the queue
 	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/eject)
 	EjectQueueItem(c *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam)
+	// HoldQueueItem Place a pull request on hold and remove it from active queue scheduling
+	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/hold)
+	HoldQueueItem(c *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam)
 	// PromoteQueueItem Promote a queued PR to top priority weight
 	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/promote)
 	PromoteQueueItem(c *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam)
@@ -3651,6 +3700,9 @@ type ServerInterface interface {
 	// RetryQueueItem Clear failed label, re-enroll an open PR into the queue, and trigger reconciliation
 	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/retry)
 	RetryQueueItem(c *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam)
+	// UnholdQueueItem Remove hold labels from a pull request and resume queue eligibility
+	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/unhold)
+	UnholdQueueItem(c *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam)
 	// PauseRepo Pause merge queue processing for a repository
 	// (POST /api/v1/queues/{owner}/{repo}/pause)
 	PauseRepo(c *gin.Context, owner OwnerParam, repo RepoParam)
@@ -3678,6 +3730,9 @@ type ServerInterface interface {
 	// LinkRepo Link a Forge repository into the merge queue with optional bot collaborator grant, override, pool, and prerequisites
 	// (POST /api/v1/repos/{owner}/{repo}/link)
 	LinkRepo(c *gin.Context, owner OwnerParam, repo RepoParam)
+	// ListRepoStacks List auto-discovered active stacked pull request chains for a repository
+	// (GET /api/v1/repos/{owner}/{repo}/stacks)
+	ListRepoStacks(c *gin.Context, owner OwnerParam, repo RepoParam)
 	// SyncRepoLabels Ensure standard merge queue labels exist on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/sync-labels)
 	SyncRepoLabels(c *gin.Context, owner OwnerParam, repo RepoParam)
@@ -5079,6 +5134,49 @@ func (siw *ServerInterfaceWrapper) AbortRepoBatch(c *gin.Context) {
 	siw.Handler.AbortRepoBatch(c, owner, repo)
 }
 
+// DequeueQueueItem operation middleware
+func (siw *ServerInterfaceWrapper) DequeueQueueItem(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner OwnerParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", c.Param("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter owner: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo RepoParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", c.Param("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "pr" -------------
+	var pr PRParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pr", c.Param("pr"), &pr, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter pr: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DequeueQueueItem(c, owner, repo, pr)
+}
+
 // GetQueueItemDiagnostics operation middleware
 func (siw *ServerInterfaceWrapper) GetQueueItemDiagnostics(c *gin.Context) {
 
@@ -5174,6 +5272,49 @@ func (siw *ServerInterfaceWrapper) EjectQueueItem(c *gin.Context) {
 	}
 
 	siw.Handler.EjectQueueItem(c, owner, repo, pr)
+}
+
+// HoldQueueItem operation middleware
+func (siw *ServerInterfaceWrapper) HoldQueueItem(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner OwnerParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", c.Param("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter owner: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo RepoParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", c.Param("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "pr" -------------
+	var pr PRParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pr", c.Param("pr"), &pr, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter pr: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.HoldQueueItem(c, owner, repo, pr)
 }
 
 // PromoteQueueItem operation middleware
@@ -5303,6 +5444,49 @@ func (siw *ServerInterfaceWrapper) RetryQueueItem(c *gin.Context) {
 	}
 
 	siw.Handler.RetryQueueItem(c, owner, repo, pr)
+}
+
+// UnholdQueueItem operation middleware
+func (siw *ServerInterfaceWrapper) UnholdQueueItem(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner OwnerParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", c.Param("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter owner: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo RepoParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", c.Param("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "pr" -------------
+	var pr PRParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pr", c.Param("pr"), &pr, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter pr: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UnholdQueueItem(c, owner, repo, pr)
 }
 
 // PauseRepo operation middleware
@@ -5560,6 +5744,40 @@ func (siw *ServerInterfaceWrapper) LinkRepo(c *gin.Context) {
 	}
 
 	siw.Handler.LinkRepo(c, owner, repo)
+}
+
+// ListRepoStacks operation middleware
+func (siw *ServerInterfaceWrapper) ListRepoStacks(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner OwnerParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", c.Param("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter owner: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo RepoParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", c.Param("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListRepoStacks(c, owner, repo)
 }
 
 // SyncRepoLabels operation middleware
@@ -6166,6 +6384,10 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/pause", wrapper.PauseRepo)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/resume", wrapper.ResumeRepo)
 	router.GET(options.BaseURL+"/api/v1/queues/:owner/:repo/items/:pr/diagnostics", wrapper.GetQueueItemDiagnostics)
+	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/items/:pr/hold", wrapper.HoldQueueItem)
+	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/items/:pr/unhold", wrapper.UnholdQueueItem)
+	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/items/:pr/dequeue", wrapper.DequeueQueueItem)
+	router.GET(options.BaseURL+"/api/v1/repos/:owner/:repo/stacks", wrapper.ListRepoStacks)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/items/:pr/eject", wrapper.EjectQueueItem)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/items/:pr/promote", wrapper.PromoteQueueItem)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/items/:pr/retry", wrapper.RetryQueueItem)
@@ -8068,6 +8290,59 @@ func (response AbortRepoBatch200JSONResponse) VisitAbortRepoBatchResponse(w http
 	return err
 }
 
+type DequeueQueueItemRequestObject struct {
+	Owner OwnerParam `json:"owner"`
+	Repo  RepoParam  `json:"repo"`
+	Pr    PRParam    `json:"pr"`
+	Body  *DequeueQueueItemJSONRequestBody
+}
+
+type DequeueQueueItemResponseObject interface {
+	VisitDequeueQueueItemResponse(w http.ResponseWriter) error
+}
+
+type DequeueQueueItem200JSONResponse ActionResult
+
+func (response DequeueQueueItem200JSONResponse) VisitDequeueQueueItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DequeueQueueItem404JSONResponse ErrorResponse
+
+func (response DequeueQueueItem404JSONResponse) VisitDequeueQueueItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DequeueQueueItem409JSONResponse ErrorResponse
+
+func (response DequeueQueueItem409JSONResponse) VisitDequeueQueueItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetQueueItemDiagnosticsRequestObject struct {
 	Owner  OwnerParam `json:"owner"`
 	Repo   RepoParam  `json:"repo"`
@@ -8128,6 +8403,58 @@ func (response EjectQueueItem200JSONResponse) VisitEjectQueueItemResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HoldQueueItemRequestObject struct {
+	Owner OwnerParam `json:"owner"`
+	Repo  RepoParam  `json:"repo"`
+	Pr    PRParam    `json:"pr"`
+}
+
+type HoldQueueItemResponseObject interface {
+	VisitHoldQueueItemResponse(w http.ResponseWriter) error
+}
+
+type HoldQueueItem200JSONResponse ActionResult
+
+func (response HoldQueueItem200JSONResponse) VisitHoldQueueItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HoldQueueItem404JSONResponse ErrorResponse
+
+func (response HoldQueueItem404JSONResponse) VisitHoldQueueItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HoldQueueItem409JSONResponse ErrorResponse
+
+func (response HoldQueueItem409JSONResponse) VisitHoldQueueItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8277,6 +8604,58 @@ func (response RetryQueueItem404JSONResponse) VisitRetryQueueItemResponse(w http
 type RetryQueueItem409JSONResponse ErrorResponse
 
 func (response RetryQueueItem409JSONResponse) VisitRetryQueueItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnholdQueueItemRequestObject struct {
+	Owner OwnerParam `json:"owner"`
+	Repo  RepoParam  `json:"repo"`
+	Pr    PRParam    `json:"pr"`
+}
+
+type UnholdQueueItemResponseObject interface {
+	VisitUnholdQueueItemResponse(w http.ResponseWriter) error
+}
+
+type UnholdQueueItem200JSONResponse ActionResult
+
+func (response UnholdQueueItem200JSONResponse) VisitUnholdQueueItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnholdQueueItem404JSONResponse ErrorResponse
+
+func (response UnholdQueueItem404JSONResponse) VisitUnholdQueueItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnholdQueueItem409JSONResponse ErrorResponse
+
+func (response UnholdQueueItem409JSONResponse) VisitUnholdQueueItemResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -8494,6 +8873,29 @@ type LinkRepoResponseObject interface {
 type LinkRepo200JSONResponse LinkRepoResponse
 
 func (response LinkRepo200JSONResponse) VisitLinkRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRepoStacksRequestObject struct {
+	Owner OwnerParam `json:"owner"`
+	Repo  RepoParam  `json:"repo"`
+}
+
+type ListRepoStacksResponseObject interface {
+	VisitListRepoStacksResponse(w http.ResponseWriter) error
+}
+
+type ListRepoStacks200JSONResponse PRStackListResponse
+
+func (response ListRepoStacks200JSONResponse) VisitListRepoStacksResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -9787,12 +10189,18 @@ type StrictServerInterface interface {
 	// AbortRepoBatch Abort the active speculative batch on this repository and return members to serial verification
 	// (POST /api/v1/queues/{owner}/{repo}/batch/abort)
 	AbortRepoBatch(ctx context.Context, request AbortRepoBatchRequestObject) (AbortRepoBatchResponseObject, error)
+	// DequeueQueueItem Cleanly dequeue a pull request from the merge queue without marking it failed
+	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/dequeue)
+	DequeueQueueItem(ctx context.Context, request DequeueQueueItemRequestObject) (DequeueQueueItemResponseObject, error)
 	// GetQueueItemDiagnostics Explain the recorded state of a single pull request queue attempt
 	// (GET /api/v1/queues/{owner}/{repo}/items/{pr}/diagnostics)
 	GetQueueItemDiagnostics(ctx context.Context, request GetQueueItemDiagnosticsRequestObject) (GetQueueItemDiagnosticsResponseObject, error)
 	// EjectQueueItem Manually eject a PR from the queue
 	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/eject)
 	EjectQueueItem(ctx context.Context, request EjectQueueItemRequestObject) (EjectQueueItemResponseObject, error)
+	// HoldQueueItem Place a pull request on hold and remove it from active queue scheduling
+	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/hold)
+	HoldQueueItem(ctx context.Context, request HoldQueueItemRequestObject) (HoldQueueItemResponseObject, error)
 	// PromoteQueueItem Promote a queued PR to top priority weight
 	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/promote)
 	PromoteQueueItem(ctx context.Context, request PromoteQueueItemRequestObject) (PromoteQueueItemResponseObject, error)
@@ -9802,6 +10210,9 @@ type StrictServerInterface interface {
 	// RetryQueueItem Clear failed label, re-enroll an open PR into the queue, and trigger reconciliation
 	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/retry)
 	RetryQueueItem(ctx context.Context, request RetryQueueItemRequestObject) (RetryQueueItemResponseObject, error)
+	// UnholdQueueItem Remove hold labels from a pull request and resume queue eligibility
+	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/unhold)
+	UnholdQueueItem(ctx context.Context, request UnholdQueueItemRequestObject) (UnholdQueueItemResponseObject, error)
 	// PauseRepo Pause merge queue processing for a repository
 	// (POST /api/v1/queues/{owner}/{repo}/pause)
 	PauseRepo(ctx context.Context, request PauseRepoRequestObject) (PauseRepoResponseObject, error)
@@ -9829,6 +10240,9 @@ type StrictServerInterface interface {
 	// LinkRepo Link a Forge repository into the merge queue with optional bot collaborator grant, override, pool, and prerequisites
 	// (POST /api/v1/repos/{owner}/{repo}/link)
 	LinkRepo(ctx context.Context, request LinkRepoRequestObject) (LinkRepoResponseObject, error)
+	// ListRepoStacks List auto-discovered active stacked pull request chains for a repository
+	// (GET /api/v1/repos/{owner}/{repo}/stacks)
+	ListRepoStacks(ctx context.Context, request ListRepoStacksRequestObject) (ListRepoStacksResponseObject, error)
 	// SyncRepoLabels Ensure standard merge queue labels exist on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/sync-labels)
 	SyncRepoLabels(ctx context.Context, request SyncRepoLabelsRequestObject) (SyncRepoLabelsResponseObject, error)
@@ -11712,6 +12126,55 @@ func (sh *strictHandler) AbortRepoBatch(ctx *gin.Context, owner OwnerParam, repo
 	}
 }
 
+// DequeueQueueItem operation middleware
+func (sh *strictHandler) DequeueQueueItem(ctx *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam) {
+	var request DequeueQueueItemRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+	request.Pr = pr
+
+	var body DequeueQueueItemJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(ctx, err)
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.DequeueQueueItem(ctx, request.(DequeueQueueItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DequeueQueueItem")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(DequeueQueueItemResponseObject); ok {
+		if err := validResponse.VisitDequeueQueueItemResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetQueueItemDiagnostics operation middleware
 func (sh *strictHandler) GetQueueItemDiagnostics(ctx *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam, params GetQueueItemDiagnosticsParams) {
 	var request GetQueueItemDiagnosticsRequestObject
@@ -11783,6 +12246,34 @@ func (sh *strictHandler) EjectQueueItem(ctx *gin.Context, owner OwnerParam, repo
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(EjectQueueItemResponseObject); ok {
 		if err := validResponse.VisitEjectQueueItemResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// HoldQueueItem operation middleware
+func (sh *strictHandler) HoldQueueItem(ctx *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam) {
+	var request HoldQueueItemRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+	request.Pr = pr
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.HoldQueueItem(ctx, request.(HoldQueueItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "HoldQueueItem")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(HoldQueueItemResponseObject); ok {
+		if err := validResponse.VisitHoldQueueItemResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {
@@ -11867,6 +12358,34 @@ func (sh *strictHandler) RetryQueueItem(ctx *gin.Context, owner OwnerParam, repo
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(RetryQueueItemResponseObject); ok {
 		if err := validResponse.VisitRetryQueueItemResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UnholdQueueItem operation middleware
+func (sh *strictHandler) UnholdQueueItem(ctx *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam) {
+	var request UnholdQueueItemRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+	request.Pr = pr
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.UnholdQueueItem(ctx, request.(UnholdQueueItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UnholdQueueItem")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(UnholdQueueItemResponseObject); ok {
+		if err := validResponse.VisitUnholdQueueItemResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {
@@ -12124,6 +12643,33 @@ func (sh *strictHandler) LinkRepo(ctx *gin.Context, owner OwnerParam, repo RepoP
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(LinkRepoResponseObject); ok {
 		if err := validResponse.VisitLinkRepoResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRepoStacks operation middleware
+func (sh *strictHandler) ListRepoStacks(ctx *gin.Context, owner OwnerParam, repo RepoParam) {
+	var request ListRepoStacksRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.ListRepoStacks(ctx, request.(ListRepoStacksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRepoStacks")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListRepoStacksResponseObject); ok {
+		if err := validResponse.VisitListRepoStacksResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

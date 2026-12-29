@@ -117,67 +117,65 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	return err
 }
 
+type cliCommandFunc func(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error
+
 func dispatchCommand(ctx context.Context, opts globalOpts, cmd string, subArgs []string, stdout, stderr io.Writer) error {
 	switch cmd {
 	case "version", "--version", "-v":
 		return runVersion(opts, subArgs, stdout, stderr)
 	case "help", "-h", "--help":
 		return runHelp(ctx, opts, subArgs, stdout)
-	case "update", "upgrade", "self-update":
-		return runUpdate(ctx, opts, subArgs, stdout, stderr)
 	case "completion":
 		return runCompletion(subArgs, stdout, stderr)
-	case "auth":
-		return runAuth(ctx, opts, subArgs, stdout, stderr)
 	case "mcp":
 		return runMCP(ctx, opts, subArgs, stderr)
-	case "diagnose":
-		return runDiagnose(ctx, opts, subArgs, stdout, stderr)
-	case "overview":
-		return runOverview(ctx, opts, subArgs, stdout, stderr)
-	case "analytics":
-		return runAnalytics(ctx, opts, subArgs, stdout, stderr)
-	case "queues":
-		return runQueues(ctx, opts, subArgs, stdout, stderr)
-	case "repos":
-		return runRepos(ctx, opts, subArgs, stdout, stderr)
-	case "policy":
-		return runPolicy(ctx, opts, subArgs, stdout, stderr)
-	case "naming":
-		return runNaming(ctx, opts, subArgs, stdout, stderr)
-	case "pools":
-		return runPools(ctx, opts, subArgs, stdout, stderr)
-	case "runners":
-		return runRunners(ctx, opts, subArgs, stdout, stderr)
-	case "events":
-		return runEvents(ctx, opts, subArgs, stdout, stderr)
-	case "audit":
-		return runAudit(ctx, opts, subArgs, stdout, stderr)
-	case "users":
-		return runUsers(ctx, opts, subArgs, stdout, stderr)
-	case "roles":
-		return runRoles(ctx, opts, subArgs, stdout, stderr)
-	case "permissions":
-		return runPermissions(ctx, opts, subArgs, stdout, stderr)
-	case "sessions":
-		return runSessions(ctx, opts, subArgs, stdout, stderr)
-	case "tokens":
-		return runTokens(ctx, opts, subArgs, stdout, stderr)
-	case "passkeys":
-		return runPasskeys(ctx, opts, subArgs, stdout, stderr)
-	case "settings":
-		return runSettings(ctx, opts, subArgs, stdout, stderr)
-	case "system":
-		return runSystem(ctx, opts, subArgs, stdout, stderr)
-	case "webhooks":
-		return runWebhooks(ctx, opts, subArgs, stdout, stderr)
-	case "notify":
-		return runNotify(ctx, opts, subArgs, stdout, stderr)
-	case "server-update":
-		return runServerUpdate(ctx, opts, subArgs, stdout, stderr)
+	case "update", "upgrade", "self-update", "auth", "diagnose", "overview", "analytics":
+		return dispatchAPICommand(ctx, opts, cmd, subArgs, stdout, stderr)
+	case "queues", "stacks", "repos", "policy", "naming", "pools", "runners":
+		return dispatchAPICommand(ctx, opts, cmd, subArgs, stdout, stderr)
+	case "events", "audit", "users", "roles", "permissions", "sessions", "tokens":
+		return dispatchAPICommand(ctx, opts, cmd, subArgs, stdout, stderr)
+	case "passkeys", "settings", "system", "webhooks", "notify", "server-update":
+		return dispatchAPICommand(ctx, opts, cmd, subArgs, stdout, stderr)
 	default:
 		return fmt.Errorf("unknown command %q (run `mergerail help`)", cmd)
 	}
+}
+
+func dispatchAPICommand(ctx context.Context, opts globalOpts, cmd string, subArgs []string, stdout, stderr io.Writer) error {
+	routes := map[string]cliCommandFunc{
+		"update":        runUpdate,
+		"upgrade":       runUpdate,
+		"self-update":   runUpdate,
+		"auth":          runAuth,
+		"diagnose":      runDiagnose,
+		"overview":      runOverview,
+		"analytics":     runAnalytics,
+		"queues":        runQueues,
+		"stacks":        runStacks,
+		"repos":         runRepos,
+		"policy":        runPolicy,
+		"naming":        runNaming,
+		"pools":         runPools,
+		"runners":       runRunners,
+		"events":        runEvents,
+		"audit":         runAudit,
+		"users":         runUsers,
+		"roles":         runRoles,
+		"permissions":   runPermissions,
+		"sessions":      runSessions,
+		"tokens":        runTokens,
+		"passkeys":      runPasskeys,
+		"settings":      runSettings,
+		"system":        runSystem,
+		"webhooks":      runWebhooks,
+		"notify":        runNotify,
+		"server-update": runServerUpdate,
+	}
+	if fn, ok := routes[cmd]; ok {
+		return fn(ctx, opts, subArgs, stdout, stderr)
+	}
+	return fmt.Errorf("unknown command %q (run `mergerail help`)", cmd)
 }
 
 func runVersion(opts globalOpts, args []string, stdout, stderr io.Writer) error {
@@ -200,7 +198,8 @@ func runVersion(opts globalOpts, args []string, stdout, stderr io.Writer) error 
 
 var commandHelpUsage = map[string]string{ //nolint:gosec // G101: CLI help text strings, not credentials
 	"auth":          "Usage: mergerail auth <login|status|logout> [flags]\nRun `mergerail auth login --help` for login options.",
-	"queues":        "Usage: mergerail queues <list|history|diagnose|wait|reconcile-all|reconcile|pause|resume|abort-batch|retry|rerun-failed|promote|eject> [args...]",
+	"queues":        "Usage: mergerail queues <list|history|diagnose|wait|watch|reconcile-all|reconcile|pause|resume|abort-batch|retry|rerun-failed|promote|hold|unhold|dequeue|eject> [args...]",
+	"stacks":        "Usage: mergerail stacks list <owner/repo> [--json]",
 	"repos":         "Usage: mergerail repos <list|available|link|unlink|sync-labels|enable-batch-prereqs> [args...]",
 	"policy":        "Usage: mergerail policy <get|set|simulate|repo> [args...]",
 	"naming":        "Usage: mergerail naming <show|preview|set> [flags]",

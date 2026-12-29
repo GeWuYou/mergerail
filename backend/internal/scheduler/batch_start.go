@@ -38,6 +38,9 @@ func (e *Engine) tryStartBatch(
 	}
 	fullName := owner + "/" + repo
 	reloaded = e.applyFreezeFilter(owner, repo, eff, reloaded)
+	if e.tryStartStackedBatch(ctx, owner, repo, repoInfo, eff, reloaded, activeBatches) {
+		return batchAttemptStarted, nil
+	}
 	groups := selectOrderedBatchBaseGroups(eff, reloaded, activeBatches)
 	if len(groups) == 0 {
 		return batchAttemptNone, nil
@@ -190,6 +193,9 @@ func (e *Engine) startCandidateWithOpts(
 			e.logger.Warn("persist tested candidate head failed", "repo", fullName, "batch", batchRow.ID, "error", err)
 			return true
 		}
+	}
+	if e.usesTempBranchBatch() {
+		return e.activateTempBranchCandidate(ctx, owner, repo, batchRow, baseSHA, buildRes, candByPR, opts)
 	}
 	return e.openAndActivateCandidatePR(ctx, owner, repo, eff, batchRow, baseSHA, buildRes, candByPR, opts)
 }

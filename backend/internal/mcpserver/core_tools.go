@@ -242,6 +242,9 @@ func (s *Server) callWaitPR(ctx context.Context, rawArgs json.RawMessage) (any, 
 	}
 	return s.client.WaitPR(ctx, owner, repo, a.PR, railclient.WaitPROptions{
 		Timeout: time.Duration(timeoutSec) * time.Second,
+		OnProgress: func(progress int, message string) {
+			ReportProgress(ctx, progress, message)
+		},
 	})
 }
 

@@ -111,6 +111,8 @@ func ComputePolicyProvenance(
 		provPtrField("ci_flaky_retry_max", defaults.CIFlakyRetryMax, global.CIFlakyRetryMax, layers, func(o *domain.RepoOverride) *int { return o.CIFlakyRetryMax }),
 		provPtrField("ci_flaky_retry_max_failed_jobs", defaults.CIFlakyRetryMaxFailedJobs, global.CIFlakyRetryMaxFailedJobs, layers, func(o *domain.RepoOverride) *int { return o.CIFlakyRetryMaxFailedJobs }),
 		provStrSliceField("ci_flaky_retry_job_patterns", defaults.CIFlakyRetryJobPatterns, global.CIFlakyRetryJobPatterns, layers, func(o *domain.RepoOverride) []string { return o.CIFlakyRetryJobPatterns }),
+		provQuarantinedChecksField("quarantined_checks", defaults.QuarantinedChecks, global.QuarantinedChecks, layers),
+		provPtrField("lane_carry_green_on_disjoint_base", defaults.LaneCarryGreenOnDisjointBase, global.LaneCarryGreenOnDisjointBase, layers, func(o *domain.RepoOverride) *bool { return o.LaneCarryGreenOnDisjointBase }),
 		provPtrField("cancel_superseded_main_ci", defaults.CancelSupersededMainCI, global.CancelSupersededMainCI, layers, func(o *domain.RepoOverride) *bool { return o.CancelSupersededMainCI }),
 		provPtrField("cancel_queued_pr_ci", defaults.CancelQueuedPRCI, global.CancelQueuedPRCI, layers, func(o *domain.RepoOverride) *bool { return o.CancelQueuedPRCI }),
 		provPtrField("pr_status_comment_enabled", defaults.PRStatusCommentEnabled, global.PRStatusCommentEnabled, layers, func(o *domain.RepoOverride) *bool { return o.PRStatusCommentEnabled }),
@@ -263,6 +265,31 @@ func provLanesField(
 		}
 		if len(l.override.Lanes) > 0 {
 			val = domain.CloneQueueLanes(l.override.Lanes)
+			src = l.source
+		}
+	}
+	return domain.PolicyFieldProvenance{Field: field, Value: val, Source: src}
+}
+
+func provQuarantinedChecksField(
+	field string,
+	defVal, globVal []domain.QuarantinedCheck,
+	layers []overrideLayer,
+) domain.PolicyFieldProvenance {
+	val := domain.CloneQuarantinedChecks(globVal)
+	if val == nil {
+		val = []domain.QuarantinedCheck{}
+	}
+	src := ProvenanceDefault
+	if !reflect.DeepEqual(defVal, globVal) && (len(defVal) > 0 || len(globVal) > 0) {
+		src = ProvenanceGlobal
+	}
+	for _, l := range layers {
+		if l.override == nil {
+			continue
+		}
+		if len(l.override.QuarantinedChecks) > 0 {
+			val = domain.CloneQuarantinedChecks(l.override.QuarantinedChecks)
 			src = l.source
 		}
 	}

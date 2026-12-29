@@ -62,6 +62,9 @@ var IdentifierPolicies = map[string]idguard.TablePolicy{
 	"notification_channels": {
 		Kind: idguard.KindEntity,
 	},
+	"pr_stacks": {
+		Kind: idguard.KindEntity,
+	},
 
 	// Internal rolling telemetry (2): never exposed as public resource IDs.
 	"webhook_deliveries": {
@@ -76,6 +79,13 @@ var IdentifierPolicies = map[string]idguard.TablePolicy{
 		Reason: "Rolling outbound notification delivery telemetry never exposed as a public resource ID.",
 		TextReferences: map[string]string{
 			"channel_id": "Historical notification channel UUIDv7 (or empty for legacy global webhook deliveries).",
+		},
+	},
+	"ci_run_telemetry": {
+		Kind:   idguard.KindInternal,
+		Reason: "High-churn rolling CI job and test execution denominator telemetry never exposed as a public resource ID.",
+		TextReferences: map[string]string{
+			"run_id": "External Forge Actions workflow run or GitLab pipeline numeric ID.",
 		},
 	},
 
@@ -109,6 +119,17 @@ var IdentifierPolicies = map[string]idguard.TablePolicy{
 	"schema_migrations": {
 		Kind:   idguard.KindNatural,
 		Reason: "Forward-only SQLite migration ledger keyed by numbered migration filename.",
+	},
+	"forge_installations": {
+		Kind:   idguard.KindNatural,
+		Reason: "External Forge App installation metadata keyed by composite (provider, installation_id).",
+		TextReferences: map[string]string{
+			"app_id": "External Forge App numeric identifier (e.g., GitHub App ID).",
+		},
+	},
+	"cross_repo_dependencies": {
+		Kind:   idguard.KindNatural,
+		Reason: "Normalized cross-repository Depends-On edge table keyed by composite (repo_full_name, pr_number, target_repo_full_name, target_pr_number).",
 	},
 
 	// Security lookup tables (2): key or OAuth 2.1 public client lookup semantics.

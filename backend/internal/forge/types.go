@@ -26,10 +26,11 @@ const (
 // Capabilities describes provider-specific Git, CI, and merge behaviors without leaking
 // provider checks into the scheduler or gitops packages.
 type Capabilities struct {
-	ProviderType       string
-	SupportsVerifiedFF bool
-	PRRefFormat        string // e.g. "refs/pull/%d/head" or "refs/merge-requests/%d/head"
-	GitAuthUsername    string // e.g. "x-access-token" or "oauth2"
+	ProviderType            string
+	SupportsVerifiedFF      bool
+	SupportsTempBranchBatch bool
+	PRRefFormat             string // e.g. "refs/pull/%d/head" or "refs/merge-requests/%d/head"
+	GitAuthUsername         string // e.g. "x-access-token" or "oauth2"
 }
 
 // DefaultCapabilities returns the standard capability set for a normalized forge type.
@@ -37,31 +38,35 @@ func DefaultCapabilities(forgeType string) Capabilities {
 	switch strings.ToLower(strings.TrimSpace(forgeType)) {
 	case TypeForgejo:
 		return Capabilities{
-			ProviderType:       TypeForgejo,
-			SupportsVerifiedFF: true,
-			PRRefFormat:        "refs/pull/%d/head",
-			GitAuthUsername:    "x-access-token",
+			ProviderType:            TypeForgejo,
+			SupportsVerifiedFF:      true,
+			SupportsTempBranchBatch: false,
+			PRRefFormat:             "refs/pull/%d/head",
+			GitAuthUsername:         "x-access-token",
 		}
 	case TypeGitHub:
 		return Capabilities{
-			ProviderType:       TypeGitHub,
-			SupportsVerifiedFF: false,
-			PRRefFormat:        "refs/pull/%d/head",
-			GitAuthUsername:    "x-access-token",
+			ProviderType:            TypeGitHub,
+			SupportsVerifiedFF:      false,
+			SupportsTempBranchBatch: true,
+			PRRefFormat:             "refs/pull/%d/head",
+			GitAuthUsername:         "x-access-token",
 		}
 	case TypeGitLab:
 		return Capabilities{
-			ProviderType:       TypeGitLab,
-			SupportsVerifiedFF: false,
-			PRRefFormat:        "refs/merge-requests/%d/head",
-			GitAuthUsername:    "oauth2",
+			ProviderType:            TypeGitLab,
+			SupportsVerifiedFF:      false,
+			SupportsTempBranchBatch: true,
+			PRRefFormat:             "refs/merge-requests/%d/head",
+			GitAuthUsername:         "oauth2",
 		}
 	default:
 		return Capabilities{
-			ProviderType:       TypeGitea,
-			SupportsVerifiedFF: true,
-			PRRefFormat:        "refs/pull/%d/head",
-			GitAuthUsername:    "x-access-token",
+			ProviderType:            TypeGitea,
+			SupportsVerifiedFF:      true,
+			SupportsTempBranchBatch: false,
+			PRRefFormat:             "refs/pull/%d/head",
+			GitAuthUsername:         "x-access-token",
 		}
 	}
 }

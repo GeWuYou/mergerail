@@ -14,11 +14,16 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
+)
+
+const (
+	maxLabelCacheEntries = 2048
+	maxNoteMRCacheSize   = 2048
+	maxETagCacheEntries  = 1024
 )
 
 // Client implements forge.Client and optional capabilities against GitLab REST API v4.
@@ -27,9 +32,9 @@ type Client struct {
 	token      string
 	httpClient *http.Client
 
-	cacheMu   sync.RWMutex
-	labelName map[string]string // lower(owner/repo):labelID -> label name
-	noteMR    map[string]int    // lower(owner/repo):noteID -> MR iid
+	labelCache *forge.BoundedCache[string, string]
+	noteMR     *forge.BoundedCache[string, int]
+	etagCache  *forge.BoundedCache[string, forge.ETagEntry]
 }
 
 var (
@@ -57,8 +62,9 @@ func NewClient(baseURL, token string, httpClient *http.Client) *Client {
 		baseURL:    trimmed,
 		token:      strings.TrimSpace(token),
 		httpClient: httpClient,
-		labelName:  make(map[string]string),
-		noteMR:     make(map[string]int),
+		labelCache: forge.NewBoundedCache[string, string](maxLabelCacheEntries),
+		noteMR:     forge.NewBoundedCache[string, int](maxNoteMRCacheSize),
+		etagCache:  forge.NewBoundedCache[string, forge.ETagEntry](maxETagCacheEntries),
 	}
 }
 
@@ -155,12 +161,16 @@ func (c *Client) UpdateRepoSettings(ctx context.Context, owner, repo string, pat
 	return toRepo(updated), nil
 }
 
-// ListBranchProtections returns protected branches and optional project approval rules.
+// ListBranchProtections returns protected branches and optional project approval rules (with ETag caching).
 func (c *Client) ListBranchProtections(ctx context.Context, owner, repo string) ([]forge.BranchProtection, error) {
 	var raw []apiProtectedBranch
 	p := fmt.Sprintf("/projects/%s/protected_branches?per_page=100", projectID(owner, repo))
-	if err := c.doJSON(ctx, http.MethodGet, p, nil, &raw); err != nil {
+	body, _, err := c.doGETWithETag(ctx, p)
+	if err != nil {
 		return nil, err
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("decode gitlab protected branches %s: %w", p, err)
 	}
 	requiredApprovals := c.bestEffortRequiredApprovals(ctx, owner, repo)
 	out := make([]forge.BranchProtection, 0, len(raw))
@@ -230,7 +240,7 @@ func mapPermissionToAccessLevel(permission string) int {
 	}
 }
 
-// GetFileContent fetches and decodes filePath from owner/repo at ref.
+// GetFileContent fetches and decodes filePath from owner/repo at ref with ETag caching.
 func (c *Client) GetFileContent(ctx context.Context, owner, repo, filePath, ref string) ([]byte, bool, error) {
 	if strings.TrimSpace(ref) == "" {
 		ref = "HEAD"
@@ -238,12 +248,15 @@ func (c *Client) GetFileContent(ctx context.Context, owner, repo, filePath, ref 
 	var fc apiFileContent
 	p := fmt.Sprintf("/projects/%s/repository/files/%s?ref=%s",
 		projectID(owner, repo), url.PathEscape(filePath), url.QueryEscape(ref))
-	status, _, err := c.doRaw(ctx, http.MethodGet, p, nil, &fc)
+	rawBody, status, err := c.doGETWithETag(ctx, p)
 	if status == http.StatusNotFound {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, err
+	}
+	if err := json.Unmarshal(rawBody, &fc); err != nil {
+		return nil, false, fmt.Errorf("decode gitlab file content %s: %w", filePath, err)
 	}
 	if fc.Encoding == "base64" {
 		cleaned := strings.ReplaceAll(fc.Content, "\n", "")
@@ -254,6 +267,41 @@ func (c *Client) GetFileContent(ctx context.Context, owner, repo, filePath, ref 
 		return decoded, true, nil
 	}
 	return []byte(fc.Content), true, nil
+}
+
+func (c *Client) doGETWithETag(ctx context.Context, path string) ([]byte, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	if c.token != "" {
+		req.Header.Set("PRIVATE-TOKEN", c.token)
+	}
+	req.Header.Set("Accept", "application/json")
+	cached, hasCached := c.etagCache.Get(path)
+	if hasCached && cached.ETag != "" {
+		req.Header.Set("If-None-Match", cached.ETag)
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, 0, classifyTransportError("gitlab", http.MethodGet, path, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotModified && hasCached {
+		return cached.Body, http.StatusOK, nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, resp.StatusCode, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg := extractErrorMessage(raw, resp.Status)
+		return nil, resp.StatusCode, classifyHTTPError("gitlab", http.MethodGet, path, resp.StatusCode, msg)
+	}
+	if etag := strings.TrimSpace(resp.Header.Get("ETag")); etag != "" {
+		c.etagCache.Set(path, forge.ETagEntry{ETag: etag, Body: append([]byte(nil), raw...)})
+	}
+	return raw, resp.StatusCode, nil
 }
 
 func (c *Client) doJSON(ctx context.Context, method, path string, reqBody any, out any) error {
@@ -352,7 +400,7 @@ func extractErrorMessage(raw []byte, fallback string) string {
 }
 
 func projectID(owner, repo string) string {
-	full := strings.Trim(strings.TrimSpace(owner), "/") + "/" + strings.Trim(strings.TrimSpace(repo), "/")
+	full := forge.JoinRepoPath(owner, repo)
 	return url.PathEscape(full)
 }
 

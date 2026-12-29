@@ -360,6 +360,9 @@ func (e *Engine) handleWaitingCIDrift(
 	}
 	// Detect external advance on base branch while waiting for CI (only if not dry-run).
 	if !eff.DryRun && item.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
+		if e.tryCarryGreenSerialOnDisjointBase(ctx, owner, repo, eff, item, pr, baseBranch.CommitID) {
+			return true
+		}
 		item.ConflictCheckCount = 0
 		e.transition(ctx, item, domain.StateUpdating, domain.QueueEventBaseDrifted,
 			fmt.Sprintf("Base branch %s advanced externally to %s; re-syncing PR", pr.BaseBranch, shortSHA(baseBranch.CommitID)))

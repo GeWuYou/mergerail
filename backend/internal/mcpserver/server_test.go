@@ -101,8 +101,8 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 		} `json:"result"`
 	}
 	_ = json.Unmarshal([]byte(lines[1]), &listResp)
-	if len(listResp.Result.Tools) != 79 {
-		t.Fatalf("expected 79 MCP tools, got %d", len(listResp.Result.Tools))
+	if len(listResp.Result.Tools) != 84 {
+		t.Fatalf("expected 84 MCP tools, got %d", len(listResp.Result.Tools))
 	}
 
 	// Verify each known tool returns the downstream response without isError.

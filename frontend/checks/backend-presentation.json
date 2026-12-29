@@ -111,7 +111,8 @@
     "gitea_oauth",
     "github_oauth",
     "gitlab_oauth",
-    "manual"
+    "manual",
+    "oidc_oauth"
   ],
   "webhookOutcomes": [
     "accepted",

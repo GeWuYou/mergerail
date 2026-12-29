@@ -101,7 +101,10 @@ func TestParsePRCommand(t *testing.T) {
 		{"/mergerail dequeue", "dequeue", true},
 		{"/mergerail", "", false},
 		{"/mergerailbot status", "", false},
-		{"Looks good!\n/mergerail retry", "", false},
+		{"Looks good!\n/mergerail retry", "retry", true},
+		{"LGTM\n/mergerail merge", "merge", true},
+		{"```\n/mergerail merge\n```", "", false},
+		{"> /mergerail retry\nnoted", "", false},
 		{"   \n  ", "", false},
 	}
 	for _, tc := range cases {

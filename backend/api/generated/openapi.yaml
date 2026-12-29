@@ -1210,6 +1210,119 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/queues/{owner}/{repo}/items/{pr}/hold:
+    post:
+      tags: [queues]
+      operationId: holdQueueItem
+      summary: Place a pull request on hold and remove it from active queue scheduling
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+        - $ref: '#/components/parameters/PRParam'
+      responses:
+        '200':
+          description: PR placed on hold
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+        '404':
+          description: PR not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: PR is not open or has a pending merge intent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/queues/{owner}/{repo}/items/{pr}/unhold:
+    post:
+      tags: [queues]
+      operationId: unholdQueueItem
+      summary: Remove hold labels from a pull request and resume queue eligibility
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+        - $ref: '#/components/parameters/PRParam'
+      responses:
+        '200':
+          description: PR unheld
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+        '404':
+          description: PR not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: PR is not open
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/queues/{owner}/{repo}/items/{pr}/dequeue:
+    post:
+      tags: [queues]
+      operationId: dequeueQueueItem
+      summary: Cleanly dequeue a pull request from the merge queue without marking it failed
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+        - $ref: '#/components/parameters/PRParam'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DequeueRequest'
+      responses:
+        '200':
+          description: PR dequeued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+        '404':
+          description: PR not found in queue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: PR has a pending merge intent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/repos/{owner}/{repo}/stacks:
+    get:
+      tags: [repos]
+      operationId: listRepoStacks
+      summary: List auto-discovered active stacked pull request chains for a repository
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+      responses:
+        '200':
+          description: Active stacked PR groups for the repository
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PRStackListResponse'
   /api/v1/queues/{owner}/{repo}/items/{pr}/eject:
     post:
       tags: [queues]
@@ -4015,6 +4128,12 @@ components:
           type: array
           items:
             type: string
+        quarantined_checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuarantinedCheck'
+        lane_carry_green_on_disjoint_base:
+          type: boolean
         reconcile_active_sec:
           type: integer
         reconcile_idle_sec:
@@ -4169,6 +4288,13 @@ components:
           type: array
           items:
             type: string
+        quarantined_checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuarantinedCheck'
+        lane_carry_green_on_disjoint_base:
+          type: boolean
+          nullable: true
         cancel_superseded_main_ci:
           type: boolean
           nullable: true
@@ -5846,11 +5972,73 @@ components:
           type: integer
         failed_count:
           type: integer
+        total_runs:
+          type: integer
+        flake_rate_pct:
+          type: number
+          format: float
+        flaky_tests:
+          type: array
+          items:
+            type: string
+        quarantined:
+          type: boolean
         suggested_glob:
           type: string
         last_seen_at:
           type: string
           format: date-time
+    QuarantinedCheck:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        reason:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+    DequeueRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+    PRStack:
+      type: object
+      required: [id, repo_full_name, root_base_branch, tip_pr_number, member_prs, state, created_at, updated_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/ResourceID'
+        repo_full_name:
+          type: string
+        root_base_branch:
+          type: string
+        tip_pr_number:
+          type: integer
+        member_prs:
+          type: array
+          items:
+            type: integer
+        state:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    PRStackListResponse:
+      type: object
+      required: [repo_full_name, stacks]
+      properties:
+        repo_full_name:
+          type: string
+        stacks:
+          type: array
+          items:
+            $ref: '#/components/schemas/PRStack'
     FlakyJobsResponse:
       type: object
       required: [window, generated_at, jobs]

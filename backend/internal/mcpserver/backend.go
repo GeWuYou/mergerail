@@ -89,6 +89,11 @@ type Backend interface {
 	RotateAPIToken(ctx context.Context, id string) (generated.CreateAPITokenResponse, error)
 	ListSystemBackups(ctx context.Context, verify bool) (generated.SystemBackupListResponse, error)
 	CreateDiagnosticsBundle(ctx context.Context, req generated.DiagnosticsBundleRequest) (generated.DiagnosticsBundleResponse, error)
+	HoldPR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error)
+	UnholdPR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error)
+	DequeuePR(ctx context.Context, owner, repo string, pr int, reason string) (generated.ActionResult, error)
+	ListRepoStacks(ctx context.Context, owner, repo string) (generated.PRStackListResponse, error)
+	WaitBatch(ctx context.Context, owner, repo string, opts railclient.WaitBatchOptions) (railclient.WaitBatchResult, error)
 }
 
 var _ Backend = (*railclient.Client)(nil)

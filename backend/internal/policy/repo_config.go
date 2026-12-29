@@ -19,6 +19,17 @@ var repoConfigFilePaths = []string{
 	".gitea/merge-queue.toml",
 }
 
+func repoConfigPathsForClient(client forge.Client) []string {
+	switch forge.CapabilitiesOf(client, "").ProviderType {
+	case forge.TypeGitHub:
+		return []string{".mergerail.toml", ".github/merge-queue.toml"}
+	case forge.TypeGitLab:
+		return []string{".mergerail.toml", ".gitlab/merge-queue.toml"}
+	default:
+		return repoConfigFilePaths
+	}
+}
+
 type cachedRepoConfig struct {
 	override  *domain.RepoOverride
 	configErr string
@@ -81,7 +92,7 @@ func (c *repoConfigCache) Fetch(ctx context.Context, client forge.Client, owner,
 	var raw []byte
 	var foundPath string
 	var found bool
-	for _, path := range repoConfigFilePaths {
+	for _, path := range repoConfigPathsForClient(client) {
 		content, ok, err := client.GetFileContent(ctx, owner, repo, path, ref)
 		if err != nil {
 			c.log().Warn("fetch repo config failed; preserving stale cache if available",

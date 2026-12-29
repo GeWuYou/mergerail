@@ -350,8 +350,8 @@ func assertMCPTransportGuardsAndInit(cli mcpTestClient, mcpAccessToken string) s
 	getRec := cli.do(http.MethodGet, "https://mq.example.com/mcp", nil, map[string]string{
 		"Authorization": "Bearer " + mcpAccessToken,
 	})
-	if getRec.Code != http.StatusMethodNotAllowed || !strings.Contains(getRec.Header().Get("Allow"), "POST") {
-		t.Fatalf("authenticated GET /mcp expected 405, got %d allow=%q", getRec.Code, getRec.Header().Get("Allow"))
+	if getRec.Code != http.StatusNotAcceptable || !strings.Contains(getRec.Header().Get("Allow"), "GET") {
+		t.Fatalf("authenticated GET /mcp without Accept: text/event-stream expected 406, got %d allow=%q", getRec.Code, getRec.Header().Get("Allow"))
 	}
 
 	if badVer := cli.do(http.MethodPost, "https://mq.example.com/mcp", []byte(`{"jsonrpc":"2.0","id":1,"method":"ping"}`), map[string]string{
