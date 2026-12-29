@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -165,6 +164,7 @@ func (s *Service) persistRegisteredPasskey(
 
 	created, err := s.store.CreatePasskey(ctx, domain.PasskeyCredential{
 		UserID:          user.ID,
+		UserHandle:      string(passkeyUserHandle(user.ID)),
 		Username:        user.Username,
 		Name:            name,
 		CredentialID:    credID,
@@ -247,7 +247,7 @@ func (s *Service) FinishPasskeyLogin(
 	ent, ok := s.passkeys.Take(strings.TrimSpace(challengeID), passkeyKindLogin, s.now())
 	if !ok {
 		s.auditPasskeyLoginFailure(ctx, ip, "challenge", "Rejected passkey sign-in: challenge expired or invalid", "invalid_challenge")
-		return TokenPair{}, domain.ErrUnauthorized
+		return TokenPair{}, ErrPasskeyChallengeExpired
 	}
 
 	parsed, err := protocol.ParseCredentialRequestResponseBytes(rawCredJSON)
@@ -261,13 +261,15 @@ func (s *Service) FinishPasskeyLogin(
 
 	var matchedUser *domain.User
 	var matchedPK *domain.PasskeyCredential
+	var matchedHandle []byte
 	discoverableHandler := func(rawID, userHandle []byte) (webauthn.User, error) {
-		wu, u, pk, lookupErr := s.lookupDiscoverablePasskeyUser(ctx, rawID, userHandle)
+		wu, u, pk, resolvedHandle, lookupErr := s.lookupDiscoverablePasskeyUser(ctx, rawID, userHandle)
 		if lookupErr != nil {
 			return nil, lookupErr
 		}
 		matchedUser = u
 		matchedPK = pk
+		matchedHandle = resolvedHandle
 		return wu, nil
 	}
 
@@ -281,7 +283,7 @@ func (s *Service) FinishPasskeyLogin(
 	}
 
 	now := s.now()
-	s.recordPasskeyLoginUsage(ctx, *matchedUser, *matchedPK, verifiedCred, ip, now)
+	s.recordPasskeyLoginUsage(ctx, *matchedUser, *matchedPK, verifiedCred, string(matchedHandle), ip, now)
 	_ = s.store.TouchUserLastLogin(ctx, matchedUser.ID, now)
 
 	pair, err := s.issueDualTokenSession(ctx, *matchedUser, "passkey", userAgent, ip)
@@ -309,24 +311,25 @@ func (s *Service) FinishPasskeyLogin(
 func (s *Service) lookupDiscoverablePasskeyUser(
 	ctx context.Context,
 	rawID, userHandle []byte,
-) (webauthn.User, *domain.User, *domain.PasskeyCredential, error) {
+) (webauthn.User, *domain.User, *domain.PasskeyCredential, []byte, error) {
 	credID := base64.RawURLEncoding.EncodeToString(rawID)
 	pk, err := s.store.GetPasskeyByCredentialID(ctx, credID)
 	if err != nil || pk == nil {
-		return nil, nil, nil, domain.ErrUnauthorized
+		return nil, nil, nil, nil, domain.ErrUnauthorized
 	}
-	if len(userHandle) > 0 && subtle.ConstantTimeCompare(userHandle, passkeyUserHandle(pk.UserID)) != 1 {
-		return nil, nil, nil, domain.ErrUnauthorized
+	resolvedHandle, ok := resolveVerifiedPasskeyUserHandle(*pk, userHandle)
+	if !ok {
+		return nil, nil, nil, nil, domain.ErrUnauthorized
 	}
 	u, err := s.store.GetUserByID(ctx, pk.UserID)
 	if err != nil || u == nil || u.Disabled {
-		return nil, nil, nil, domain.ErrUnauthorized
+		return nil, nil, nil, nil, domain.ErrUnauthorized
 	}
 	creds, _, err := s.loadUserWebAuthnCredentials(ctx, u.ID)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
-	return webauthnUser{user: *u, credentials: creds}, u, pk, nil
+	return webauthnUser{user: *u, credentials: creds, userHandle: resolvedHandle}, u, pk, resolvedHandle, nil
 }
 
 func (s *Service) recordPasskeyLoginUsage(
@@ -334,6 +337,7 @@ func (s *Service) recordPasskeyLoginUsage(
 	user domain.User,
 	pk domain.PasskeyCredential,
 	verifiedCred *webauthn.Credential,
+	userHandle string,
 	ip string,
 	now time.Time,
 ) {
@@ -353,6 +357,7 @@ func (s *Service) recordPasskeyLoginUsage(
 		verifiedCred.Flags.BackupState,
 		verifiedCred.Authenticator.CloneWarning,
 		credJSON,
+		userHandle,
 		now,
 	)
 	if !verifiedCred.Authenticator.CloneWarning {

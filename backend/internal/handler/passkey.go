@@ -81,8 +81,11 @@ func (s *Server) FinishPasskeyLogin(ctx context.Context, request generated.Finis
 
 	pair, err := s.authSvc.FinishPasskeyLogin(reqCtx, request.Body.ChallengeID, rawCred, ua, ip)
 	if err != nil {
+		if isErr(err, auth.ErrPasskeyChallengeExpired) {
+			return generated.FinishPasskeyLogin401JSONResponse(buildErrorResponse(reqCtx, "unauthorized", "passkey login challenge expired; please retry")), nil
+		}
 		if isErr(err, domain.ErrUnauthorized) {
-			return generated.FinishPasskeyLogin401JSONResponse(buildErrorResponse(reqCtx, "unauthorized", "passkey verification failed or expired")), nil
+			return generated.FinishPasskeyLogin401JSONResponse(buildErrorResponse(reqCtx, "unauthorized", "passkey verification failed")), nil
 		}
 		return nil, err
 	}

@@ -40,11 +40,11 @@ func (s *Store) CreatePasskey(ctx context.Context, pk domain.PasskeyCredential) 
 
 	_, err := s.writeDB.ExecContext(ctx, `
 		INSERT INTO user_passkeys (
-			id, user_id, name, credential_id, public_key, attestation_type, aaguid,
+			id, user_id, user_handle, name, credential_id, public_key, attestation_type, aaguid,
 			sign_count, transports_json, backup_eligible, backup_state, clone_warning,
 			credential_json, last_used_at, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`,
-		pk.ID, pk.UserID, pk.Name, pk.CredentialID, pk.PublicKey, pk.AttestationType, pk.AAGUID,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`,
+		pk.ID, pk.UserID, pk.UserHandle, pk.Name, pk.CredentialID, pk.PublicKey, pk.AttestationType, pk.AAGUID,
 		pk.SignCount, string(transportsJSON), boolToInt(pk.BackupEligible), boolToInt(pk.BackupState), boolToInt(pk.CloneWarning),
 		pk.CredentialJSON, formatTime(pk.CreatedAt))
 	if err != nil {
@@ -68,13 +68,13 @@ func (s *Store) GetPasskeyByCredentialID(ctx context.Context, credentialID strin
 	var transportsRaw, lastUsed, createdAt string
 	var beInt, bsInt, cwInt int
 	err := s.readDB.QueryRowContext(ctx, `
-		SELECT p.id, p.user_id, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
+		SELECT p.id, p.user_id, p.user_handle, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
 		       p.sign_count, p.transports_json, p.backup_eligible, p.backup_state, p.clone_warning,
 		       p.credential_json, p.last_used_at, p.created_at
 		FROM user_passkeys p
 		JOIN users u ON u.id = p.user_id
 		WHERE p.credential_id = ? LIMIT 1`, credentialID).Scan(
-		&pk.ID, &pk.UserID, &pk.Username, &pk.Name, &pk.CredentialID, &pk.PublicKey, &pk.AttestationType, &pk.AAGUID,
+		&pk.ID, &pk.UserID, &pk.UserHandle, &pk.Username, &pk.Name, &pk.CredentialID, &pk.PublicKey, &pk.AttestationType, &pk.AAGUID,
 		&pk.SignCount, &transportsRaw, &beInt, &bsInt, &cwInt, &pk.CredentialJSON, &lastUsed, &createdAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -89,7 +89,7 @@ func (s *Store) GetPasskeyByCredentialID(ctx context.Context, credentialID strin
 // ListPasskeys returns registered passkey credentials, optionally filtered by userID.
 func (s *Store) ListPasskeys(ctx context.Context, userID string) ([]domain.PasskeyCredential, error) {
 	query := `
-		SELECT p.id, p.user_id, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
+		SELECT p.id, p.user_id, p.user_handle, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
 		       p.sign_count, p.transports_json, p.backup_eligible, p.backup_state, p.clone_warning,
 		       p.credential_json, p.last_used_at, p.created_at
 		FROM user_passkeys p
@@ -113,7 +113,7 @@ func (s *Store) ListPasskeys(ctx context.Context, userID string) ([]domain.Passk
 		var transportsRaw, lastUsed, createdAt string
 		var beInt, bsInt, cwInt int
 		if err := rows.Scan(
-			&pk.ID, &pk.UserID, &pk.Username, &pk.Name, &pk.CredentialID, &pk.PublicKey, &pk.AttestationType, &pk.AAGUID,
+			&pk.ID, &pk.UserID, &pk.UserHandle, &pk.Username, &pk.Name, &pk.CredentialID, &pk.PublicKey, &pk.AttestationType, &pk.AAGUID,
 			&pk.SignCount, &transportsRaw, &beInt, &bsInt, &cwInt, &pk.CredentialJSON, &lastUsed, &createdAt,
 		); err != nil {
 			return nil, err
@@ -141,15 +141,17 @@ func (s *Store) UpdatePasskeyUsage(
 	id string,
 	signCount uint32,
 	backupEligible, backupState, cloneWarning bool,
-	credentialJSON string,
+	credentialJSON, userHandle string,
 	usedAt time.Time,
 ) error {
 	_, err := s.writeDB.ExecContext(ctx, `
 		UPDATE user_passkeys
-		SET sign_count = ?, backup_eligible = ?, backup_state = ?, clone_warning = ?, credential_json = ?, last_used_at = ?
+		SET sign_count = ?, backup_eligible = ?, backup_state = ?, clone_warning = ?,
+		    credential_json = ?, user_handle = CASE WHEN user_handle = '' THEN ? ELSE user_handle END,
+		    last_used_at = ?
 		WHERE id = ?`,
 		signCount, boolToInt(backupEligible), boolToInt(backupState), boolToInt(cloneWarning),
-		credentialJSON, formatTime(usedAt.UTC()), id)
+		credentialJSON, userHandle, formatTime(usedAt.UTC()), id)
 	return err
 }
 
@@ -173,13 +175,13 @@ func (s *Store) RenamePasskey(ctx context.Context, id string, ownerUserID string
 	var transportsRaw, lastUsed, createdAt string
 	var beInt, bsInt, cwInt int
 	err = s.readDB.QueryRowContext(ctx, `
-		SELECT p.id, p.user_id, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
+		SELECT p.id, p.user_id, p.user_handle, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
 		       p.sign_count, p.transports_json, p.backup_eligible, p.backup_state, p.clone_warning,
 		       p.credential_json, p.last_used_at, p.created_at
 		FROM user_passkeys p
 		JOIN users u ON u.id = p.user_id
 		WHERE p.id = ? LIMIT 1`, id).Scan(
-		&pk.ID, &pk.UserID, &pk.Username, &pk.Name, &pk.CredentialID, &pk.PublicKey, &pk.AttestationType, &pk.AAGUID,
+		&pk.ID, &pk.UserID, &pk.UserHandle, &pk.Username, &pk.Name, &pk.CredentialID, &pk.PublicKey, &pk.AttestationType, &pk.AAGUID,
 		&pk.SignCount, &transportsRaw, &beInt, &bsInt, &cwInt, &pk.CredentialJSON, &lastUsed, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

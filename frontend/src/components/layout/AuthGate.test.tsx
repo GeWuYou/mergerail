@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { TooltipProvider } from '@gewuyou/gkit-ui'
+import { ApiError } from '@/api/clientError'
+import { formatWebAuthnError } from '@/lib/webauthn'
+import { getMessages } from '@/locales'
 import { AuthGate, buildForgeOAuthStartURL } from './AuthGate'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -107,5 +110,27 @@ describe('AuthGate Forge OAuth2 return_to preservation & glass stage', () => {
     expect(collapsible).toHaveAttribute('data-open', 'true')
     expect(collapsible).not.toHaveAttribute('aria-hidden')
     expect(collapsible).not.toHaveAttribute('inert')
+  })
+
+  it('localizes ApiError responses and preserves DOMException mapping in formatWebAuthnError', () => {
+    const zh = getMessages('zh-CN')
+    const en = getMessages('en')
+
+    const unauthorizedErr = new ApiError(401, 'unauthorized', 'passkey verification failed')
+    expect(formatWebAuthnError(unauthorizedErr, zh.auth, zh.apiErrors)).toBe(zh.auth.passkeyFailed)
+    expect(formatWebAuthnError(unauthorizedErr, en.auth, en.apiErrors)).toBe(en.auth.passkeyFailed)
+
+    const rateLimitedErr = new ApiError(429, 'rate_limited', 'too many login attempts', null, 'error.rate_limited')
+    expect(formatWebAuthnError(rateLimitedErr, zh.auth, zh.apiErrors)).toBe(zh.apiErrors['error.rate_limited'])
+
+    expect(formatWebAuthnError(new DOMException('cancelled', 'NotAllowedError'), zh.auth, zh.apiErrors)).toBe(
+      zh.auth.passkeyCancelled,
+    )
+    expect(formatWebAuthnError(new DOMException('exists', 'InvalidStateError'), en.auth, en.apiErrors)).toBe(
+      en.auth.passkeyAlreadyRegistered,
+    )
+    expect(formatWebAuthnError(new DOMException('insecure', 'SecurityError'), en.auth, en.apiErrors)).toBe(
+      en.auth.passkeyInsecureContext,
+    )
   })
 })

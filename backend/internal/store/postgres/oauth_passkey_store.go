@@ -258,9 +258,9 @@ func (s *Store) CreatePasskey(ctx context.Context, pk domain.PasskeyCredential) 
 		pk.CreatedAt = time.Now().UTC()
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO user_passkeys (id, user_id, name, credential_id, public_key, attestation_type, aaguid, sign_count, transports_json, backup_eligible, backup_state, clone_warning, credential_json, last_used_at, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-		pk.ID, pk.UserID, pk.Name, pk.CredentialID, pk.PublicKey, pk.AttestationType, pk.AAGUID,
+		INSERT INTO user_passkeys (id, user_id, user_handle, name, credential_id, public_key, attestation_type, aaguid, sign_count, transports_json, backup_eligible, backup_state, clone_warning, credential_json, last_used_at, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+		pk.ID, pk.UserID, pk.UserHandle, pk.Name, pk.CredentialID, pk.PublicKey, pk.AttestationType, pk.AAGUID,
 		int64(pk.SignCount), marshalJSONString(pk.Transports, "[]"), pk.BackupEligible, pk.BackupState, pk.CloneWarning,
 		pk.CredentialJSON, formatOptionalTimePtr(pk.LastUsedAt), formatTime(pk.CreatedAt))
 	return pk, err
@@ -271,7 +271,7 @@ func scanPasskey(scanner interface{ Scan(...any) error }) (domain.PasskeyCredent
 	var signCount int64
 	var transportsRaw, lastUsed, created string
 	err := scanner.Scan(
-		&pk.ID, &pk.UserID, &pk.Name, &pk.CredentialID, &pk.PublicKey, &pk.AttestationType, &pk.AAGUID,
+		&pk.ID, &pk.UserID, &pk.UserHandle, &pk.Username, &pk.Name, &pk.CredentialID, &pk.PublicKey, &pk.AttestationType, &pk.AAGUID,
 		&signCount, &transportsRaw, &pk.BackupEligible, &pk.BackupState, &pk.CloneWarning, &pk.CredentialJSON, &lastUsed, &created,
 	)
 	if err != nil {
@@ -289,8 +289,11 @@ func scanPasskey(scanner interface{ Scan(...any) error }) (domain.PasskeyCredent
 // GetPasskeyByCredentialID loads a passkey by credential_id.
 func (s *Store) GetPasskeyByCredentialID(ctx context.Context, credentialID string) (*domain.PasskeyCredential, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, user_id, name, credential_id, public_key, attestation_type, aaguid, sign_count, transports_json, backup_eligible, backup_state, clone_warning, credential_json, last_used_at, created_at
-		FROM user_passkeys WHERE credential_id = $1`, credentialID)
+		SELECT p.id, p.user_id, p.user_handle, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
+		       p.sign_count, p.transports_json, p.backup_eligible, p.backup_state, p.clone_warning, p.credential_json, p.last_used_at, p.created_at
+		FROM user_passkeys p
+		JOIN users u ON u.id = p.user_id
+		WHERE p.credential_id = $1`, credentialID)
 	pk, err := scanPasskey(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -304,8 +307,12 @@ func (s *Store) GetPasskeyByCredentialID(ctx context.Context, credentialID strin
 // ListPasskeys lists registered passkeys optionally filtered by userID.
 func (s *Store) ListPasskeys(ctx context.Context, userID string) ([]domain.PasskeyCredential, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, user_id, name, credential_id, public_key, attestation_type, aaguid, sign_count, transports_json, backup_eligible, backup_state, clone_warning, credential_json, last_used_at, created_at
-		FROM user_passkeys WHERE ($1 = '' OR user_id = $2) ORDER BY created_at DESC`, userID, userID)
+		SELECT p.id, p.user_id, p.user_handle, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
+		       p.sign_count, p.transports_json, p.backup_eligible, p.backup_state, p.clone_warning, p.credential_json, p.last_used_at, p.created_at
+		FROM user_passkeys p
+		JOIN users u ON u.id = p.user_id
+		WHERE ($1 = '' OR p.user_id = $2)
+		ORDER BY p.created_at DESC`, userID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -321,18 +328,25 @@ func (s *Store) ListPasskeys(ctx context.Context, userID string) ([]domain.Passk
 	return out, rows.Err()
 }
 
-// CountPasskeys returns total registered passkeys.
+// CountPasskeys returns total registered passkeys belonging to active users.
 func (s *Store) CountPasskeys(ctx context.Context) (int, error) {
 	var cnt int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM user_passkeys`).Scan(&cnt)
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM user_passkeys p
+		JOIN users u ON u.id = p.user_id
+		WHERE u.disabled = FALSE`).Scan(&cnt)
 	return cnt, err
 }
 
 // UpdatePasskeyUsage updates WebAuthn sign_count, backup flags, and last_used_at.
-func (s *Store) UpdatePasskeyUsage(ctx context.Context, id string, signCount uint32, backupEligible, backupState, cloneWarning bool, credentialJSON string, usedAt time.Time) error {
+func (s *Store) UpdatePasskeyUsage(ctx context.Context, id string, signCount uint32, backupEligible, backupState, cloneWarning bool, credentialJSON, userHandle string, usedAt time.Time) error {
 	_, err := s.db.ExecContext(ctx, `
-		UPDATE user_passkeys SET sign_count=$1, backup_eligible=$2, backup_state=$3, clone_warning=$4, credential_json=$5, last_used_at=$6
-		WHERE id=$7`, int64(signCount), backupEligible, backupState, cloneWarning, credentialJSON, formatTime(usedAt), id)
+		UPDATE user_passkeys
+		SET sign_count=$1, backup_eligible=$2, backup_state=$3, clone_warning=$4,
+		    credential_json=$5, user_handle = CASE WHEN user_handle = '' THEN $6 ELSE user_handle END,
+		    last_used_at=$7
+		WHERE id=$8`, int64(signCount), backupEligible, backupState, cloneWarning, credentialJSON, userHandle, formatTime(usedAt), id)
 	return err
 }
 
@@ -351,7 +365,12 @@ func (s *Store) RenamePasskey(ctx context.Context, id, ownerUserID string, allow
 	if aff, _ := res.RowsAffected(); aff == 0 {
 		return domain.PasskeyCredential{}, domain.ErrNotFound
 	}
-	row := s.db.QueryRowContext(ctx, `SELECT id, user_id, name, credential_id, public_key, attestation_type, aaguid, sign_count, transports_json, backup_eligible, backup_state, clone_warning, credential_json, last_used_at, created_at FROM user_passkeys WHERE id = $1`, id)
+	row := s.db.QueryRowContext(ctx, `
+		SELECT p.id, p.user_id, p.user_handle, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
+		       p.sign_count, p.transports_json, p.backup_eligible, p.backup_state, p.clone_warning, p.credential_json, p.last_used_at, p.created_at
+		FROM user_passkeys p
+		JOIN users u ON u.id = p.user_id
+		WHERE p.id = $1`, id)
 	return scanPasskey(row)
 }
 

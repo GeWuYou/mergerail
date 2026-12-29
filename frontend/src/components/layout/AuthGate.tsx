@@ -103,7 +103,7 @@ export function AuthGate({
       await api.finishPasskeyLogin(challenge.challenge_id, assertion)
       onAuthenticated()
     } catch (err) {
-      setError(formatWebAuthnError(err, t.auth))
+      setError(formatWebAuthnError(err, t.auth, t.apiErrors))
     } finally {
       setPasskeyLoading(false)
     }
