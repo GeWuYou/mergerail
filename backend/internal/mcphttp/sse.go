@@ -95,6 +95,12 @@ func (h *Handler) handleMCPGet(c *gin.Context) {
 	rc := http.NewResponseController(c.Writer)
 	_ = rc.SetWriteDeadline(time.Time{})
 
+	sessionCh, unreg := h.sseHub.register(sid)
+	defer unreg()
+
+	brokerEvents, unsubBroker := h.subscribeMCPBroker()
+	defer unsubBroker()
+
 	c.Header("Content-Type", "text/event-stream; charset=utf-8")
 	c.Header("Cache-Control", "no-store")
 	c.Header("Connection", "keep-alive")
@@ -104,7 +110,7 @@ func (h *Handler) handleMCPGet(c *gin.Context) {
 	_, _ = c.Writer.Write([]byte(": connected\n\n"))
 	_ = rc.Flush()
 
-	h.streamMCPSSELoop(c, rc, sid)
+	h.streamMCPSSELoop(c, rc, sessionCh, brokerEvents)
 }
 
 func (h *Handler) validateMCPSSERequest(c *gin.Context) (string, bool) {
@@ -185,13 +191,7 @@ func emitBrokerTopicsSSE(c *gin.Context, rc *http.ResponseController, topics []r
 	return true
 }
 
-func (h *Handler) streamMCPSSELoop(c *gin.Context, rc *http.ResponseController, sid string) {
-	sessionCh, unreg := h.sseHub.register(sid)
-	defer unreg()
-
-	brokerEvents, unsubBroker := h.subscribeMCPBroker()
-	defer unsubBroker()
-
+func (h *Handler) streamMCPSSELoop(c *gin.Context, rc *http.ResponseController, sessionCh <-chan []byte, brokerEvents <-chan []realtime.Topic) {
 	heartbeat := time.NewTicker(mcpSSEHeartbeatInterval)
 	defer heartbeat.Stop()
 
