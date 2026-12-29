@@ -1,6 +1,7 @@
 {
   "name": "mergerail-frontend",
   "private": true,
+  "license": "MIT",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
@@ -25,7 +26,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@gewuyou/gkit-ui": "https://github.com/GeWuYou/GKit/releases/download/v0.8.0/gewuyou-gkit-ui-0.8.0.tgz",
+    "@gewuyou/gkit-ui": "https://github.com/GeWuYou/GKit/releases/download/v0.8.1/gewuyou-gkit-ui-0.8.1.tgz",
     "@tanstack/react-query": "^5.76.0",
     "clsx": "^2.1.1",
     "echarts": "^6.1.0",

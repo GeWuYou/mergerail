@@ -1,6 +1,7 @@
 {
   "name": "mergerail",
   "private": true,
+  "license": "MIT",
   "workspaces": [
     "frontend"
   ],
