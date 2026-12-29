@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, UserCheck, Users, UserX } from 'lucide-react'
+import { Download, UserCheck, UserPlus, Users, UserX } from 'lucide-react'
 import { api, type UserProfile } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import {
@@ -12,25 +12,23 @@ import {
   AppListPanel,
   AppSelect,
   AppTableColumnSettings,
-  Badge,
-  type DataTableColumn,
+  Button,
   type DataTableRowKey,
   EmptyState,
-  Switch,
   useDataTableSelection,
 } from '@gewuyou/gkit-ui'
 import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
 import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
 import { sortRowsByAccessor } from '@/lib/tableExport'
-import { formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
-import { formatUserSource } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
+import { AccessUserCreateDialog } from './AccessUserCreateDialog'
 import {
   AccessRoleFilterGrid,
   AccessUserConfirmDialogs,
   AccessUserMobileCard,
+  buildAccessUserColumns,
   exportUsersRows,
   type PendingBulkUserStatus,
   type PendingUserChange,
@@ -47,7 +45,8 @@ export interface AccessUsersTabProps {
 const getUserRowKey = (u: UserProfile) => u.id
 
 export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUsersTabProps) {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
+  const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
   const qc = useQueryClient()
 
@@ -63,7 +62,9 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
   )
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
+  const [createOpen, setCreateOpen] = useState(false)
   const [pendingChange, setPendingChange] = useState<PendingUserChange | null>(null)
+  const [pendingDeleteUser, setPendingDeleteUser] = useState<UserProfile | null>(null)
   const [pendingBulkStatus, setPendingBulkStatus] = useState<PendingBulkUserStatus | null>(null)
 
   const rolesQuery = useQuery({
@@ -89,6 +90,20 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
     },
     onError: (e: Error) => {
       setPendingChange(null)
+      showToast('error', resolveApiErrorMessage(e, t.apiErrors))
+    },
+  })
+
+  const deleteUserMut = useMutation({
+    mutationFn: (user: UserProfile) => api.deleteUser(user.id),
+    onSuccess: (_res, user) => {
+      setPendingDeleteUser(null)
+      showToast('success', t.access.userDeletedToast.replace('{user}', user.username))
+      void qc.invalidateQueries({ queryKey: ['access-users'] })
+      void qc.invalidateQueries({ queryKey: ['roles'] })
+    },
+    onError: (e: Error) => {
+      setPendingDeleteUser(null)
       showToast('error', resolveApiErrorMessage(e, t.apiErrors))
     },
   })
@@ -195,75 +210,15 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
     return chips
   }, [roleFilter, roleOptions, search, statusFilter, t.access])
 
-  const columns = useMemo<DataTableColumn<UserProfile>[]>(
-    () => [
-      {
-        key: 'user',
-        label: t.access.colUser,
-        pinned: true,
-        sortable: true,
-        render: (u) => (
-          <>
-            <div className="font-mono font-semibold text-[var(--app-fg)]">{u.username}</div>
-            <div className="text-xs text-[var(--app-fg-muted)]">{u.display_name}</div>
-          </>
-        ),
-      },
-      {
-        key: 'source',
-        label: t.access.colSource,
-        sortable: true,
-        render: (u) => <Badge variant="neutral">{formatUserSource(u.source, t)}</Badge>,
-      },
-      {
-        key: 'role',
-        label: t.access.colRole,
-        sortable: true,
-        cellClassName: 'w-48',
-        render: (u) => (
-          <AppSelect
-            layout="inline"
-            value={u.role}
-            ariaLabel={`${t.access.colRole}: ${u.username}`}
-            onValueChange={(nextRole) => {
-              if (nextRole !== u.role) {
-                setPendingChange({ user: u, nextRole, nextDisabled: u.disabled, kind: 'role' })
-              }
-            }}
-            options={roleOptions}
-            className="h-9 text-xs"
-          />
-        ),
-      },
-      {
-        key: 'status',
-        label: t.access.colStatus,
-        sortable: true,
-        render: (u) => (
-          <label className="inline-flex items-center gap-2 text-xs text-[var(--app-fg-muted)] cursor-pointer">
-            <Switch
-              checked={!u.disabled}
-              aria-label={`${t.access.colStatus}: ${u.username}`}
-              onCheckedChange={(enabled) => {
-                const nextDisabled = !enabled
-                if (nextDisabled !== u.disabled) {
-                  setPendingChange({ user: u, nextRole: u.role, nextDisabled, kind: 'status' })
-                }
-              }}
-            />
-            <span>{u.disabled ? t.access.disabled : t.access.enabled}</span>
-          </label>
-        ),
-      },
-      {
-        key: 'last_login',
-        label: t.access.colLastLogin,
-        sortable: true,
-        cellClassName: 'text-xs text-[var(--app-fg-muted)] tabular-nums whitespace-nowrap',
-        render: (u) => (u.last_login_at ? formatRelativeTime(u.last_login_at, locale) : '—'),
-      },
-    ],
-    [locale, roleOptions, t],
+  const columns = useMemo(
+    () =>
+      buildAccessUserColumns({
+        locale,
+        roleOptions,
+        onPendingChange: setPendingChange,
+        onDeleteUser: setPendingDeleteUser,
+      }),
+    [locale, roleOptions],
   )
 
   const columnSettings = useTableColumnSettings('access-users', columns)
@@ -319,7 +274,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
             }
             countBadge={`${sortedUsers.length} / ${users.length}`}
             trailing={
-              <>
+              <div className="flex flex-wrap items-center gap-1.5">
                 <ExportMenuButton
                   locale={locale}
                   disabled={sortedUsers.length === 0}
@@ -327,7 +282,11 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
                   onExportJson={() => handleExport('json', sortedUsers)}
                 />
                 <AppTableColumnSettings controller={columnSettings} hideBelow="lg" />
-              </>
+                <Button type="button" size="sm" data-testid="create-user-btn" onClick={() => setCreateOpen(true)}>
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>{t.access.createUserBtn}</span>
+                </Button>
+              </div>
             }
             appliedFilters={appliedFilters}
             onResetAll={() => {
@@ -366,6 +325,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
                 if (nextDisabled !== user.disabled)
                   setPendingChange({ user, nextRole: user.role, nextDisabled, kind: 'status' })
               }}
+              onDeleteUser={setPendingDeleteUser}
             />
           )}
           pagination={{
@@ -423,10 +383,21 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
           })
         }
         updatingSingle={updateUserMut.isPending}
+        pendingDeleteUser={pendingDeleteUser}
+        onCloseDeleteUser={() => setPendingDeleteUser(null)}
+        onConfirmDeleteUser={(user) => deleteUserMut.mutate(user)}
+        deletingUser={deleteUserMut.isPending}
         pendingBulkStatus={pendingBulkStatus}
         onCloseBulkStatus={() => setPendingBulkStatus(null)}
         onConfirmBulkStatus={(bulk) => bulkStatusMut.mutate(bulk)}
         updatingBulk={bulkStatusMut.isPending}
+      />
+
+      <AccessUserCreateDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        locale={locale}
+        roleOptions={roleOptions}
       />
     </div>
   )

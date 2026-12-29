@@ -221,8 +221,8 @@ func requiredActionsContexts(ctx context.Context, client forge.Client, owner, re
 	if len(contexts) == 0 {
 		return nil, errVerifiedProtectionMissing
 	}
-	if eff.RequiredChecksMode == "explicit" {
-		contexts = append(contexts, eff.ExplicitRequiredChecks...)
+	if len(eff.ExplicitRequiredChecks) > 0 {
+		contexts = appendUniqueStringsCI(contexts, eff.ExplicitRequiredChecks)
 	}
 	return contexts, nil
 }

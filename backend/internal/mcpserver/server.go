@@ -390,6 +390,7 @@ func splitRepo(full string) (string, string, bool) {
 
 func toolDefinitions() []toolDefinition {
 	defs := diagnosticsAndQueueToolDefinitions()
+	defs = append(defs, queueHistoryAndEventsToolDefinitions()...)
 	defs = append(defs, repoAndOperateToolDefinitions()...)
 	defs = append(defs, queueOpsToolDefinitions()...)
 	defs = append(defs, policyToolDefinitions()...)

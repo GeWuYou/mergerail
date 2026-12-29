@@ -217,6 +217,9 @@ func (s *Server) ListQueueHistory(ctx context.Context, request generated.ListQue
 	if request.Params.State != nil {
 		filter.State = string(*request.Params.State)
 	}
+	if request.Params.EjectCategory != nil {
+		filter.EjectCategory = string(*request.Params.EjectCategory)
+	}
 	if request.Params.Limit != nil {
 		filter.Limit = *request.Params.Limit
 	}
@@ -441,59 +444,5 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName, defaultBranch
 		ActiveBatches:  activeBatchesPtr,
 		ActiveHead:     activeHead,
 		Items:          outItems,
-	}
-}
-
-func (s *Server) toQueueItemDTO(it domain.QueueItem, ciTimeoutMin int) generated.QueueItem {
-	deps := append([]int(nil), it.DependsOn...)
-	if deps == nil {
-		deps = []int{}
-	}
-	entered := it.StateEnteredAt
-	var ejectCat *generated.EjectCategory
-	if it.EjectCategory != "" {
-		c := generated.EjectCategory(it.EjectCategory)
-		ejectCat = &c
-	}
-	var autoResolveCount *int
-	if it.AutoResolveCount > 0 {
-		autoResolveCount = intPtr(it.AutoResolveCount)
-	}
-	return generated.QueueItem{
-		ID:                  it.ID,
-		RepoFullName:        it.RepoFullName,
-		PrNumber:            it.PRNumber,
-		BaseBranch:          it.BaseBranch,
-		Lane:                strPtrOrNil(it.Lane),
-		HeadBranch:          it.HeadBranch,
-		HeadSha:             it.HeadSHA,
-		BaseSha:             strPtrOrNil(it.BaseSHA),
-		Title:               it.Title,
-		Author:              strPtrOrNil(it.Author),
-		HTMLURL:             strPtrOrNil(s.rewritePublicURL(it.HTMLURL)),
-		State:               generated.QueueState(it.State),
-		PriorityWeight:      it.PriorityWeight,
-		PriorityLabel:       strPtrOrNil(it.PriorityLabel),
-		DependsOn:           &deps,
-		AuthorPushCount:     intPtr(it.AuthorPushCount),
-		ConflictCheckCount:  intPtr(it.ConflictCheckCount),
-		AutoResolveCount:    autoResolveCount,
-		BranchUpdateCount:   intPtr(it.BranchUpdateCount),
-		BatchID:             strPtrOrNil(it.BatchID),
-		ForceSerial:         boolPtr(it.ForceSerial),
-		EjectCategory:       ejectCat,
-		CiTimeoutMin:        intPtr(ciTimeoutMin),
-		LastError:           strPtrOrNil(it.LastError),
-		LastErrorKey:        strPtrOrNil(it.LastErrorKey),
-		LastErrorParams:     localizedParamsPtr(it.LastErrorParams),
-		LastCiSummary:       strPtrOrNil(it.LastCISummary),
-		LastCiSummaryKey:    strPtrOrNil(it.LastCISummaryKey),
-		LastCiSummaryParams: localizedParamsPtr(it.LastCISummaryParams),
-		LastCiURL:           strPtrOrNil(s.rewritePublicURL(it.LastCIURL)),
-		EnqueuedAt:          it.EnqueuedAt,
-		PromotedAt:          timePtrOrNil(it.PromotedAt),
-		CiStartedAt:         timePtrOrNil(it.CIStartedAt),
-		StateEnteredAt:      &entered,
-		UpdatedAt:           it.UpdatedAt,
 	}
 }

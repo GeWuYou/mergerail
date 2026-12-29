@@ -228,11 +228,11 @@ export function PlatformImpactCard({
                     <div className="space-y-2.5">
                       <div className="space-y-1">
                         <div className="font-semibold text-[var(--app-fg)] text-xs">{m.label}</div>
-                        <p className="text-[11px] text-[var(--app-fg-muted)] leading-relaxed m-0">{m.description}</p>
+                        <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed m-0">{m.description}</p>
                       </div>
                       <dl className="m-0 pt-2 border-t border-[var(--app-border)] space-y-1.5">
                         {m.rows.map((row) => (
-                          <div key={row.label} className="flex items-center justify-between gap-3 text-[11px]">
+                          <div key={row.label} className="flex items-center justify-between gap-3 text-xs">
                             <dt className="text-[var(--app-fg-muted)] truncate">{row.label}</dt>
                             <dd className="font-mono font-semibold text-[var(--app-fg)] tabular-nums shrink-0 m-0">
                               {row.value}
@@ -251,14 +251,10 @@ export function PlatformImpactCard({
                       className="h-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3 sm:px-4 sm:py-3.5 flex items-start justify-between gap-2 sm:gap-3 min-w-0 transition-colors hover:bg-[var(--app-surface-hover)]"
                     >
                       <dl className="min-w-0 flex-1 m-0">
-                        <dt className="flex items-center flex-wrap gap-1 text-[11px] sm:text-xs font-medium text-[var(--app-fg-muted)] leading-snug">
+                        <dt className="flex items-center flex-wrap gap-1 text-xs sm: font-medium text-[var(--app-fg-muted)] leading-snug">
                           <span className="line-clamp-2">{m.label}</span>
                           {m.scopeBadge && (
-                            <Badge
-                              variant="neutral"
-                              data-testid="kpi-live-load-scope"
-                              className="text-[10px] px-1.5 py-0"
-                            >
+                            <Badge variant="neutral" data-testid="kpi-live-load-scope" className="text-xs px-1.5 py-0">
                               {m.scopeBadge}
                             </Badge>
                           )}
@@ -314,7 +310,7 @@ export function PlatformImpactCard({
           )}
 
           {(generatedTimeText || observingSinceText) && (
-            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--app-fg-faint)]">
+            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--app-fg-faint)]">
               <span>{observingSinceText ? `${t.dashboard.observingSince} ${observingSinceText}` : ''}</span>
               {generatedTimeText && (
                 <span className="tabular-nums">

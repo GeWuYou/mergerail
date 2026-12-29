@@ -25,8 +25,8 @@ Ordered `[[rules]]` can be declared in global policy, per-repository overrides, 
 ### Dry-Run Evaluation
 
 - **HTTP API**: `POST /api/v1/policies/rules/evaluate`
-- **CLI**: `mergerail policy eval-rules --repo owner/repo --base-branch release/1.0 --files infra/main.tf --labels urgent`
-- **MCP**: `evaluate_policy_rules`
+- **CLI**: `mergerail policy rules-eval --repo owner/repo --base-branch release/1.0 --changed-files infra/main.tf --labels urgent`
+- **MCP**: `mq_evaluate_policy_rules`
 - **UI**: **Policies -> Test Rules** dialog and **Repository Overrides -> Conditional Policy Rules** editor.
 
 ## 2. OpenTelemetry Tracing, SLO Histograms & Streaming SIEM Export
@@ -54,7 +54,7 @@ When enabled, MergeRail propagates W3C `traceparent` / `tracestate` headers acro
 
 - **HTTP API**: `GET /api/v1/audit-logs/export?format=jsonl|csv&since=...&until=...` (streams rows with `Content-Disposition: attachment`).
 - **CLI**: `mergerail audit export --format jsonl --since 2026-04-01T00:00:00Z --out audit.jsonl`
-- **MCP**: `export_security_audit_logs`
+- **MCP**: `mq_export_audit_logs`
 - **UI**: **Security Audit -> Export JSONL / Export CSV** toolbar actions.
 
 ## 3. Cron Encrypted Offsite Backups & Verified Restore
@@ -79,21 +79,21 @@ MergeRail encrypts backup archives client-side using **AES-256-GCM envelope encr
 
 - **HTTP API**: `GET /api/v1/system/backups/offsite`, `POST /api/v1/system/backups/offsite/push`, `POST /api/v1/system/backups/offsite/restore`
 - **CLI**: `mergerail backup offsite list`, `mergerail backup offsite push`, `mergerail backup offsite restore --key <key> --verify-only`
-- **MCP**: `list_offsite_backups`, `push_offsite_backup`, `restore_offsite_backup`
+- **MCP**: `mq_list_offsite_backups`, `mq_push_offsite_backup`, `mq_restore_offsite_backup`
 - **UI**: **Settings -> Maintenance -> Encrypted Offsite Backups**
 
 ## 4. High Availability: Single-Writer Fencing Leases & Optional PostgreSQL Store
 
 ### Single-Writer Fencing (`instance_leases`)
 
-Migration `025_instance_leases_and_p2.sql` adds the `instance_leases` table (`lease_key`, `holder_id`, `fencing_token`, `expires_at`, `updated_at`). When the scheduler engine starts, each replica acquires or renews the `scheduler:primary` lease with a monotonic `fencing_token` (TTL configured via `MERGERAIL_STORAGE_LEASE_TTL_SEC`, default `30`s). Standby replicas automatically skip reconcile ticks until the leader expires, enabling safe active-passive failover.
+Migration `025_instance_leases_and_p2.sql` adds the `instance_leases` table (`lease_key`, `holder_id`, `fencing_token`, `expires_at`, `updated_at`). When the scheduler engine starts, each replica acquires or renews the `scheduler:leader` lease with a monotonic `fencing_token` (TTL configured via `MERGERAIL_LEASE_TTL_SEC`, default `30`s). Standby replicas automatically skip reconcile ticks until the leader expires, enabling safe active-passive failover.
 
 ### Optional PostgreSQL HA Store
 
 SQLite remains the default zero-dependency single-binary store. For multi-replica HA deployments, opt into PostgreSQL:
 
 - `MERGERAIL_STORAGE_DRIVER=postgres`
-- `MERGERAIL_STORAGE_POSTGRES_DSN=postgres://user:pass@host:5432/mergerail?sslmode=require`
+- `MERGERAIL_POSTGRES_DSN=postgres://user:pass@host:5432/mergerail?sslmode=require`
 
 Run PostgreSQL integration tests by exporting `MERGERAIL_TEST_POSTGRES_DSN` before running `go test -race ./internal/store/postgres/...`.
 
@@ -114,7 +114,7 @@ Per-channel `config` supports:
 
 - **Slack**: `POST /api/v1/chatops/slack/interactions` (verifies `X-Slack-Request-Timestamp` + `X-Slack-Signature` HMAC-SHA256 `v0=...` with replay window).
 - **Feishu / Lark**: `POST /api/v1/chatops/feishu/interactions` (verifies `X-Lark-Request-Timestamp` + `X-Lark-Request-Nonce` + `X-Lark-Signature` SHA-256 and supports URL challenge handshake).
-- **Status**: `GET /api/v1/chatops/status`, CLI `mergerail notify chatops-status`, MCP `get_chatops_status`, UI **Settings -> Notifications -> Two-Way ChatOps**.
+- **Status**: `GET /api/v1/chatops/status`, CLI `mergerail notify chatops-status`, MCP `mq_get_chatops_status`, UI **Settings -> Notifications -> Two-Way ChatOps**.
 
 Configure via:
 

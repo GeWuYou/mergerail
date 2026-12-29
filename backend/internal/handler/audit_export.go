@@ -12,10 +12,28 @@ import (
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/pagination"
 	"github.com/GeWuYou/mergerail/internal/store"
 )
 
-const auditExportBatchSize = 500
+const (
+	auditExportBatchSize     = 500
+	auditExportBatchDeadline = 30 * time.Second
+)
+
+// sanitizeCSVCell neutralizes spreadsheet formula injection (CSV injection)
+// by prefixing a single quote when a cell begins with =, +, -, @, tab, or CR.
+func sanitizeCSVCell(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	default:
+		return s
+	}
+}
 
 type streamingAuditExportResponse struct {
 	ctx      context.Context
@@ -26,6 +44,10 @@ type streamingAuditExportResponse struct {
 }
 
 func (r streamingAuditExportResponse) VisitExportSecurityAuditLogsResponse(w http.ResponseWriter) error {
+	// Clear http.Server.WriteTimeout for potentially large SIEM exports and refresh per-batch deadlines.
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
+
 	if r.format == "csv" {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	} else {
@@ -37,12 +59,12 @@ func (r streamingAuditExportResponse) VisitExportSecurityAuditLogsResponse(w htt
 
 	flusher, _ := w.(http.Flusher)
 	if r.format == "csv" {
-		return r.streamCSV(w, flusher)
+		return r.streamCSV(w, rc, flusher)
 	}
-	return r.streamJSONL(w, flusher)
+	return r.streamJSONL(w, rc, flusher)
 }
 
-func (r streamingAuditExportResponse) streamJSONL(w http.ResponseWriter, flusher http.Flusher) error {
+func (r streamingAuditExportResponse) streamJSONL(w http.ResponseWriter, rc *http.ResponseController, flusher http.Flusher) error {
 	enc := json.NewEncoder(w)
 	filter := r.filter
 	filter.Limit = auditExportBatchSize
@@ -58,6 +80,7 @@ func (r streamingAuditExportResponse) streamJSONL(w http.ResponseWriter, flusher
 		if hasMore {
 			items = items[:auditExportBatchSize]
 		}
+		_ = rc.SetWriteDeadline(time.Now().Add(auditExportBatchDeadline))
 		for _, rec := range items {
 			if err := enc.Encode(rec); err != nil {
 				return err
@@ -70,13 +93,14 @@ func (r streamingAuditExportResponse) streamJSONL(w http.ResponseWriter, flusher
 			return nil
 		}
 		last := items[len(items)-1]
-		filter.CursorCreatedAt = last.CreatedAt.UTC().Format(time.RFC3339Nano)
+		filter.CursorCreatedAt = pagination.FormatCursorTime(last.CreatedAt)
 		filter.CursorID = last.ID
 	}
 }
 
-func (r streamingAuditExportResponse) streamCSV(w http.ResponseWriter, flusher http.Flusher) error {
+func (r streamingAuditExportResponse) streamCSV(w http.ResponseWriter, rc *http.ResponseController, flusher http.Flusher) error {
 	cw := csv.NewWriter(w)
+	_ = rc.SetWriteDeadline(time.Now().Add(auditExportBatchDeadline))
 	if err := cw.Write([]string{
 		"id", "created_at", "category", "action", "result",
 		"actor_type", "actor_id", "actor_name", "target_type", "target_id",
@@ -98,22 +122,23 @@ func (r streamingAuditExportResponse) streamCSV(w http.ResponseWriter, flusher h
 		if hasMore {
 			items = items[:auditExportBatchSize]
 		}
+		_ = rc.SetWriteDeadline(time.Now().Add(auditExportBatchDeadline))
 		for _, rec := range items {
 			if err := cw.Write([]string{
-				rec.ID,
+				sanitizeCSVCell(rec.ID),
 				rec.CreatedAt.UTC().Format(time.RFC3339Nano),
-				string(rec.Category),
-				string(rec.Action),
-				string(rec.Result),
-				string(rec.ActorType),
-				rec.ActorID,
-				rec.ActorName,
-				rec.TargetType,
-				rec.TargetID,
-				rec.IPAddress,
-				rec.RequestID,
-				rec.Summary,
-				rec.MetadataJSON,
+				sanitizeCSVCell(string(rec.Category)),
+				sanitizeCSVCell(string(rec.Action)),
+				sanitizeCSVCell(string(rec.Result)),
+				sanitizeCSVCell(string(rec.ActorType)),
+				sanitizeCSVCell(rec.ActorID),
+				sanitizeCSVCell(rec.ActorName),
+				sanitizeCSVCell(rec.TargetType),
+				sanitizeCSVCell(rec.TargetID),
+				sanitizeCSVCell(rec.IPAddress),
+				sanitizeCSVCell(rec.RequestID),
+				sanitizeCSVCell(rec.Summary),
+				sanitizeCSVCell(rec.MetadataJSON),
 			}); err != nil {
 				return err
 			}
@@ -129,14 +154,14 @@ func (r streamingAuditExportResponse) streamCSV(w http.ResponseWriter, flusher h
 			return nil
 		}
 		last := items[len(items)-1]
-		filter.CursorCreatedAt = last.CreatedAt.UTC().Format(time.RFC3339Nano)
+		filter.CursorCreatedAt = pagination.FormatCursorTime(last.CreatedAt)
 		filter.CursorID = last.ID
 	}
 }
 
 // ExportSecurityAuditLogs streams filtered security & admin audit logs in SIEM-ready JSONL or CSV format.
 func (s *Server) ExportSecurityAuditLogs(ctx context.Context, request generated.ExportSecurityAuditLogsRequestObject) (generated.ExportSecurityAuditLogsResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapUsersManage)
+	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {
 		if isErr(err, domain.ErrForbidden) {
 			return generated.ExportSecurityAuditLogs403JSONResponse(buildErrorResponse(requestContext(ctx), "forbidden", err.Error())), nil

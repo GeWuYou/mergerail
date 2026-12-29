@@ -239,10 +239,49 @@ func (s *Store) TouchOAuthClient(ctx context.Context, clientID string, at time.T
 	return err
 }
 
-// PruneOAuthClients deletes stale OAuth clients older than before.
-func (s *Store) PruneOAuthClients(ctx context.Context, before time.Time, _ int) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM oauth_clients WHERE last_used_at < $1`, formatTime(before))
-	return err
+// PruneOAuthClients deletes stale OAuth clients older than before and enforces the maxKeep cap,
+// preferring to evict clients without active or recent authorization requests first.
+func (s *Store) PruneOAuthClients(ctx context.Context, before time.Time, maxKeep int) error {
+	now := time.Now().UTC()
+	if !before.IsZero() {
+		if _, err := s.db.ExecContext(ctx, `
+			DELETE FROM oauth_clients
+			WHERE last_used_at < $1
+			  AND NOT EXISTS (
+				SELECT 1 FROM cli_auth_requests r
+				WHERE r.oauth_client_id = oauth_clients.client_id
+				  AND r.status IN ('pending', 'approved')
+				  AND r.expires_at > $2
+			  )`, formatTime(before.UTC()), formatTime(now)); err != nil {
+			return err
+		}
+	}
+	if maxKeep > 0 {
+		recentCutoff := before.UTC()
+		if recentCutoff.IsZero() {
+			recentCutoff = now.Add(-24 * time.Hour)
+		}
+		if _, err := s.db.ExecContext(ctx, `
+			DELETE FROM oauth_clients
+			WHERE client_id NOT IN (
+				SELECT c.client_id
+				FROM oauth_clients c
+				ORDER BY
+					CASE WHEN EXISTS (
+						SELECT 1 FROM cli_auth_requests r
+						WHERE r.oauth_client_id = c.client_id
+						  AND (
+							(r.status IN ('pending', 'approved') AND r.expires_at > $1)
+							OR r.created_at >= $2
+						  )
+					) THEN 1 ELSE 0 END DESC,
+					c.last_used_at DESC
+				LIMIT $3
+			)`, formatTime(now), formatTime(recentCutoff), maxKeep); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // CreatePasskey inserts a WebAuthn passkey credential.

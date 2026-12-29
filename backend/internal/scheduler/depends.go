@@ -206,10 +206,11 @@ func findCycleFrom(start int, itemByPR map[int]domain.QueueItem) []int {
 	return dfs(start)
 }
 
-// reconcileDependencies symmetrically enforces Depends-On transitions:
-//   - WAITING_DEP -> QUEUED once all dependencies merge
-//   - QUEUED -> WAITING_DEP if newly parsed dependencies are unmerged
-//   - Ejects cleanly with actionable LastError on dependency cycles, closed-unmerged PRs, or 404 PRs
+// reconcileDependencies symmetrically enforces both local and cross-repo Depends-On transitions
+// in a single pass per PR so items never flap between WAITING_DEP and QUEUED across ticks:
+//   - WAITING_DEP -> QUEUED once ALL local and cross-repo dependencies merge
+//   - QUEUED -> WAITING_DEP if any local or cross-repo dependency is unmerged
+//   - Ejects cleanly with actionable LastError on local/cross-repo cycles, closed-unmerged PRs, or 404 PRs
 func (e *Engine) reconcileDependencies(
 	ctx context.Context,
 	owner, repo string,
@@ -217,7 +218,20 @@ func (e *Engine) reconcileDependencies(
 	prByNum map[int]forge.PullRequest,
 	itemByPR map[int]domain.QueueItem,
 ) {
-	cycleReasons := detectDependencyCycles(itemByPR)
+	fullName := owner + "/" + repo
+	crossDepsByPR := e.persistCrossRepoDependencies(ctx, fullName, prByNum, itemByPR)
+	localCycleReasons := detectDependencyCycles(itemByPR)
+
+	var crossCycleReasons map[string]string
+	if len(crossDepsByPR) > 0 {
+		if allCrossDeps, err := e.store.ListAllCrossRepoDependencies(ctx); err != nil {
+			e.logger.Warn("list all cross-repo dependencies failed", "repo", fullName, "error", err)
+		} else {
+			allOpenItems, _ := e.store.ListOpenQueueItems(ctx)
+			crossCycleReasons = DetectCrossRepoDependencyCycles(allCrossDeps, allOpenItems)
+		}
+	}
+
 	prNums := make([]int, 0, len(itemByPR))
 	for prNum := range itemByPR {
 		prNums = append(prNums, prNum)
@@ -225,31 +239,58 @@ func (e *Engine) reconcileDependencies(
 	sort.Ints(prNums)
 
 	for _, prNum := range prNums {
-		it, ok := itemByPR[prNum]
-		if !ok || (it.State != domain.StateWaitingDep && it.State != domain.StateQueued) {
-			continue
-		}
-		if reason, inCycle := cycleReasons[prNum]; inCycle {
-			e.eject(ctx, owner, repo, eff, it, domain.EjectOther, reason, "")
-			delete(itemByPR, prNum)
-			continue
-		}
-		status, reason := e.evaluateDependencies(ctx, owner, repo, it.DependsOn, prByNum)
-		switch status {
-		case depDeadlocked:
-			e.eject(ctx, owner, repo, eff, it, domain.EjectOther, reason, "")
-			delete(itemByPR, prNum)
-		case depAllMerged:
-			if it.State == domain.StateWaitingDep {
-				clearItemLastError(&it)
-				e.transitionLocalized(ctx, &it, domain.StateQueued, domain.QueueEventDependenciesSatisfied, "All Depends-On pull requests merged", "event_msg.dependencies_satisfied", nil)
-				itemByPR[prNum] = it
+		e.reconcileSingleItemDeps(ctx, owner, repo, fullName, eff, prNum, prByNum, itemByPR, crossDepsByPR, localCycleReasons, crossCycleReasons)
+	}
+}
+
+func (e *Engine) reconcileSingleItemDeps(
+	ctx context.Context,
+	owner, repo, fullName string,
+	eff domain.EffectivePolicy,
+	prNum int,
+	prByNum map[int]forge.PullRequest,
+	itemByPR map[int]domain.QueueItem,
+	crossDepsByPR map[int][]domain.CrossRepoDependency,
+	localCycleReasons map[int]string,
+	crossCycleReasons map[string]string,
+) {
+	it, ok := itemByPR[prNum]
+	if !ok || (it.State != domain.StateWaitingDep && it.State != domain.StateQueued) {
+		return
+	}
+	if reason, inCycle := localCycleReasons[prNum]; inCycle {
+		e.eject(ctx, owner, repo, eff, it, domain.EjectOther, reason, "")
+		delete(itemByPR, prNum)
+		return
+	}
+	if reason, inCycle := crossCycleReasons[depNodeKey(fullName, prNum)]; inCycle {
+		e.eject(ctx, owner, repo, eff, it, domain.EjectOther, reason, "")
+		delete(itemByPR, prNum)
+		return
+	}
+
+	localStatus, localReason := e.evaluateDependencies(ctx, owner, repo, it.DependsOn, prByNum)
+	crossStatus, crossReason := e.evaluateCrossRepoDeps(ctx, crossDepsByPR[prNum])
+
+	switch {
+	case localStatus == depDeadlocked:
+		e.eject(ctx, owner, repo, eff, it, domain.EjectOther, localReason, "")
+		delete(itemByPR, prNum)
+	case crossStatus == depDeadlocked:
+		e.eject(ctx, owner, repo, eff, it, domain.EjectOther, crossReason, "")
+		delete(itemByPR, prNum)
+	case localStatus == depWaiting || crossStatus == depWaiting:
+		if it.State == domain.StateQueued {
+			msg := "PR dependencies changed; waiting for Depends-On pull requests"
+			if localStatus != depWaiting {
+				msg = "Waiting on cross-repo Depends-On pull requests"
 			}
-		case depWaiting:
-			if it.State == domain.StateQueued {
-				e.transitionLocalized(ctx, &it, domain.StateWaitingDep, domain.QueueEventDependenciesChanged, "PR dependencies changed; waiting for Depends-On pull requests", "event_msg.dependencies_changed", nil)
-				itemByPR[prNum] = it
-			}
+			e.transitionLocalized(ctx, &it, domain.StateWaitingDep, domain.QueueEventDependenciesChanged, msg, "event_msg.dependencies_changed", nil)
+			itemByPR[prNum] = it
 		}
+	case it.State == domain.StateWaitingDep:
+		clearItemLastError(&it)
+		e.transitionLocalized(ctx, &it, domain.StateQueued, domain.QueueEventDependenciesSatisfied, "All Depends-On pull requests merged", "event_msg.dependencies_satisfied", nil)
+		itemByPR[prNum] = it
 	}
 }

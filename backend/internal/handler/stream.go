@@ -15,8 +15,9 @@ import (
 )
 
 type streamTopicCapability struct {
-	topic realtime.Topic
-	cap   auth.Capability
+	topic      realtime.Topic
+	cap        auth.Capability
+	globalOnly bool
 }
 
 // streamTopicCapabilities maps each SSE invalidation topic to the RBAC read capability required to observe it (R1).
@@ -24,12 +25,12 @@ var streamTopicCapabilities = []streamTopicCapability{
 	{topic: realtime.TopicOverview, cap: auth.CapDashboardRead},
 	{topic: realtime.TopicQueues, cap: auth.CapQueuesRead},
 	{topic: realtime.TopicEvents, cap: auth.CapEventsRead},
-	{topic: realtime.TopicAudit, cap: auth.CapUsersManage},
+	{topic: realtime.TopicAudit, cap: auth.CapUsersManage, globalOnly: true},
 	{topic: realtime.TopicAnalytics, cap: auth.CapDashboardRead},
 	{topic: realtime.TopicRepos, cap: auth.CapReposRead},
 	{topic: realtime.TopicPolicies, cap: auth.CapPoliciesRead},
-	{topic: realtime.TopicSettings, cap: auth.CapUsersManage},
-	{topic: realtime.TopicAccess, cap: auth.CapUsersManage},
+	{topic: realtime.TopicSettings, cap: auth.CapUsersManage, globalOnly: true},
+	{topic: realtime.TopicAccess, cap: auth.CapUsersManage, globalOnly: true},
 	{topic: realtime.TopicUpdate, cap: auth.CapDashboardRead},
 }
 
@@ -51,6 +52,9 @@ func allowedTopicsForActor(actor *auth.Actor) (map[realtime.Topic]bool, []realti
 	allowed := make(map[realtime.Topic]bool, len(streamTopicCapabilities))
 	list := make([]realtime.Topic, 0, len(streamTopicCapabilities))
 	for _, entry := range streamTopicCapabilities {
+		if entry.globalOnly && (actor == nil || len(actor.AllowedRepos) > 0) {
+			continue
+		}
 		if auth.Authorize(actor, entry.cap) == nil {
 			allowed[entry.topic] = true
 			list = append(list, entry.topic)

@@ -60,28 +60,24 @@ export function SpeculativeTrainGraph({
               {idx > 0 && <ArrowRight className="h-4 w-4 text-[var(--app-fg-faint)] shrink-0" aria-hidden="true" />}
               <div className="w-56 rounded-lg border border-[var(--app-primary-border)] bg-[var(--app-surface-muted)]/40 p-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-1.5">
-                  <Badge variant={batchStateTone(batch.state)} className="font-mono text-[10px]">
+                  <Badge variant={batchStateTone(batch.state)} className="font-mono text-xs">
                     {t.p1.queues.trainSlot.replace('{pos}', String(batch.train_position ?? idx))}
                   </Badge>
-                  <span className="font-mono text-[10px] text-[var(--app-fg-faint)]">
-                    {formatCandidateRef(batch.id)}
-                  </span>
+                  <span className="font-mono text-xs text-[var(--app-fg-faint)]">{formatCandidateRef(batch.id)}</span>
                 </div>
-                <div className="flex flex-wrap items-center gap-1 text-[11px]">
-                  <Badge variant="neutral" className="font-mono text-[10px]">
-                    {batch.state}
+                <div className="flex flex-wrap items-center gap-1 text-xs">
+                  <Badge variant="neutral" className="text-xs">
+                    {t.queues.batchStateLabels[batch.state] ?? batch.state}
                   </Badge>
                   {batch.lane && (
-                    <Badge variant="info" className="font-mono text-[10px]">
+                    <Badge variant="info" className="font-mono text-xs">
                       {batch.lane}
                     </Badge>
                   )}
-                  <span className="font-mono text-[10px] text-[var(--app-fg-faint)]">
-                    {shortSha(batch.batch_head_sha)}
-                  </span>
+                  <span className="font-mono text-xs text-[var(--app-fg-faint)]">{shortSha(batch.batch_head_sha)}</span>
                 </div>
                 {batch.parent_batch_id && (
-                  <div className="text-[10px] font-mono text-[var(--app-fg-muted)] truncate">
+                  <div className="text-xs font-mono text-[var(--app-fg-muted)] truncate">
                     {t.p1.queues.trainParent.replace('{ref}', formatCandidateRef(batch.parent_batch_id))}
                   </div>
                 )}
@@ -92,7 +88,7 @@ export function SpeculativeTrainGraph({
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-6 px-1.5 font-mono text-[11px]"
+                      className="h-6 px-1.5 font-mono text-xs"
                       onClick={() => onInspectPR(repo, pr)}
                     >
                       #{pr}
@@ -104,7 +100,7 @@ export function SpeculativeTrainGraph({
                       target="_blank"
                       rel="noreferrer"
                       aria-label={t.queues.batchPRLink.replace('{pr}', String(batch.batch_pr_number))}
-                      className="inline-flex h-6 items-center gap-0.5 rounded-md px-1 text-[10px] text-[var(--app-primary-text)] hover:underline"
+                      className="inline-flex h-6 items-center gap-0.5 rounded-md px-1 text-xs text-[var(--app-primary-text)] hover:underline"
                     >
                       <ExternalLink className="h-3 w-3" />
                     </a>
@@ -162,21 +158,21 @@ export function BisectTree({
             >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5">
-                  <Badge variant="warning" className="text-[10px]">
+                  <Badge variant="warning" className="text-xs">
                     {sideLabel}
                   </Badge>
                   {node.bisect_depth !== undefined && (
-                    <span className="font-mono text-[10px] text-[var(--app-fg-faint)]">
+                    <span className="font-mono text-xs text-[var(--app-fg-faint)]">
                       {t.p1.queues.bisectDepth.replace('{depth}', String(node.bisect_depth))}
                     </span>
                   )}
                 </div>
-                <Badge variant={batchStateTone(node.state)} className="font-mono text-[10px]">
-                  {node.state}
+                <Badge variant={batchStateTone(node.state)} className="text-xs">
+                  {t.queues.batchStateLabels[node.state] ?? node.state}
                 </Badge>
               </div>
               {node.bisect_parent_id && (
-                <div className="text-[10px] font-mono text-[var(--app-fg-muted)]">
+                <div className="text-xs font-mono text-[var(--app-fg-muted)]">
                   {t.p1.queues.trainParent.replace('{ref}', formatCandidateRef(node.bisect_parent_id))}
                 </div>
               )}
@@ -187,7 +183,7 @@ export function BisectTree({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-6 px-1.5 font-mono text-[11px]"
+                    className="h-6 px-1.5 font-mono text-xs"
                     onClick={() => onInspectPR(repo, pr)}
                   >
                     #{pr}
@@ -262,8 +258,8 @@ export function QueueDependencyGraph({
                     .replace('{ref}', stack.id.slice(0, 8))
                     .replace('{branch}', stack.root_base_branch)}
                 </span>
-                <Badge variant="info" className="font-mono text-[10px]">
-                  {stack.state}
+                <Badge variant="info" className="text-xs">
+                  {t.queues.stackStateLabels[stack.state as keyof typeof t.queues.stackStateLabels] ?? stack.state}
                 </Badge>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -274,7 +270,7 @@ export function QueueDependencyGraph({
                       type="button"
                       size="sm"
                       variant={pr === stack.tip_pr_number ? 'secondary' : 'outline'}
-                      className="h-6 px-1.5 font-mono text-[11px]"
+                      className="h-6 px-1.5 font-mono text-xs"
                       onClick={() => onInspectPR(repo, pr)}
                     >
                       #{pr}
@@ -293,7 +289,7 @@ export function QueueDependencyGraph({
                   type="button"
                   onClick={() => onInspectPR(repo, edge.from)}
                   className={cn(
-                    'inline-flex items-center gap-1 rounded-lg border border-[var(--app-warning-border)] bg-[var(--app-surface)] px-2 py-1 font-mono text-xs text-[var(--app-fg)] hover:bg-[var(--app-surface-hover)] cursor-pointer transition-colors',
+                    'inline-flex items-center gap-1 rounded-lg border border-[var(--app-warning-border)] bg-[var(--app-surface)] px-2 py-1 font-mono text-xs text-[var(--app-fg)] hover:bg-[var(--app-surface-hover)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
                   )}
                 >
                   <span>

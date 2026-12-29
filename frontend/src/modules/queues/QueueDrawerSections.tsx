@@ -36,7 +36,7 @@ export function PoolSaturationCard({
         />
       </div>
       {queueWaitSec !== undefined && queueWaitSec > 0 && (
-        <div className="text-[11px] text-[var(--app-fg-muted)] tabular-nums">{formatDuration(queueWaitSec)}</div>
+        <div className="text-xs text-[var(--app-fg-muted)] tabular-nums">{formatDuration(queueWaitSec)}</div>
       )}
     </section>
   )
@@ -55,7 +55,7 @@ export function NextActionCtaCard({
   return (
     <div className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-primary-soft)]/35 p-3 flex flex-wrap items-center justify-between gap-2.5">
       <div className="space-y-0.5 min-w-0">
-        <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--app-primary-text)]">
+        <div className="text-xs font-semibold uppercase tracking-wide text-[var(--app-primary-text)]">
           {t.p1.queues.nextActionCta}
         </div>
         <p className="text-xs text-[var(--app-fg)] m-0">{label}</p>
@@ -89,7 +89,7 @@ export function DiagnosticEvidenceSection({
               {resolveLocalizedMessage(ev.message_key, ev.message_params, ev.message, locale)}
             </p>
             {ev.observed_at && (
-              <time className="block text-[11px] text-[var(--app-fg-faint)]" dateTime={ev.observed_at}>
+              <time className="block text-xs text-[var(--app-fg-faint)]" dateTime={ev.observed_at}>
                 {formatDateTime(ev.observed_at, locale)}
               </time>
             )}

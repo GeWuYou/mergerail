@@ -44,9 +44,11 @@ func HashFilters(normalized any) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// FormatCursorTime formats a timestamp consistently with SQLite RFC3339Nano storage.
+const fixedCursorTimeLayout = "2006-01-02T15:04:05.000000000Z"
+
+// FormatCursorTime formats a timestamp consistently with fixed-width UTC RFC3339Nano storage.
 func FormatCursorTime(t time.Time) string {
-	return t.UTC().Format(time.RFC3339Nano)
+	return t.UTC().Format(fixedCursorTimeLayout)
 }
 
 // EncodeCursor creates an opaque base64url + HMAC-SHA256 cursor bound to scope and filterHash.
@@ -99,14 +101,15 @@ func DecodeCursor(secret []byte, rawCursor, expectedScope, expectedFilterHash st
 	if payload.V != cursorVersion || payload.CreatedAt == "" || !businessid.Valid(payload.ID) {
 		return CursorPosition{}, ErrInvalidCursor
 	}
-	if _, err := time.Parse(time.RFC3339Nano, payload.CreatedAt); err != nil {
+	parsedTime, err := time.Parse(time.RFC3339Nano, payload.CreatedAt)
+	if err != nil {
 		return CursorPosition{}, ErrInvalidCursor
 	}
 	if payload.Scope != expectedScope || payload.FilterHash != expectedFilterHash {
 		return CursorPosition{}, ErrCursorFilterMismatch
 	}
 	return CursorPosition{
-		CreatedAt: payload.CreatedAt,
+		CreatedAt: FormatCursorTime(parsedTime),
 		ID:        payload.ID,
 	}, nil
 }

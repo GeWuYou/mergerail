@@ -161,13 +161,14 @@ func runQueuesHistory(ctx context.Context, cli *railclient.Client, opts globalOp
 	fs.SetOutput(stderr)
 	repo := fs.String("repo", "", "Filter owner/repo")
 	state := fs.String("state", "", "Filter MERGED|EJECTED|REMOVED")
+	ejectCategory := fs.String("eject-category", "", "Filter eject category (ci_failed|conflict|ci_timeout|ci_missing|active_push|manual|update_failed|merge_rejected|other)")
 	limit := fs.Int("limit", 25, "Limit")
 	offset := fs.Int("offset", 0, "Pagination offset")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
 	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
-	res, err := cli.ListQueueHistory(ctx, *repo, *state, *limit, *offset)
+	res, err := cli.ListQueueHistory(ctx, *repo, *state, *ejectCategory, *limit, *offset)
 	if err != nil {
 		return err
 	}

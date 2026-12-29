@@ -25,11 +25,12 @@ type EventFilter struct {
 
 // HistoryFilter filters paginated completed queue item history queries.
 type HistoryFilter struct {
-	RepoFullName string
-	AllowedRepos []string
-	State        string
-	Limit        int
-	Offset       int
+	RepoFullName  string
+	AllowedRepos  []string
+	State         string
+	EjectCategory string
+	Limit         int
+	Offset        int
 }
 
 // QueueDiagnosticSnapshot combines local facts for one queue item at one SQLite read point.

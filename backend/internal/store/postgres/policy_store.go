@@ -37,6 +37,15 @@ func (s *Store) GetGlobalPolicy(ctx context.Context) (domain.GlobalPolicy, error
 	if strings.TrimSpace(p.EnrollmentMode) == "" {
 		p.EnrollmentMode = "label"
 	}
+	if p.HoldLabels == nil {
+		p.HoldLabels = []string{}
+	}
+	if p.BotAuthors == nil {
+		p.BotAuthors = []string{}
+	}
+	if p.AuthorPriorityWeights == nil {
+		p.AuthorPriorityWeights = map[string]int{}
+	}
 	p.Version = version
 	p.UpdatedAt = parseTime(updatedAt)
 	return p, nil
@@ -207,25 +216,41 @@ func (s *Store) GetRepoOverride(ctx context.Context, repoFullName string) (*doma
 	return &o, nil
 }
 
-// UpsertRepoOverride validates and saves one repository policy override.
+// UpsertRepoOverride validates and saves one repository policy override, normalizing
+// repo_full_name via lower() so mixed-case writes never create duplicate rows.
 func (s *Store) UpsertRepoOverride(ctx context.Context, override domain.RepoOverride) (domain.RepoOverride, error) {
 	if err := override.Validate(); err != nil {
 		return domain.RepoOverride{}, err
 	}
+	normRepo := strings.ToLower(strings.TrimSpace(override.RepoFullName))
+	override.RepoFullName = normRepo
 	override.UpdatedAt = time.Now().UTC()
 	raw, err := json.Marshal(override)
 	if err != nil {
 		return domain.RepoOverride{}, err
 	}
-	_, err = s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.RepoOverride{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM repo_overrides WHERE lower(repo_full_name) = $1 AND repo_full_name != $1`, normRepo); err != nil {
+		return domain.RepoOverride{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO repo_overrides (repo_full_name, paused, override_json, updated_at)
 		VALUES ($1, $2, $3, $4)
 		ON CONFLICT (repo_full_name) DO UPDATE SET
 			paused = EXCLUDED.paused,
 			override_json = EXCLUDED.override_json,
 			updated_at = EXCLUDED.updated_at`,
-		override.RepoFullName, override.Paused, string(raw), formatTime(override.UpdatedAt))
-	return override, err
+		normRepo, override.Paused, string(raw), formatTime(override.UpdatedAt)); err != nil {
+		return domain.RepoOverride{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.RepoOverride{}, err
+	}
+	return override, nil
 }
 
 // DeleteRepoOverride removes a repository policy override.

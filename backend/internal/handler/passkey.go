@@ -116,7 +116,7 @@ func (s *Server) ListPasskeys(ctx context.Context, _ generated.ListPasskeysReque
 		return nil, err
 	}
 	filterUserID := actor.UserID
-	if auth.Authorize(actor, auth.CapUsersManage) == nil {
+	if hasGlobalCapability(actor, auth.CapUsersManage) {
 		filterUserID = ""
 	}
 	items, err := s.store.ListPasskeys(reqCtx, filterUserID)
@@ -211,7 +211,7 @@ func (s *Server) RenamePasskey(ctx context.Context, request generated.RenamePass
 	if !businessid.Valid(request.ID) {
 		return nil, domain.ErrNotFound
 	}
-	isAdmin := auth.Authorize(actor, auth.CapUsersManage) == nil
+	isAdmin := hasGlobalCapability(actor, auth.CapUsersManage)
 	if !isAdmin && auth.IsNonInteractiveActor(actor) {
 		return nil, fmt.Errorf("%w: renaming passkeys requires an interactive web session or users.manage capability", domain.ErrForbidden)
 	}
@@ -245,7 +245,7 @@ func (s *Server) DeletePasskey(ctx context.Context, request generated.DeletePass
 	if !businessid.Valid(request.ID) {
 		return nil, domain.ErrNotFound
 	}
-	isAdmin := auth.Authorize(actor, auth.CapUsersManage) == nil
+	isAdmin := hasGlobalCapability(actor, auth.CapUsersManage)
 	if !isAdmin && auth.IsNonInteractiveActor(actor) {
 		return nil, fmt.Errorf("%w: deleting passkeys requires an interactive web session or users.manage capability", domain.ErrForbidden)
 	}

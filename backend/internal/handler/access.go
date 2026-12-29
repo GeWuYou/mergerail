@@ -15,7 +15,7 @@ import (
 // ListUsers lists all console user accounts for administrators.
 func (s *Server) ListUsers(ctx context.Context, _ generated.ListUsersRequestObject) (generated.ListUsersResponseObject, error) {
 	ctx = requestContext(ctx)
-	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
+	if _, err := s.authorizeGlobal(ctx, auth.CapUsersManage); err != nil {
 		return nil, err
 	}
 	users, err := s.store.ListUsers(ctx)
@@ -75,8 +75,8 @@ func (s *Server) ListAuthSessions(ctx context.Context, _ generated.ListAuthSessi
 		return nil, err
 	}
 	filterUserID := actor.UserID
-	if auth.Authorize(actor, auth.CapUsersManage) == nil {
-		filterUserID = "" // admins can inspect all active sessions
+	if hasGlobalCapability(actor, auth.CapUsersManage) {
+		filterUserID = "" // unscoped admins can inspect all active sessions
 	}
 	sessions, err := s.store.ListActiveAuthSessions(ctx, filterUserID)
 	if err != nil {
@@ -126,7 +126,7 @@ func (s *Server) RevokeAuthSession(ctx context.Context, request generated.Revoke
 	if err != nil {
 		return nil, err
 	}
-	isAdmin := auth.Authorize(actor, auth.CapUsersManage) == nil
+	isAdmin := hasGlobalCapability(actor, auth.CapUsersManage)
 	if !isAdmin {
 		if auth.IsNonInteractiveActor(actor) {
 			return nil, fmt.Errorf("%w: revoking sessions requires an interactive web session or users.manage capability", domain.ErrForbidden)
@@ -175,7 +175,7 @@ func (s *Server) ListAPITokens(ctx context.Context, _ generated.ListAPITokensReq
 		return nil, err
 	}
 	filterUserID := actor.UserID
-	if auth.Authorize(actor, auth.CapUsersManage) == nil {
+	if hasGlobalCapability(actor, auth.CapUsersManage) {
 		filterUserID = ""
 	}
 	tokens, err := s.store.ListAPITokens(ctx, filterUserID)
@@ -282,7 +282,7 @@ func (s *Server) RevokeAPIToken(ctx context.Context, request generated.RevokeAPI
 	if !businessid.Valid(request.ID) {
 		return nil, domain.ErrNotFound
 	}
-	isAdmin := auth.Authorize(actor, auth.CapUsersManage) == nil
+	isAdmin := hasGlobalCapability(actor, auth.CapUsersManage)
 	if !isAdmin && auth.IsNonInteractiveActor(actor) {
 		return nil, fmt.Errorf("%w: revoking API tokens requires an interactive web session or users.manage capability", domain.ErrForbidden)
 	}
@@ -300,6 +300,10 @@ func (s *Server) RevokeAPIToken(ctx context.Context, request generated.RevokeAPI
 		MetadataJSON:  auth.MarshalAuditMetadata(map[string]any{"token_id": request.ID, "by_admin": isAdmin}),
 	})
 	return generated.RevokeAPIToken200JSONResponse{Ok: true, Message: "api token revoked"}, nil
+}
+
+func hasGlobalCapability(actor *auth.Actor, required auth.Capability) bool {
+	return actor != nil && len(actor.AllowedRepos) == 0 && auth.Authorize(actor, required) == nil
 }
 
 func (s *Server) toUserProfileDTO(u domain.User) generated.UserProfile {

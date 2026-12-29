@@ -151,6 +151,10 @@ func metricsEndpointHandler(apiServer *handler.Server, errorWriter *httpresponse
 			errorWriter.WriteError(c, http.StatusForbidden, "forbidden", "metrics.read capability required")
 			return
 		}
+		if len(actor.AllowedRepos) > 0 {
+			errorWriter.WriteError(c, http.StatusForbidden, "forbidden", "repo-scoped credential cannot access instance-global metrics")
+			return
+		}
 		next(c)
 	}
 }

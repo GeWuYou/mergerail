@@ -94,8 +94,11 @@ func matchCodeownersPattern(rawPattern, file string) bool {
 	if pat == "" {
 		return false
 	}
-	if pat == "*" || pat == "**" || pat == "/*" {
+	if pat == "*" || pat == "**" {
 		return true
+	}
+	if pat == "/*" {
+		return !strings.Contains(file, "/")
 	}
 	anchored := strings.HasPrefix(pat, "/")
 	dirOnly := strings.HasSuffix(pat, "/")

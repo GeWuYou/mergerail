@@ -14,6 +14,7 @@ import (
 var (
 	errBlockedWebhookTarget = errors.New("notification webhook target is blocked")
 	linkLocalIPv4Prefix     = netip.MustParsePrefix("169.254.0.0/16")
+	cgnatIPv4Prefix         = netip.MustParsePrefix("100.64.0.0/10")
 	linkLocalIPv6Prefix     = netip.MustParsePrefix("fe80::/10")
 	ulaIPv6Prefix           = netip.MustParsePrefix("fc00::/7")
 	telegramBotPathPattern  = regexp.MustCompile(`(?i)(/bot)([^/\s?#]+)(/|$|\?|#)`)
@@ -121,11 +122,13 @@ func isBlockedTargetAddr(addr netip.Addr) bool {
 	}
 	norm := addr.WithZone("").Unmap()
 	return norm.IsLoopback() ||
+		norm.IsPrivate() ||
 		norm.IsUnspecified() ||
 		norm.IsMulticast() ||
 		norm.IsLinkLocalUnicast() ||
 		norm.IsLinkLocalMulticast() ||
 		linkLocalIPv4Prefix.Contains(norm) ||
+		cgnatIPv4Prefix.Contains(norm) ||
 		linkLocalIPv6Prefix.Contains(norm) ||
 		ulaIPv6Prefix.Contains(norm)
 }
@@ -190,6 +193,13 @@ func dialResolvedIPs(ctx context.Context, dialer *net.Dialer, network, port stri
 		lastErr = err
 	}
 	return nil, lastErr
+}
+
+// ValidateTargetURL validates an outbound webhook URL against the SSRF policy
+// (scheme check + blocking loopback, RFC1918 private, CGNAT, link-local, and ULA targets
+// unless explicitly permitted by allowedHosts).
+func ValidateTargetURL(rawURL string, allowedHosts []string) error {
+	return validateTargetURL(rawURL, parseHostAllowlist(allowedHosts))
 }
 
 func validateTargetURL(rawURL string, allowlist *hostAllowlist) error {

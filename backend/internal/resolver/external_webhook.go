@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/GeWuYou/mergerail/internal/notify"
 )
 
 const (
@@ -26,30 +28,41 @@ const (
 
 // ExternalWebhookConfig configures ExternalWebhookResolver matching docs/conflict-resolver-spec.md.
 type ExternalWebhookConfig struct {
-	EndpointURL string
-	Secret      string
-	Timeout     time.Duration
-	HTTPClient  *http.Client
-	Now         func() time.Time
+	EndpointURL  string
+	Secret       string
+	Timeout      time.Duration
+	AllowedHosts []string
+	HTTPClient   *http.Client
+	Now          func() time.Time
 }
 
 // ExternalWebhookResolver delegates conflict resolution to an HMAC-signed external worker service.
 type ExternalWebhookResolver struct {
-	cfg ExternalWebhookConfig
+	cfg          ExternalWebhookConfig
+	customClient bool
 }
 
-// NewExternalWebhookResolver constructs an ExternalWebhookResolver from cfg.
+// NewExternalWebhookResolver constructs an ExternalWebhookResolver from cfg with SSRF dialer
+// protection and HTTP redirect rejection.
 func NewExternalWebhookResolver(cfg ExternalWebhookConfig) *ExternalWebhookResolver {
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 60 * time.Second
 	}
+	customClient := cfg.HTTPClient != nil
+	noRedirect := func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
 	if cfg.HTTPClient == nil {
-		cfg.HTTPClient = &http.Client{Timeout: cfg.Timeout}
+		cfg.HTTPClient = notify.NewHardenedHTTPClient(cfg.Timeout, cfg.AllowedHosts)
+	} else {
+		cp := *cfg.HTTPClient
+		cp.CheckRedirect = noRedirect
+		cfg.HTTPClient = &cp
 	}
 	if cfg.Now == nil {
 		cfg.Now = func() time.Time { return time.Now().UTC() }
 	}
-	return &ExternalWebhookResolver{cfg: cfg}
+	return &ExternalWebhookResolver{cfg: cfg, customClient: customClient}
 }
 
 // Name returns the stable identifier for the external webhook conflict resolver.
@@ -65,6 +78,11 @@ func (r *ExternalWebhookResolver) CanResolve(_ context.Context, req Request) (bo
 	u, err := url.Parse(strings.TrimSpace(r.cfg.EndpointURL))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return false, "invalid external conflict resolver webhook URL"
+	}
+	if !r.customClient {
+		if err := notify.ValidateTargetURL(r.cfg.EndpointURL, r.cfg.AllowedHosts); err != nil {
+			return false, err.Error()
+		}
 	}
 	if strings.TrimSpace(r.cfg.Secret) == "" {
 		return false, "external conflict resolver webhook secret is required"
@@ -146,6 +164,12 @@ func (r *ExternalWebhookResolver) Resolve(ctx context.Context, req Request) (Res
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return Result{Resolved: false, Summary: err.Error()}, err
+	}
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return Result{
+			Resolved: false,
+			Summary:  fmt.Sprintf("external conflict resolver redirect blocked (HTTP %d)", resp.StatusCode),
+		}, fmt.Errorf("external conflict resolver redirect blocked (HTTP %d)", resp.StatusCode)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return Result{

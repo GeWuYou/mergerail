@@ -31,7 +31,8 @@ export interface LinkRepoDialogProps {
 }
 
 export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogProps) {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
+  const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
   const qc = useQueryClient()
 
@@ -52,7 +53,7 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
   })
 
   const { data: poolsData } = useQuery({
-    queryKey: ['pools'],
+    queryKey: ['policy-pools'],
     queryFn: api.listPools,
     enabled: open,
   })
@@ -72,6 +73,7 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
       void qc.invalidateQueries({ queryKey: ['overview'] })
       void qc.invalidateQueries({ queryKey: ['analytics'] })
       void qc.invalidateQueries({ queryKey: ['policy-global'] })
+      void qc.invalidateQueries({ queryKey: ['policy-pools'] })
     },
     onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
@@ -171,9 +173,7 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
                             {r.private && <Lock className="h-3 w-3 text-[var(--app-fg-faint)] shrink-0" />}
                           </div>
                           {r.description && (
-                            <div className="text-[11px] text-[var(--app-fg-muted)] truncate mt-0.5">
-                              {r.description}
-                            </div>
+                            <div className="text-xs text-[var(--app-fg-muted)] truncate mt-0.5">{r.description}</div>
                           )}
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -202,9 +202,11 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div className="space-y-1.5">
-                <Label>{t.repos.linkEnrollmentOverride}</Label>
+                <Label htmlFor="link-enroll-override">{t.repos.linkEnrollmentOverride}</Label>
                 <AppSelect
+                  id="link-enroll-override"
                   layout="field"
+                  ariaLabel={t.repos.linkEnrollmentOverride}
                   value={enrollOverride}
                   onValueChange={(v) => setEnrollOverride(v as 'inherit' | 'auto_ready' | 'label')}
                   options={[
@@ -215,20 +217,29 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>{t.repos.linkPoolAttach}</Label>
-                <AppSelect layout="field" value={poolName} onValueChange={setPoolName} options={poolOptions} />
+                <Label htmlFor="link-pool-attach">{t.repos.linkPoolAttach}</Label>
+                <AppSelect
+                  id="link-pool-attach"
+                  layout="field"
+                  ariaLabel={t.repos.linkPoolAttach}
+                  value={poolName}
+                  onValueChange={setPoolName}
+                  options={poolOptions}
+                />
               </div>
             </div>
 
             <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-3">
               <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <label className="text-xs text-[var(--app-fg)] font-medium cursor-pointer flex items-center gap-2">
-                  <Switch checked={grantBot} onCheckedChange={setGrantBot} />
+                  <Switch checked={grantBot} aria-label={t.repos.linkGrantBot} onCheckedChange={setGrantBot} />
                   <span>{t.repos.linkGrantBot}</span>
                 </label>
                 {grantBot && (
                   <AppSelect
+                    id="link-bot-perm"
                     layout="inline"
+                    ariaLabel={t.repos.linkBotPermission}
                     value={botPermission}
                     onValueChange={(v) => setBotPermission(v as 'admin' | 'write')}
                     options={[
@@ -240,16 +251,16 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
                 )}
               </div>
               <label className="text-xs text-[var(--app-fg)] cursor-pointer flex items-center gap-2">
-                <Switch checked={dryRun} onCheckedChange={setDryRun} />
+                <Switch checked={dryRun} aria-label={t.repos.linkDryRun} onCheckedChange={setDryRun} />
                 <span>{t.repos.linkDryRun}</span>
               </label>
               {!dryRun && <p className="text-xs text-[var(--app-warning)]">{t.repos.linkDryRunOff}</p>}
               <label className="text-xs text-[var(--app-fg)] cursor-pointer flex items-center gap-2">
-                <Switch checked={syncLabels} onCheckedChange={setSyncLabels} />
+                <Switch checked={syncLabels} aria-label={t.repos.linkSyncLabels} onCheckedChange={setSyncLabels} />
                 <span>{t.repos.linkSyncLabels}</span>
               </label>
               <label className="text-xs text-[var(--app-fg)] cursor-pointer flex items-center gap-2">
-                <Switch checked={enableBatch} onCheckedChange={setEnableBatch} />
+                <Switch checked={enableBatch} aria-label={t.repos.linkEnableBatch} onCheckedChange={setEnableBatch} />
                 <span>{t.repos.linkEnableBatch}</span>
               </label>
             </div>

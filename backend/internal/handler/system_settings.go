@@ -19,7 +19,7 @@ import (
 
 // GetSystemSettings returns runtime system settings, version, and read-only deployment info.
 func (s *Server) GetSystemSettings(ctx context.Context, _ generated.GetSystemSettingsRequestObject) (generated.GetSystemSettingsResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
+	if _, err := s.authorizeGlobal(ctx, auth.CapUsersManage); err != nil {
 		return nil, err
 	}
 	reqCtx := requestContext(ctx)
@@ -322,6 +322,7 @@ func (s *Server) toSystemSettingsResponse(ctx context.Context, rec domain.System
 	for _, ev := range rec.Settings.NotifyEvents {
 		events = append(events, generated.NotifyEventType(ev))
 	}
+	diag := s.runtimeDiagnostics()
 
 	return generated.SystemSettingsResponse{
 		Version:                       rec.Version,
@@ -334,6 +335,14 @@ func (s *Server) toSystemSettingsResponse(ctx context.Context, rec domain.System
 		AuthMode:                      s.resolveAuthMode(),
 		SqlitePath:                    sqlitePath,
 		EnvPrStatusRepos:              envRepos,
+		StorageDriver:                 &diag.storageDriver,
+		InstanceID:                    diag.instanceID,
+		IsLeader:                      diag.isLeader,
+		LeaderID:                      diag.leaderID,
+		FencingToken:                  diag.fencingToken,
+		LeaseExpiresAt:                diag.leaseExpiresAt,
+		OtelEnabled:                   &diag.otelEnabled,
+		OtelSampleRate:                &diag.otelSampleRate,
 		Settings: generated.SystemSettings{
 			AccessTokenTTLMin:          rec.Settings.AccessTokenTTLMin,
 			RefreshTokenTTLDays:        rec.Settings.RefreshTokenTTLDays,

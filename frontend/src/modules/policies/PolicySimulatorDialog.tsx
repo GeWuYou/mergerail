@@ -66,7 +66,8 @@ export function PolicySimulatorDialog({
   initialRepo,
   initialDraftOverride,
 }: PolicySimulatorDialogProps) {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
+  const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
 
   const [selectedRepo, setSelectedRepo] = useState(initialRepo ?? '')
@@ -174,7 +175,7 @@ export function PolicySimulatorDialog({
             </Badge>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--app-fg-muted)]">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--app-fg-muted)]">
           <span className="font-mono">{pr.author}</span>
           <span>→</span>
           <span className="font-mono">{pr.base_branch}</span>
@@ -184,7 +185,7 @@ export function PolicySimulatorDialog({
             </span>
           )}
         </div>
-        {pr.reason && <p className="text-[11px] text-[var(--app-danger)] m-0 break-words">{pr.reason}</p>}
+        {pr.reason && <p className="text-xs text-[var(--app-danger)] m-0 break-words">{pr.reason}</p>}
       </li>
     )
   }
@@ -207,6 +208,7 @@ export function PolicySimulatorDialog({
               <Label htmlFor="sim-repo-input">{t.policies.simulateRepoLabel}</Label>
               {repoOptions.length > 0 ? (
                 <AppSelect
+                  id="sim-repo-input"
                   layout="field"
                   value={selectedRepo}
                   ariaLabel={t.policies.simulateRepoLabel}
@@ -381,7 +383,7 @@ export function PolicySimulatorDialog({
                         <span className="font-mono font-medium text-[var(--app-fg)] truncate max-w-[120px]">
                           {formatProvenanceValue(p.value)}
                         </span>
-                        <Badge variant={sourceBadgeVariant(p.source)} className="text-[10px] px-1.5 py-0">
+                        <Badge variant={sourceBadgeVariant(p.source)} className="text-xs px-1.5 py-0">
                           {t.policies.simulateSources[p.source]}
                         </Badge>
                       </div>

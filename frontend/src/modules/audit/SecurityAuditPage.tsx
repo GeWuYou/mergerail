@@ -53,7 +53,8 @@ const DEFAULT_PAGE_SIZE = 50
 const getAuditRowKey = (rec: SecurityAuditLog) => rec.id
 
 export function SecurityAuditPage() {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
+  const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
   const { auth, isAdmin } = useAuthCapabilities()
   const authResolved = auth !== undefined
@@ -303,7 +304,7 @@ export function SecurityAuditPage() {
                 type="button"
                 onClick={() => void copyRequestId(rec.request_id!)}
                 aria-label={`${t.audit.copyRequestId} ${rec.request_id}`}
-                className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2 py-0.5 font-mono text-[11px] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2 py-0.5 font-mono text-xs text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
               >
                 <span>{shortRequestId(rec.request_id)}</span>
                 {copied ? <Check className="h-3 w-3 text-[var(--app-success)]" /> : <Copy className="h-3 w-3" />}
@@ -418,7 +419,7 @@ export function SecurityAuditPage() {
             error={isError ? t.dataTable.errorTitle : undefined}
             onRetry={() => void refetch()}
             empty={<EmptyState icon={ShieldCheck} title={t.audit.empty} />}
-            responsiveBreakpoint="md"
+            responsiveBreakpoint="lg"
             mobileCardsTestId="security-audit-mobile-cards"
             renderMobileCard={(rec) => (
               <SecurityAuditMobileCard record={rec} locale={locale} formatTarget={formatAuditTarget} />

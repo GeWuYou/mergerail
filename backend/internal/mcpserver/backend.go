@@ -17,7 +17,7 @@ type Backend interface {
 	ListQueues(ctx context.Context) (generated.QueueListResponse, error)
 	QueueItemDiagnostics(ctx context.Context, owner, repo string, pr int, attemptID string) (generated.QueueItemDiagnostics, error)
 	WaitPR(ctx context.Context, owner, repo string, pr int, opts railclient.WaitPROptions) (railclient.WaitPRResult, error)
-	ListQueueHistory(ctx context.Context, repo, state string, limit, offset int) (generated.QueueHistoryResponse, error)
+	ListQueueHistory(ctx context.Context, repo, state, ejectCategory string, limit, offset int) (generated.QueueHistoryResponse, error)
 	ListEvents(ctx context.Context, repo, kind string, pr, limit, offset int, cursor string) (generated.AuditEventListResponse, error)
 	ListSecurityAuditLogs(ctx context.Context, query railclient.SecurityAuditQuery) (generated.SecurityAuditListResponse, error)
 	ListRepos(ctx context.Context) (generated.RepoDiagnosticsListResponse, error)

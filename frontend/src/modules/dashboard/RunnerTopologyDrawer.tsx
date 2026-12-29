@@ -163,13 +163,13 @@ export function RunnerTopologyDrawer({
                       <div className="flex items-center flex-wrap gap-1.5">
                         <span className="font-mono font-semibold text-[var(--app-fg)] truncate">{r.name}</span>
                         {r.version && (
-                          <span className="font-mono text-[10px] text-[var(--app-fg-faint)]">v{r.version}</span>
+                          <span className="font-mono text-xs text-[var(--app-fg-faint)]">v{r.version}</span>
                         )}
                       </div>
                       {r.labels.length > 0 && (
                         <div className="flex flex-wrap gap-1">
                           {r.labels.slice(0, 4).map((l) => (
-                            <Badge key={l} variant="neutral" className="font-mono text-[10px] px-1.5 py-0">
+                            <Badge key={l} variant="neutral" className="font-mono text-xs px-1.5 py-0">
                               {l}
                             </Badge>
                           ))}
@@ -178,7 +178,7 @@ export function RunnerTopologyDrawer({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       {r.last_online && (
-                        <span className="text-[10px] text-[var(--app-fg-faint)] tabular-nums">
+                        <span className="text-xs text-[var(--app-fg-faint)] tabular-nums">
                           {formatRelativeTime(r.last_online, locale)}
                         </span>
                       )}

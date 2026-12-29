@@ -127,7 +127,7 @@ func (e *Engine) checkSerialPreMergeDrift(
 	}
 	if !eff.DryRun && item.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
 		if item.MergeAttemptMethod == "" && e.tryCarryGreenSerialOnDisjointBase(ctx, owner, repo, eff, item, pr, baseBranch.CommitID) {
-			return true
+			return false
 		}
 		item.ConflictCheckCount = 0
 		e.transitionLocalized(ctx, item, domain.StateUpdating, domain.QueueEventBaseDriftedBeforeMerge,
@@ -180,7 +180,18 @@ func (e *Engine) verifySerialFastForwardReady(
 		e.NotifyRepo(owner, repo)
 		return false
 	}
-	eval, err := evaluateVerifiedChecks(ctx, e.forge, owner, repo, pr.BaseBranch, item.HeadSHA, pr.Number, item.CIStartedAt, eff, e.now())
+	checkEff := eff
+	if len(eff.Rules) > 0 {
+		ruleEval, ruleErr := e.evaluatePRPolicyRules(ctx, owner, repo, repoInfo.DefaultBranch, eff, pr)
+		if ruleErr != nil {
+			e.logger.Warn("evaluate policy rules before verified fast-forward failed; failing closed",
+				"repo", item.RepoFullName, "pr", item.PRNumber, "error", ruleErr)
+			e.waitForSerialCheck(ctx, *item)
+			return false
+		}
+		checkEff = applyRuleChecksToPolicy(eff, ruleEval.RequiredChecks)
+	}
+	eval, err := evaluateVerifiedChecks(ctx, e.forge, owner, repo, pr.BaseBranch, item.HeadSHA, pr.Number, item.CIStartedAt, checkEff, e.now())
 	if err != nil {
 		e.logger.Warn("recheck required Actions jobs failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
 		e.waitForSerialCheck(ctx, *item)
@@ -270,8 +281,8 @@ func (e *Engine) confirmSerialCandidate(ctx context.Context, owner, repo string,
 		}
 		return false
 	}
-	dependencies := ParseDependsOn(pr.Body, pr.Number)
-	if !e.allDepsMerged(ctx, owner, repo, dependencies, nil) {
+	dependencies, allMerged := e.allPRDepsMerged(ctx, owner, repo, pr, nil)
+	if !allMerged {
 		if item.MergeAttemptMethod == "" {
 			item.DependsOn = dependencies
 			e.transitionLocalized(ctx, item, domain.StateWaitingDep, domain.QueueEventDependenciesChanged, "PR dependencies changed during verification", "event_msg.dependencies_changed", nil)

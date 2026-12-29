@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
-	"github.com/GeWuYou/mergerail/internal/store"
 )
 
 const maxConflictChecks = 3
@@ -51,11 +51,10 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 	}
 	itemByPR := indexQueueItems(existingItems)
 
-	ineligibleReason := e.syncEligiblePRs(ctx, owner, repo, repoInfo.DefaultBranch, eff, openPRs, prByNum, itemByPR)
+	ineligibleReason, deferredRulePRs := e.syncEligiblePRs(ctx, owner, repo, repoInfo.DefaultBranch, eff, openPRs, prByNum, itemByPR)
 	e.cleanupTrackedItems(ctx, owner, repo, prByNum, itemByPR, ineligibleReason)
 	e.reconcilePRStacks(ctx, owner, repo, repoInfo.DefaultBranch, openPRs)
 	e.reconcileDependencies(ctx, owner, repo, eff, prByNum, itemByPR)
-	e.reconcileCrossRepoDependencies(ctx, owner, repo, eff, prByNum, itemByPR)
 
 	if err := e.advanceActiveRepoWork(ctx, owner, repo, repoInfo, eff, prByNum); err != nil {
 		return err
@@ -64,10 +63,10 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		return nil
 	}
 	e.maybePreemptForUrgent(ctx, owner, repo, eff)
-	if err := e.runPromotionLoop(ctx, owner, repo, repoInfo, eff, prByNum); err != nil {
+	if err := e.runPromotionLoop(ctx, owner, repo, repoInfo, eff, prByNum, deferredRulePRs); err != nil {
 		return err
 	}
-	if err := e.runSpeculativeTrainLoop(ctx, owner, repo, repoInfo, eff); err != nil {
+	if err := e.runSpeculativeTrainLoop(ctx, owner, repo, repoInfo, eff, prByNum, deferredRulePRs); err != nil {
 		return err
 	}
 	if eff.CancelQueuedPRCI {
@@ -99,40 +98,81 @@ func (e *Engine) syncEligiblePRs(
 	openPRs []forge.PullRequest,
 	prByNum map[int]forge.PullRequest,
 	itemByPR map[int]domain.QueueItem,
-) map[int]string {
+) (map[int]string, map[int]bool) {
 	fullName := owner + "/" + repo
 	ineligibleReason := make(map[int]string)
+	deferredRulePRs := make(map[int]bool)
 	var runsCache repoActionRunsCache
 	for _, pr := range openPRs {
-		eligible, reason := e.isPREligible(ctx, owner, repo, defaultBranch, eff, pr)
+		existing, alreadyTracked := itemByPR[pr.Number]
+		eligible, reason, ruleEval, deferred := e.evaluatePREligibilityWithRules(ctx, owner, repo, defaultBranch, eff, pr)
+		if deferred {
+			e.deferPRForRuleRetry(ctx, owner, repo, pr.Number, reason, existing, alreadyTracked, itemByPR, deferredRulePRs)
+			continue
+		}
 		if !eligible {
 			ineligibleReason[pr.Number] = reason
 			continue
 		}
-		existing, alreadyTracked := itemByPR[pr.Number]
-		if !alreadyTracked && eff.EffectiveEnrollmentMode() == "auto_ready" && eff.AutoReadySkipFailedCI {
-			if !e.hasManualRetryBypass(fullName, pr.Number, pr.HeadSHA) {
-				if failed, failReason := e.isHeadCIDefinitivelyFailed(ctx, owner, repo, eff, pr, &runsCache); failed {
-					e.logger.Debug("skipping auto-ready PR with failing head CI", "repo", fullName, "pr", pr.Number, "sha", shortSHA(pr.HeadSHA), "reason", failReason)
-					ineligibleReason[pr.Number] = failReason
-					continue
-				}
-			}
+		if !alreadyTracked && e.shouldSkipAutoReadyFailedHead(ctx, owner, repo, fullName, eff, pr, &runsCache, ineligibleReason) {
+			continue
 		}
 		weight, prioLabel := eff.ResolvePriorityForPR(pr.LabelNames(), pr.Author)
-		ruleEval := e.evaluatePRPolicyRules(ctx, owner, repo, defaultBranch, eff, pr)
 		if ruleEval.PriorityWeight != nil {
 			weight = *ruleEval.PriorityWeight
 		}
 		deps := ParseDependsOn(pr.Body, pr.Number)
 		if alreadyTracked {
-			e.refreshTrackedQueueItem(ctx, owner, repo, eff, existing, pr, weight, prioLabel, deps, itemByPR)
+			e.refreshTrackedQueueItem(ctx, owner, repo, eff, existing, pr, weight, prioLabel, ruleEval.Lane, deps, itemByPR)
 			continue
 		}
 		e.enqueueNewPullRequest(ctx, owner, repo, fullName, eff, pr, weight, prioLabel, ruleEval.Lane, deps, prByNum, itemByPR)
 		e.clearManualRetryBypass(fullName, pr.Number)
 	}
-	return ineligibleReason
+	return ineligibleReason, deferredRulePRs
+}
+
+func (e *Engine) deferPRForRuleRetry(
+	ctx context.Context,
+	owner, repo string,
+	prNumber int,
+	reason string,
+	existing domain.QueueItem,
+	alreadyTracked bool,
+	itemByPR map[int]domain.QueueItem,
+	deferredRulePRs map[int]bool,
+) {
+	deferredRulePRs[prNumber] = true
+	if alreadyTracked && !existing.State.IsActive() {
+		setItemLastError(&existing, reason, "queue_err.raw_detail", rawDetailParams(reason))
+		existing.UpdatedAt = e.now()
+		_ = e.store.UpdateQueueItem(ctx, existing)
+		itemByPR[prNumber] = existing
+	}
+	e.scheduleDelayedWake(owner, repo, 5*time.Second)
+}
+
+func (e *Engine) shouldSkipAutoReadyFailedHead(
+	ctx context.Context,
+	owner, repo, fullName string,
+	eff domain.EffectivePolicy,
+	pr forge.PullRequest,
+	runsCache *repoActionRunsCache,
+	ineligibleReason map[int]string,
+) bool {
+	if eff.EffectiveEnrollmentMode() != "auto_ready" || !eff.AutoReadySkipFailedCI {
+		return false
+	}
+	if e.hasManualRetryBypass(fullName, pr.Number, pr.HeadSHA) {
+		return false
+	}
+	failed, failReason := e.isHeadCIDefinitivelyFailed(ctx, owner, repo, eff, pr, runsCache)
+	if !failed {
+		return false
+	}
+	e.logger.Debug("skipping auto-ready PR with failing head CI", "repo", fullName, "pr", pr.Number, "sha", shortSHA(pr.HeadSHA), "reason", failReason)
+	ineligibleReason[pr.Number] = failReason
+	return true
 }
 
 func (e *Engine) refreshTrackedQueueItem(
@@ -143,6 +183,7 @@ func (e *Engine) refreshTrackedQueueItem(
 	pr forge.PullRequest,
 	weight int,
 	prioLabel string,
+	ruleLane string,
 	deps []int,
 	itemByPR map[int]domain.QueueItem,
 ) {
@@ -176,7 +217,7 @@ func (e *Engine) refreshTrackedQueueItem(
 		headChanged = true
 		changed = true
 	}
-	if e.refreshItemLane(ctx, owner, repo, eff, &existing, headChanged) {
+	if e.refreshItemLane(ctx, owner, repo, eff, &existing, headChanged, ruleLane) {
 		changed = true
 	}
 	if !changed {
@@ -200,11 +241,16 @@ func (e *Engine) enqueueNewPullRequest(
 	itemByPR map[int]domain.QueueItem,
 ) {
 	initialState := domain.StateQueued
-	if len(deps) > 0 && !e.allDepsMerged(ctx, owner, repo, deps, prByNum) {
+	crossDeps := ParseCrossRepoDependsOn(pr.Body, fullName, pr.Number)
+	if (len(deps) > 0 && !e.allDepsMerged(ctx, owner, repo, deps, prByNum)) ||
+		(len(crossDeps) > 0 && func() bool { st, _ := e.evaluateCrossRepoDeps(ctx, crossDeps); return st != depAllMerged }()) {
 		initialState = domain.StateWaitingDep
 	}
+	if len(crossDeps) > 0 {
+		_ = e.store.ReplaceCrossRepoDependencies(ctx, fullName, pr.Number, crossDeps)
+	}
 	now := e.now()
-	lane := ruleLane
+	lane := normalizeLane(ruleLane)
 	if lane == "" {
 		lane = e.classifyPRLane(ctx, owner, repo, eff, pr.Number)
 	}
@@ -318,6 +364,7 @@ func (e *Engine) runPromotionLoop(
 	repoInfo forge.Repository,
 	eff domain.EffectivePolicy,
 	prByNum map[int]forge.PullRequest,
+	deferredRulePRs map[int]bool,
 ) error {
 	fullName := owner + "/" + repo
 	// Promote eligible queued PRs via speculative batching (when enabled & compatible)
@@ -335,6 +382,8 @@ func (e *Engine) runPromotionLoop(
 		if e.shouldPauseQueuedAdmission(eff, fullName, reloaded) {
 			break
 		}
+		reloaded = excludeDeferredPRs(reloaded, deferredRulePRs)
+		e.annotateRuleFreezeOverrides(ctx, owner, repo, repoInfo.DefaultBranch, eff, reloaded, prByNum)
 		batchRes, waitingBases := e.tryStartBatch(ctx, owner, repo, repoInfo, eff, reloaded, activeBatches, prByNum)
 		if batchRes == batchAttemptBlocked {
 			break
@@ -382,6 +431,8 @@ func (e *Engine) runSpeculativeTrainLoop(
 	owner, repo string,
 	repoInfo forge.Repository,
 	eff domain.EffectivePolicy,
+	prByNum map[int]forge.PullRequest,
+	deferredRulePRs map[int]bool,
 ) error {
 	if !e.usesSpeculativeTrain(eff) {
 		return nil
@@ -396,95 +447,11 @@ func (e *Engine) runSpeculativeTrainLoop(
 		if err != nil {
 			return err
 		}
+		reloaded = excludeDeferredPRs(reloaded, deferredRulePRs)
+		e.annotateRuleFreezeOverrides(ctx, owner, repo, repoInfo.DefaultBranch, eff, reloaded, prByNum)
 		if !e.tryStartSpeculativeTrainSlot(ctx, owner, repo, repoInfo, eff, reloaded, activeBatches) {
 			break
 		}
 	}
 	return nil
-}
-
-func (e *Engine) isPREligible(
-	ctx context.Context,
-	owner, repo, defaultBranch string,
-	eff domain.EffectivePolicy,
-	pr forge.PullRequest,
-) (bool, string) {
-	if isInternalBatchPR(pr) {
-		return false, "internal merge-queue batch PR"
-	}
-	if pr.Draft {
-		return false, "PR is draft"
-	}
-	if holdLbl, hasHold := eff.HasHoldLabel(pr.LabelNames()); hasHold {
-		return false, fmt.Sprintf("PR has hold label %q", holdLbl)
-	}
-	if eff.EffectiveEnrollmentMode() == "auto_ready" {
-		if ok, reason := e.isAutoReadyPREligible(ctx, owner, repo, defaultBranch, eff, pr); !ok {
-			return false, reason
-		}
-	} else if !pr.HasLabel(eff.Labels.Queue) {
-		return false, "queue label missing"
-	}
-	ruleEval := e.evaluatePRPolicyRules(ctx, owner, repo, defaultBranch, eff, pr)
-	if ruleEval.AutoHold {
-		return false, ruleEval.AutoHoldReason
-	}
-	return e.checkPRApprovalGateWithExtra(ctx, owner, repo, eff, pr, ruleEval.ExtraApprovals)
-}
-
-func (e *Engine) isAutoReadyPREligible(
-	ctx context.Context,
-	owner, repo, defaultBranch string,
-	eff domain.EffectivePolicy,
-	pr forge.PullRequest,
-) (bool, string) {
-	if isWIPTitle(pr.Title) {
-		return false, "PR title indicates WIP/Draft"
-	}
-	if defaultBranch != "" && !strings.EqualFold(pr.BaseBranch, defaultBranch) && !pr.HasLabel(eff.Labels.Queue) {
-		return false, fmt.Sprintf("PR targets non-default branch %q", pr.BaseBranch)
-	}
-	fullName := owner + "/" + repo
-	if eff.Labels.Failed != "" && pr.HasLabel(eff.Labels.Failed) {
-		lastSHA, ok := e.lastEjectedHeadSHA(ctx, fullName, pr.Number)
-		if ok && lastSHA != "" && !strings.EqualFold(lastSHA, pr.HeadSHA) {
-			if !eff.DryRun {
-				e.removeLabelByName(ctx, owner, repo, pr.Number, eff.Labels.Failed)
-			}
-			return true, ""
-		}
-		return false, fmt.Sprintf("PR has %q label on current commit", eff.Labels.Failed)
-	}
-	if eff.DryRun {
-		if lastSHA, ok := e.lastEjectedHeadSHA(ctx, fullName, pr.Number); ok && strings.EqualFold(lastSHA, pr.HeadSHA) {
-			return false, "PR was already ejected on current commit"
-		}
-	}
-	return true, ""
-}
-
-func (e *Engine) lastEjectedHeadSHA(ctx context.Context, fullName string, prNumber int) (string, bool) {
-	events, _, err := e.store.ListEvents(ctx, store.EventFilter{
-		RepoFullName: fullName,
-		PRNumber:     prNumber,
-		Kind:         string(domain.QueueEventEjected),
-		Limit:        1,
-	})
-	if err != nil || len(events) == 0 {
-		return "", false
-	}
-	return events[0].HeadSHA, true
-}
-
-func (e *Engine) allDepsMerged(ctx context.Context, owner, repo string, deps []int, openPRs map[int]forge.PullRequest) bool {
-	for _, depNum := range deps {
-		if _, isOpen := openPRs[depNum]; isOpen {
-			return false
-		}
-		pr, err := e.forge.GetPull(ctx, owner, repo, depNum)
-		if err != nil || !pr.Merged {
-			return false
-		}
-	}
-	return true
 }

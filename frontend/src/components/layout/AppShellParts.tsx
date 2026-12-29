@@ -60,14 +60,14 @@ export function SidebarBrandSlot({
           aria-label={t.update.title}
           className="inline-flex items-center gap-1.5 min-h-6 max-w-full rounded-md px-1 -ml-1 text-left hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
         >
-          <span className="text-[11px] font-mono text-[var(--app-fg-muted)] truncate">{displayVersion}</span>
+          <span className="text-xs font-mono text-[var(--app-fg-muted)] truncate">{displayVersion}</span>
           {hasUpdate ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--app-primary-soft-strong)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] px-1.5 py-px text-[10px] font-semibold">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--app-primary-soft-strong)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] px-1.5 py-px text-xs font-semibold">
               <ArrowUpCircle className="h-2.5 w-2.5" />
               {latestTag}
             </span>
           ) : (
-            <span className="text-[10px] text-[var(--app-fg-faint)] hover:text-[var(--app-primary-text)] transition-colors">
+            <span className="text-xs text-[var(--app-fg-faint)] hover:text-[var(--app-primary-text)] transition-colors">
               · {t.update.checkNow}
             </span>
           )}
@@ -118,7 +118,11 @@ export function SidebarBotFooter({
           </Button>
         </Tooltip>
         <Tooltip content={`${botLogin || 'bot'} · ${dryRun ? t.status.dryRun : t.status.live}`}>
-          <div className="mx-auto h-10 w-10 rounded-xl bg-[var(--app-surface-muted)] border border-[var(--app-border)] flex items-center justify-center font-mono text-xs font-semibold text-[var(--app-fg)] relative">
+          <div
+            tabIndex={0}
+            aria-label={`${botLogin || 'bot'} · ${dryRun ? t.status.dryRun : t.status.live}`}
+            className="mx-auto h-10 w-10 rounded-xl bg-[var(--app-surface-muted)] border border-[var(--app-border)] flex items-center justify-center font-mono text-xs font-semibold text-[var(--app-fg)] relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+          >
             {botInitial}
             <span
               className={cn(
@@ -139,7 +143,7 @@ export function SidebarBotFooter({
           {botInitial}
         </span>
         <div className="min-w-0 flex-1">
-          <div className="text-[11px] text-[var(--app-fg-faint)] leading-none">{t.status.bot}</div>
+          <div className="text-xs text-[var(--app-fg-faint)] leading-none">{t.status.bot}</div>
           <div className="text-xs font-mono font-semibold text-[var(--app-fg)] truncate mt-1">{botLogin || '—'}</div>
         </div>
       </div>
@@ -175,7 +179,12 @@ export function MobileMoreSheetFooter({
   latestTag?: string
   onOpenUpdateModal: () => void
 }) {
-  const { locale, setLocale, theme, setTheme, accent, setAccent } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
+  const setLocale = useUIStore((s) => s.setLocale)
+  const theme = useUIStore((s) => s.theme)
+  const setTheme = useUIStore((s) => s.setTheme)
+  const accent = useUIStore((s) => s.accent)
+  const setAccent = useUIStore((s) => s.setAccent)
   const t = getMessages(locale)
 
   return (
@@ -265,7 +274,7 @@ export function MobileMoreSheetFooter({
 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="h-6 w-6 shrink-0 rounded-md bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] text-[var(--app-primary-text)] font-mono text-[11px] font-bold flex items-center justify-center">
+          <span className="h-6 w-6 shrink-0 rounded-md bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] text-[var(--app-primary-text)] font-mono text-xs font-bold flex items-center justify-center">
             {botInitial}
           </span>
           <span className="text-xs font-mono font-medium text-[var(--app-fg)] truncate max-w-[9rem]">
@@ -285,16 +294,16 @@ export function MobileMoreSheetFooter({
           type="button"
           onClick={onOpenUpdateModal}
           aria-label={t.update.title}
-          className="inline-flex items-center gap-1.5 min-h-8 rounded-lg px-2 text-xs text-[var(--app-fg-muted)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-fg)] transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 min-h-8 rounded-lg px-2 text-xs text-[var(--app-fg-muted)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-fg)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
         >
           <span className="font-mono">{displayVersion}</span>
           {hasUpdate ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--app-primary-soft-strong)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] px-1.5 py-px text-[10px] font-semibold">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--app-primary-soft-strong)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] px-1.5 py-px text-xs font-semibold">
               <ArrowUpCircle className="h-2.5 w-2.5" />
               {latestTag}
             </span>
           ) : (
-            <span className="text-[11px] text-[var(--app-fg-faint)]">· {t.update.checkNow}</span>
+            <span className="text-xs text-[var(--app-fg-faint)]">· {t.update.checkNow}</span>
           )}
         </button>
       </div>

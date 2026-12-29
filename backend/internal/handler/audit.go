@@ -12,7 +12,7 @@ import (
 
 // ListSecurityAuditLogs returns paginated security and administrative audit log entries for admins.
 func (s *Server) ListSecurityAuditLogs(ctx context.Context, request generated.ListSecurityAuditLogsRequestObject) (generated.ListSecurityAuditLogsResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
+	if _, err := s.authorizeGlobal(ctx, auth.CapUsersManage); err != nil {
 		return nil, err
 	}
 	reqCtx := requestContext(ctx)

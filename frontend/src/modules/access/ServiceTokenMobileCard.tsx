@@ -85,13 +85,13 @@ export function ServiceTokenMobileCard({
           {renderStatusBadge(status)}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant="neutral" className="font-mono text-[11px]">
+          <Badge variant="neutral" className="font-mono text-xs">
             {tok.token_prefix}…
           </Badge>
           <Badge variant={roleBadgeVariant(tok.role)}>{roleLabel(tok.role)}</Badge>
           {renderScopePopover(tok)}
           {(tok.allowed_repos ?? []).map((pat) => (
-            <Badge key={pat} variant="info" className="font-mono text-[10px]">
+            <Badge key={pat} variant="info" className="font-mono text-xs">
               {pat}
             </Badge>
           ))}

@@ -10,7 +10,7 @@ import { SecurityAuditSiemExportButton } from '@/modules/audit/SecurityAuditSiem
 import { ChatOpsStatusCard } from '@/modules/settings/ChatOpsStatusCard'
 import { OffsiteBackupsCard } from '@/modules/settings/OffsiteBackupsCard'
 import { PolicyRulesDryRunDialog } from './PolicyRulesDryRunDialog'
-import { RepoOverrideRulesEditor } from './RepoOverrideRulesEditor'
+import { PolicyRulesEditor } from './RepoOverrideRulesEditor'
 
 function wrap(ui: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -35,9 +35,7 @@ describe('P2 Enterprise Features UI', () => {
   it('adds and updates conditional policy rules in RepoOverrideRulesEditor', () => {
     const onChange = vi.fn()
     const rules: PolicyRule[] = []
-    render(
-      wrap(<RepoOverrideRulesEditor rules={rules} canWritePolicies t={getMessages('en')} onChangeRules={onChange} />),
-    )
+    render(wrap(<PolicyRulesEditor rules={rules} canWritePolicies t={getMessages('en')} onChangeRules={onChange} />))
 
     fireEvent.click(screen.getByTestId('add-policy-rule-btn'))
     expect(onChange).toHaveBeenCalledTimes(1)

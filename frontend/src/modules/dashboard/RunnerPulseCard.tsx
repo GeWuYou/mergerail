@@ -90,7 +90,7 @@ export function RunnerPulseCard({
         <div className="space-y-3" data-testid="runner-pulse-card">
           <div className="grid grid-cols-2 gap-2.5">
             <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 px-3 py-2.5">
-              <div className="text-[11px] text-[var(--app-fg-muted)]">
+              <div className="text-xs text-[var(--app-fg-muted)]">
                 {isObservedOnly ? t.dashboard.runnerPulseObserved : t.dashboard.runnerPulseOnline}
               </div>
               <div
@@ -109,7 +109,7 @@ export function RunnerPulseCard({
             </div>
 
             <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 px-3 py-2.5">
-              <div className="text-[11px] text-[var(--app-fg-muted)]">{t.dashboard.runnerPulseWaiting}</div>
+              <div className="text-xs text-[var(--app-fg-muted)]">{t.dashboard.runnerPulseWaiting}</div>
               <div
                 className={cn(
                   'mt-1 text-lg font-bold tabular-nums',
@@ -121,7 +121,7 @@ export function RunnerPulseCard({
             </div>
 
             <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 px-3 py-2.5">
-              <div className="text-[11px] text-[var(--app-fg-muted)]">{t.dashboard.runnerPulseRunning}</div>
+              <div className="text-xs text-[var(--app-fg-muted)]">{t.dashboard.runnerPulseRunning}</div>
               <div
                 className={cn(
                   'mt-1 text-lg font-bold tabular-nums',
@@ -133,7 +133,7 @@ export function RunnerPulseCard({
             </div>
 
             <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 px-3 py-2.5">
-              <div className="text-[11px] text-[var(--app-fg-muted)]">{t.dashboard.runnerPulseMaxWait}</div>
+              <div className="text-xs text-[var(--app-fg-muted)]">{t.dashboard.runnerPulseMaxWait}</div>
               <div className="mt-1 text-lg font-bold tabular-nums text-[var(--app-fg)]">
                 {formatDuration(topology?.max_wait_sec ?? 0)}
               </div>
@@ -162,12 +162,12 @@ export function RunnerPulseCard({
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="font-mono font-medium text-[var(--app-fg)] truncate">{r.name}</span>
                       {r.observed_only && (
-                        <Badge variant="neutral" className="text-[10px] px-1.5 py-0">
+                        <Badge variant="neutral" className="text-xs px-1.5 py-0">
                           {t.dashboard.runnerPulseObservedTag}
                         </Badge>
                       )}
                     </div>
-                    <Badge variant={variant} dot className="shrink-0 text-[11px]">
+                    <Badge variant={variant} dot className="shrink-0 text-xs">
                       {label}
                     </Badge>
                   </div>
@@ -175,7 +175,7 @@ export function RunnerPulseCard({
               })}
               {hiddenRunnerCount > 0 && (
                 <div className="flex justify-end">
-                  <Badge variant="neutral" className="font-mono text-[10px] px-1.5 py-0">
+                  <Badge variant="neutral" className="font-mono text-xs px-1.5 py-0">
                     +{hiddenRunnerCount}
                   </Badge>
                 </div>
@@ -183,7 +183,7 @@ export function RunnerPulseCard({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--app-border)]/70 text-[11px] text-[var(--app-fg-faint)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--app-border)]/70 text-xs text-[var(--app-fg-faint)]">
             <AppHoverPopover
               side="top"
               align="start"
@@ -206,13 +206,13 @@ export function RunnerPulseCard({
                     {t.dashboard.runnerPulseLabelBreakdown}
                   </div>
                   {labelBacklogs.length === 0 ? (
-                    <p className="text-[11px] text-[var(--app-fg-muted)] m-0">{t.dashboard.runnerPulseNoLabels}</p>
+                    <p className="text-xs text-[var(--app-fg-muted)] m-0">{t.dashboard.runnerPulseNoLabels}</p>
                   ) : (
                     <dl className="m-0 space-y-1.5">
                       {labelBacklogs.map((lb) => (
                         <div
                           key={lb.label}
-                          className="flex items-center justify-between gap-2 border-t border-[var(--app-border)]/60 pt-1.5 first:border-t-0 first:pt-0 text-[11px]"
+                          className="flex items-center justify-between gap-2 border-t border-[var(--app-border)]/60 pt-1.5 first:border-t-0 first:pt-0 text-xs"
                         >
                           <dt className="font-mono text-[var(--app-fg)] truncate">{lb.label}</dt>
                           <dd className="font-mono tabular-nums text-[var(--app-fg-muted)] shrink-0 m-0">

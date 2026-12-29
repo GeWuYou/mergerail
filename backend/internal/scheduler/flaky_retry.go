@@ -194,7 +194,13 @@ func matchCandidateRuns(runs []forge.ActionRun, prNumber int, headSHA string, ve
 			return nil
 		}
 	}
-	return latestPRRunsByWorkflow(runs, headSHA)
+	if prMatched := latestPRRunsByWorkflow(runs, headSHA); len(prMatched) > 0 {
+		return prMatched
+	}
+	if verifiedOnly {
+		return nil
+	}
+	return latestTempBranchRunsByWorkflow(runs, headSHA, "")
 }
 
 func (e *Engine) applyPendingJobResilience(
@@ -457,7 +463,7 @@ func (e *Engine) resolveManualRerunTarget(ctx context.Context, fullName string, 
 		return item.PRNumber, item.HeadSHA, nil
 	}
 	for i := range batches {
-		if batches[i].ID == item.BatchID && batches[i].BatchPRNumber > 0 && batches[i].BatchHeadSHA != "" {
+		if batches[i].ID == item.BatchID && batches[i].BatchHeadSHA != "" {
 			return batches[i].BatchPRNumber, batches[i].BatchHeadSHA, &batches[i]
 		}
 	}

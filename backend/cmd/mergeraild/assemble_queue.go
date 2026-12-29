@@ -75,15 +75,17 @@ func buildConflictResolver(cfg config.Config, caps forge.Capabilities, tokenProv
 		return newRebase()
 	case "webhook":
 		return resolver.NewExternalWebhookResolver(resolver.ExternalWebhookConfig{
-			EndpointURL: cfg.ResolverWebhookURL,
-			Secret:      cfg.ResolverWebhookSecret,
+			EndpointURL:  cfg.ResolverWebhookURL,
+			Secret:       cfg.ResolverWebhookSecret,
+			AllowedHosts: cfg.NotifyAllowedHosts,
 		})
 	case "chain":
 		chain := []resolver.ConflictResolver{newRebase(), newLockfile()}
 		if strings.TrimSpace(cfg.ResolverWebhookURL) != "" {
 			chain = append(chain, resolver.NewExternalWebhookResolver(resolver.ExternalWebhookConfig{
-				EndpointURL: cfg.ResolverWebhookURL,
-				Secret:      cfg.ResolverWebhookSecret,
+				EndpointURL:  cfg.ResolverWebhookURL,
+				Secret:       cfg.ResolverWebhookSecret,
+				AllowedHosts: cfg.NotifyAllowedHosts,
 			}))
 		}
 		return &resolver.ChainResolver{Resolvers: chain}

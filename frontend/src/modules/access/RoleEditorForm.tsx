@@ -114,7 +114,7 @@ export function RoleEditorForm({
             disabled={isSystem || saving || deleting}
             required
           />
-          <p className="text-[11px] text-[var(--app-fg-muted)]">
+          <p className="text-xs text-[var(--app-fg-muted)]">
             {isSystem ? t.access.roleFormSlugProtectedHint : t.access.roleFormSlugHint}
           </p>
         </div>
@@ -147,7 +147,7 @@ export function RoleEditorForm({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Label>{t.access.roleFormPermsLabel}</Label>
           {isBuiltInAdmin && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-[var(--app-fg-muted)]">
+            <span className="inline-flex items-center gap-1 text-xs text-[var(--app-fg-muted)]">
               <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
               <span>{t.access.roleFormAdminLockHint}</span>
             </span>
@@ -157,7 +157,7 @@ export function RoleEditorForm({
         <div className="space-y-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3">
           {domainGroups.map((group) => (
             <div key={group.domain} className="space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--app-fg-faint)]">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[var(--app-fg-faint)]">
                 {domainLabels[group.domain] ?? group.domain}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -183,12 +183,12 @@ export function RoleEditorForm({
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono text-xs font-medium text-[var(--app-fg)]">{perm.key}</span>
                           {perm.is_destructive && (
-                            <Badge variant="warning" className="text-[10px] px-1.5 py-0">
+                            <Badge variant="warning" className="text-xs px-1.5 py-0">
                               {t.access.rolePermDestructive}
                             </Badge>
                           )}
                         </div>
-                        {desc && <p className="text-[11px] text-[var(--app-fg-muted)] leading-snug">{desc}</p>}
+                        {desc && <p className="text-xs text-[var(--app-fg-muted)] leading-snug">{desc}</p>}
                       </label>
                     </div>
                   )

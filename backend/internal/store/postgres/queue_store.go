@@ -61,9 +61,18 @@ func (s *Store) ListOpenQueueItems(ctx context.Context) ([]domain.QueueItem, err
 	return s.ListOpenQueueItemsScoped(ctx, nil)
 }
 
-// ListOpenQueueItemsScoped returns non-terminal queue items scoped to allowedRepos.
+// ListOpenQueueItemsScoped returns non-terminal queue items scoped to allowedRepos in SQL.
 func (s *Store) ListOpenQueueItemsScoped(ctx context.Context, allowedRepos []string) ([]domain.QueueItem, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+queueItemCols+` FROM queue_items WHERE state NOT IN ('MERGED','EJECTED','REMOVED') ORDER BY priority_weight ASC, enqueued_at ASC, pr_number ASC`)
+	unrestricted, scopeJSON := encodeAllowedReposPGParam(allowedRepos)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+queueItemCols+`
+		FROM queue_items
+		WHERE state NOT IN ('MERGED','EJECTED','REMOVED')
+		  AND ($1 OR EXISTS (
+		        SELECT 1 FROM jsonb_array_elements_text($2::jsonb) AS pat
+		        WHERE repo_full_name != '' AND lower(repo_full_name) ~ pat
+		  ))
+		ORDER BY priority_weight ASC, enqueued_at ASC, pr_number ASC`, unrestricted, scopeJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -74,9 +83,7 @@ func (s *Store) ListOpenQueueItemsScoped(ctx context.Context, allowedRepos []str
 		if err != nil {
 			return nil, err
 		}
-		if repoAllowed(it.RepoFullName, allowedRepos) {
-			out = append(out, it)
-		}
+		out = append(out, it)
 	}
 	return out, rows.Err()
 }
@@ -189,41 +196,57 @@ func (s *Store) UpdateQueueItem(ctx context.Context, item domain.QueueItem) erro
 	return err
 }
 
-// ListTerminalQueueItems returns paginated completed queue history.
+const terminalHistoryWhereSQL = `
+	WHERE state IN ('MERGED','EJECTED','REMOVED')
+	  AND ($1 = '' OR lower(repo_full_name) = lower($1))
+	  AND ($2 = '' OR upper(state) = upper($2))
+	  AND ($3 = '' OR (state = 'EJECTED' AND lower(eject_category) = lower($3)))
+	  AND ($4 OR EXISTS (
+	        SELECT 1 FROM jsonb_array_elements_text($5::jsonb) AS pat
+	        WHERE repo_full_name != '' AND lower(repo_full_name) ~ pat
+	  ))`
+
+// ListTerminalQueueItems returns paginated completed queue history using SQL COUNT(1),
+// WHERE predicates, and LIMIT/OFFSET pushdown.
 func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.HistoryFilter) ([]domain.QueueItem, int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+queueItemCols+` FROM queue_items WHERE state IN ('MERGED','EJECTED','REMOVED') ORDER BY updated_at DESC, id DESC`)
+	repo := strings.TrimSpace(filter.RepoFullName)
+	state := strings.TrimSpace(filter.State)
+	ejectCategory := strings.ToLower(strings.TrimSpace(filter.EjectCategory))
+	unrestricted, scopeJSON := encodeAllowedReposPGParam(filter.AllowedRepos)
+
+	var total int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(1) FROM queue_items `+terminalHistoryWhereSQL,
+		repo, state, ejectCategory, unrestricted, scopeJSON,
+	).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	offset := max(filter.Offset, 0)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+queueItemCols+`
+		FROM queue_items `+terminalHistoryWhereSQL+`
+		ORDER BY COALESCE(NULLIF(completed_at, ''), updated_at) DESC, id DESC
+		LIMIT $6 OFFSET $7`,
+		repo, state, ejectCategory, unrestricted, scopeJSON, limit, offset,
+	)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
-	all := make([]domain.QueueItem, 0)
+	out := make([]domain.QueueItem, 0)
 	for rows.Next() {
-		it, err := scanQueueItem(rows)
-		if err != nil {
-			return nil, 0, err
+		it, scanErr := scanQueueItem(rows)
+		if scanErr != nil {
+			return nil, 0, scanErr
 		}
-		if filter.RepoFullName != "" && !strings.EqualFold(it.RepoFullName, filter.RepoFullName) {
-			continue
-		}
-		if filter.State != "" && !strings.EqualFold(string(it.State), filter.State) {
-			continue
-		}
-		if !repoAllowed(it.RepoFullName, filter.AllowedRepos) {
-			continue
-		}
-		all = append(all, it)
+		out = append(out, it)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
-	total := len(all)
-	limit := filter.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	start := min(max(filter.Offset, 0), total)
-	end := min(start+limit, total)
-	return all[start:end], total, nil
+	return out, total, rows.Err()
 }
 
 // ListCompletedItemsSince returns terminal items updated/completed since timestamp.
@@ -231,16 +254,23 @@ func (s *Store) ListCompletedItemsSince(ctx context.Context, since *time.Time, r
 	return s.ListCompletedItemsSinceScoped(ctx, since, repoFullName, nil)
 }
 
-// ListCompletedItemsSinceScoped returns terminal items since timestamp filtered by repo and allowedRepos.
+// ListCompletedItemsSinceScoped returns terminal items since timestamp filtered by repo and allowedRepos in SQL.
 func (s *Store) ListCompletedItemsSinceScoped(ctx context.Context, since *time.Time, repoFullName string, allowedRepos []string) ([]domain.QueueItem, error) {
 	sinceStr := formatOptionalTimePtr(since)
+	repo := strings.TrimSpace(repoFullName)
+	unrestricted, scopeJSON := encodeAllowedReposPGParam(allowedRepos)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+queueItemCols+`
 		FROM queue_items
 		WHERE state IN ('MERGED','EJECTED','REMOVED')
-		  AND ($1 = '' OR updated_at >= $2)
-		  AND ($3 = '' OR lower(repo_full_name) = lower($4))
-		ORDER BY updated_at DESC`, sinceStr, sinceStr, repoFullName, repoFullName)
+		  AND ($1 = '' OR COALESCE(NULLIF(completed_at, ''), updated_at) >= $1)
+		  AND ($2 = '' OR lower(repo_full_name) = lower($2))
+		  AND ($3 OR EXISTS (
+		        SELECT 1 FROM jsonb_array_elements_text($4::jsonb) AS pat
+		        WHERE repo_full_name != '' AND lower(repo_full_name) ~ pat
+		  ))
+		ORDER BY COALESCE(NULLIF(completed_at, ''), updated_at) ASC, id ASC`,
+		sinceStr, repo, unrestricted, scopeJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -251,9 +281,7 @@ func (s *Store) ListCompletedItemsSinceScoped(ctx context.Context, since *time.T
 		if err != nil {
 			return nil, err
 		}
-		if repoAllowed(it.RepoFullName, allowedRepos) {
-			out = append(out, it)
-		}
+		out = append(out, it)
 	}
 	return out, rows.Err()
 }

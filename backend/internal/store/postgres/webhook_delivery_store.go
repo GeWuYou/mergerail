@@ -12,6 +12,15 @@ import (
 
 const webhookDeliveryCols = `id, delivery_id, event, event_type, action, repo_full_name, outcome, http_status, duration_ms, message, payload_json, replayed_at, replayed_by, created_at`
 
+const webhookDeliveryWhereSQL = `
+	WHERE ($1 = '' OR lower(event) = $1)
+	  AND ($2 = '' OR lower(outcome) = $2)
+	  AND ($3 = '' OR ($4 AND lower(repo_full_name) = lower($3)) OR (NOT $4 AND strpos(lower(repo_full_name), lower($3)) > 0))
+	  AND ($5 OR EXISTS (
+	        SELECT 1 FROM jsonb_array_elements_text($6::jsonb) AS pat
+	        WHERE repo_full_name != '' AND lower(repo_full_name) ~ pat
+	  ))`
+
 func scanWebhookDelivery(scanner interface{ Scan(...any) error }) (domain.WebhookDelivery, error) {
 	var d domain.WebhookDelivery
 	var replayedAtStr, createdStr string
@@ -28,60 +37,45 @@ func scanWebhookDelivery(scanner interface{ Scan(...any) error }) (domain.Webhoo
 	return d, nil
 }
 
-func matchesWebhookDeliveryFilter(d domain.WebhookDelivery, repoFilter string, allowedRepos []string) bool {
-	if repoFilter != "" {
-		if strings.Contains(repoFilter, "/") {
-			if !strings.EqualFold(d.RepoFullName, repoFilter) {
-				return false
-			}
-		} else if !strings.Contains(strings.ToLower(d.RepoFullName), strings.ToLower(repoFilter)) {
-			return false
-		}
-	}
-	if len(allowedRepos) > 0 && (d.RepoFullName == "" || !repoAllowed(d.RepoFullName, allowedRepos)) {
-		return false
-	}
-	return true
-}
-
-// ListWebhookDeliveries returns paginated inbound webhook deliveries ordered newest-first.
+// ListWebhookDeliveries returns paginated inbound webhook deliveries ordered newest-first using SQL COUNT(1) and LIMIT/OFFSET.
 func (s *Store) ListWebhookDeliveries(ctx context.Context, filter domain.WebhookDeliveryFilter) ([]domain.WebhookDelivery, int, error) {
 	ev := strings.ToLower(strings.TrimSpace(filter.Event))
 	outcome := strings.ToLower(strings.TrimSpace(filter.Outcome))
+	repoFilter := strings.TrimSpace(filter.Repo)
+	repoExact := strings.Contains(repoFilter, "/")
+	unrestricted, scopeJSON := encodeAllowedReposPGParam(filter.AllowedRepos)
+
+	var total int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(1) FROM webhook_deliveries `+webhookDeliveryWhereSQL,
+		ev, outcome, repoFilter, repoExact, unrestricted, scopeJSON,
+	).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := normalizePageLimit(filter.Limit, 50, 200, false)
+	offset := max(filter.Offset, 0)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+webhookDeliveryCols+`
-		FROM webhook_deliveries
-		WHERE ($1 = '' OR lower(event) = $2)
-		  AND ($3 = '' OR lower(outcome) = $4)
-		ORDER BY id DESC`, ev, ev, outcome, outcome)
+		FROM webhook_deliveries `+webhookDeliveryWhereSQL+`
+		ORDER BY id DESC
+		LIMIT $7 OFFSET $8`,
+		ev, outcome, repoFilter, repoExact, unrestricted, scopeJSON, limit, offset,
+	)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	repoFilter := strings.TrimSpace(filter.Repo)
-	matched := make([]domain.WebhookDelivery, 0)
+	out := make([]domain.WebhookDelivery, 0)
 	for rows.Next() {
 		d, scanErr := scanWebhookDelivery(rows)
 		if scanErr != nil {
 			return nil, 0, scanErr
 		}
-		if matchesWebhookDeliveryFilter(d, repoFilter, filter.AllowedRepos) {
-			matched = append(matched, d)
-		}
+		out = append(out, d)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
-	limit := filter.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	limit = min(limit, 200)
-	total := len(matched)
-	start := min(max(filter.Offset, 0), total)
-	end := min(start+limit, total)
-	return matched[start:end], total, nil
+	return out, total, rows.Err()
 }
 
 // GetWebhookDelivery returns one recorded webhook delivery by ID, or nil when not found.

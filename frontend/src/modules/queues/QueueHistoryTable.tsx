@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AppDataTable,
@@ -7,12 +8,10 @@ import {
   AppListPanel,
   AppSelect,
   AppTableColumnSettings,
-  Badge,
   EmptyState,
   useDataTableSelection,
   type AppDataTableSort,
   type AppliedFilterChip,
-  type DataTableColumn,
   type DataTableRowKey,
 } from '@gewuyou/gkit-ui'
 import { History } from 'lucide-react'
@@ -26,17 +25,15 @@ import { sortRowsByAccessor, useDebouncedValue } from '@/lib/tableExport'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { useServerPageBounds } from '@/lib/useUrlPagination'
-import { cn, formatDateTime, formatDuration, formatRelativeTime, shortSha, splitRepoPath } from '@/lib/utils'
+import { cn, splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
-import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
+import { buildQueueHistoryColumns } from './queueHistoryColumns'
 import {
   exportQueueHistoryRows,
-  PrTitleLink,
   QueueHistoryConfirmDialogs,
   QueueHistoryMobileCard,
   QueueHistoryOutcomeBadges,
-  QueueHistoryRowActions,
 } from './QueueHistoryMobileCard'
 
 interface QueueHistoryTableProps {
@@ -46,22 +43,62 @@ interface QueueHistoryTableProps {
 }
 
 const getHistoryRowKey = (item: QueueHistoryItem) => item.id
+const EJECT_CATEGORIES: readonly EjectCategory[] = [
+  'ci_failed',
+  'conflict',
+  'ci_timeout',
+  'ci_missing',
+  'active_push',
+  'manual',
+  'update_failed',
+  'merge_rejected',
+  'other',
+]
 
 export function QueueHistoryTable({
   initialRepo = '',
   initialState = '',
   initialCategory = '',
 }: QueueHistoryTableProps) {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
+  const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
   const qc = useQueryClient()
   const { can } = useAuthCapabilities()
   const canOperate = can('queues.operate')
+  const [, setSearchParams] = useSearchParams()
 
   const [repoFilter, setRepoFilter] = useState(initialRepo)
   const debouncedRepo = useDebouncedValue(repoFilter, 250)
   const [stateFilter, setStateFilter] = useState(initialState)
   const [categoryFilter, setCategoryFilter] = useState(initialCategory)
+
+  useEffect(() => {
+    setRepoFilter(initialRepo)
+  }, [initialRepo])
+  useEffect(() => {
+    setStateFilter(initialState)
+  }, [initialState])
+  useEffect(() => {
+    setCategoryFilter(initialCategory)
+  }, [initialCategory])
+
+  const syncHistoryUrl = useCallback(
+    (patch: Record<string, string>) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          for (const [k, v] of Object.entries(patch)) {
+            if (v.trim()) next.set(k, v.trim())
+            else next.delete(k)
+          }
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setSearchParams],
+  )
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'completed', direction: 'desc' })
@@ -76,11 +113,12 @@ export function QueueHistoryTable({
 
   const historyPollMs = useAdaptiveRefetchInterval(10_000)
   const { data, isLoading, isPlaceholderData, isError, refetch } = useQuery({
-    queryKey: ['queue-history', debouncedRepo, stateFilter, page, pageSize],
+    queryKey: ['queue-history', debouncedRepo, stateFilter, categoryFilter, page, pageSize],
     queryFn: () =>
       api.listQueueHistory({
         repo: debouncedRepo.trim() || undefined,
         state: stateFilter || undefined,
+        eject_category: categoryFilter || undefined,
         limit: pageSize,
         offset: (page - 1) * pageSize,
       }),
@@ -136,17 +174,18 @@ export function QueueHistoryTable({
 
   useServerPageBounds(page, pageSize, data?.total, setPage, isPlaceholderData)
   const rawItems = useMemo(() => data?.items ?? [], [data?.items])
-  const items = useMemo(() => {
-    const filtered = categoryFilter ? rawItems.filter((item) => item.eject_category === categoryFilter) : rawItems
-    return sortRowsByAccessor(filtered, sort, {
-      pr: (r) => r.pr_number,
-      result: (r) => r.state,
-      duration: (r) => r.lead_time_sec ?? -1,
-      updates: (r) => r.branch_update_count,
-      completed: (r) => r.completed_at,
-    })
-  }, [rawItems, categoryFilter, sort])
-  const total = categoryFilter ? items.length : (data?.total ?? 0)
+  const items = useMemo(
+    () =>
+      sortRowsByAccessor(rawItems, sort, {
+        pr: (r) => r.pr_number,
+        result: (r) => r.state,
+        duration: (r) => r.lead_time_sec ?? -1,
+        updates: (r) => r.branch_update_count,
+        completed: (r) => r.completed_at,
+      }),
+    [rawItems, sort],
+  )
+  const total = data?.total ?? 0
   const selectionCtrl = useDataTableSelection(items, getHistoryRowKey, tableSelection)
   const selectedRows = useMemo(() => selectionCtrl?.selectedRows ?? [], [selectionCtrl?.selectedRows])
   const selectedEjected = useMemo(() => selectedRows.filter((item) => item.state === 'EJECTED'), [selectedRows])
@@ -159,6 +198,14 @@ export function QueueHistoryTable({
       { value: 'REMOVED', label: t.queues.historyStateRemoved },
     ],
     [t.queues],
+  )
+
+  const categoryOptions = useMemo(
+    () => [
+      { value: '', label: t.queues.historyAllCategories },
+      ...EJECT_CATEGORIES.map((cat) => ({ value: cat, label: getEjectCategoryMeta(cat, locale).label })),
+    ],
+    [locale, t.queues.historyAllCategories],
   )
 
   const exportRows = useCallback(
@@ -179,6 +226,7 @@ export function QueueHistoryTable({
         value: repoFilter.trim(),
         onRemove: () => {
           setRepoFilter('')
+          syncHistoryUrl({ repo: '' })
           setPage(1)
         },
       })
@@ -191,6 +239,7 @@ export function QueueHistoryTable({
         value: opt?.label ?? stateFilter,
         onRemove: () => {
           setStateFilter('')
+          syncHistoryUrl({ state: '' })
           setPage(1)
         },
       })
@@ -202,124 +251,29 @@ export function QueueHistoryTable({
         value: getEjectCategoryMeta(categoryFilter as EjectCategory, locale).label,
         onRemove: () => {
           setCategoryFilter('')
+          syncHistoryUrl({ category: '' })
           setPage(1)
         },
       })
     }
     return chips
-  }, [categoryFilter, locale, repoFilter, stateFilter, stateOptions, t.events.repo, t.queues])
+  }, [categoryFilter, locale, repoFilter, stateFilter, stateOptions, syncHistoryUrl, t.events.repo, t.queues])
 
   const renderOutcomeBadges = useCallback(
     (item: QueueHistoryItem) => <QueueHistoryOutcomeBadges item={item} locale={locale} />,
     [locale],
   )
 
-  const columns = useMemo<DataTableColumn<QueueHistoryItem>[]>(
-    () => [
-      {
-        key: 'pr',
-        label: t.queues.historyColPR,
-        pinned: true,
-        sortable: true,
-        cellClassName: 'max-w-[340px]',
-        render: (item) => (
-          <>
-            <div className="flex items-center gap-2 min-w-0">
-              <Badge variant="neutral">#{item.pr_number}</Badge>
-              <PrTitleLink
-                url={item.html_url}
-                title={item.title}
-                className="font-medium text-[var(--app-fg)] truncate"
-              />
-            </div>
-            <div className="mt-1 flex items-center flex-wrap gap-2 text-[11px] text-[var(--app-fg-faint)] font-mono">
-              <span>{item.repo_full_name}</span>
-              <span>· {shortSha(item.head_sha)}</span>
-              {item.author && <span>· @{item.author}</span>}
-            </div>
-          </>
-        ),
-      },
-      {
-        key: 'result',
-        label: t.queues.historyColResult,
-        sortable: true,
-        cellClassName: 'max-w-[260px]',
-        render: (item) => (
-          <>
-            {renderOutcomeBadges(item)}
-            {item.last_error && (
-              <p className="text-xs text-[var(--app-fg-muted)] mt-1 line-clamp-2 break-words">
-                {resolveLocalizedMessage(item.last_error_key, item.last_error_params, item.last_error, locale)}
-              </p>
-            )}
-          </>
-        ),
-      },
-      {
-        key: 'commit_author',
-        label: t.queues.historyColCommitAuthor,
-        defaultHidden: true,
-        cellClassName: 'whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)]',
-        render: (item) => `${shortSha(item.head_sha)}${item.author ? ` · @${item.author}` : ''}`,
-      },
-      {
-        key: 'duration',
-        label: t.queues.historyColDuration,
-        sortable: true,
-        cellClassName: 'whitespace-nowrap',
-        render: (item) => (
-          <>
-            <div className="text-xs font-semibold tabular-nums text-[var(--app-fg)]">
-              {formatDuration(item.lead_time_sec)}
-            </div>
-            {(item.wait_time_sec != null || item.ci_time_sec != null) && (
-              <div className="text-[11px] text-[var(--app-fg-faint)] tabular-nums mt-0.5">
-                {t.queues.stageWaitShort} {formatDuration(item.wait_time_sec)} · {t.queues.stageCIShort}{' '}
-                {formatDuration(item.ci_time_sec)}
-              </div>
-            )}
-          </>
-        ),
-      },
-      {
-        key: 'updates',
-        label: t.queues.historyColUpdates,
-        sortable: true,
-        align: 'right',
-        cellClassName: 'whitespace-nowrap text-xs tabular-nums text-[var(--app-fg-muted)]',
-        render: (item) => item.branch_update_count,
-      },
-      {
-        key: 'completed',
-        label: t.queues.historyColCompleted,
-        sortable: true,
-        cellClassName: 'whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums',
-        render: (item) => (
-          <time dateTime={item.completed_at} title={formatDateTime(item.completed_at, locale)}>
-            {formatRelativeTime(item.completed_at, locale)}
-          </time>
-        ),
-      },
-      {
-        key: 'actions',
-        label: t.queues.historyColActions,
-        pinned: true,
-        align: 'right',
-        cellClassName: 'whitespace-nowrap',
-        render: (item) => (
-          <QueueHistoryRowActions
-            item={item}
-            canOperate={canOperate}
-            retryPending={retryMut.isPending}
-            viewCiLabel={t.dashboard.viewCI}
-            retryLabel={t.queues.retry}
-            onRetry={setRetryTarget}
-          />
-        ),
-      },
-    ],
-    [canOperate, locale, renderOutcomeBadges, retryMut.isPending, t.dashboard.viewCI, t.queues],
+  const columns = useMemo(
+    () =>
+      buildQueueHistoryColumns({
+        locale,
+        canOperate,
+        retryPending: retryMut.isPending,
+        renderOutcomeBadges,
+        onRetry: setRetryTarget,
+      }),
+    [canOperate, locale, renderOutcomeBadges, retryMut.isPending],
   )
 
   const columnSettings = useTableColumnSettings('queue-history', columns)
@@ -331,20 +285,35 @@ export function QueueHistoryTable({
           searchValue={repoFilter}
           onSearchChange={(val) => {
             setRepoFilter(val)
+            syncHistoryUrl({ repo: val })
             setPage(1)
           }}
           searchPlaceholder={t.events.filterRepo}
           filters={
-            <AppSelect
-              layout="compact"
-              value={stateFilter}
-              onValueChange={(v) => {
-                setStateFilter(v)
-                setPage(1)
-              }}
-              ariaLabel={t.queues.historyAllStates}
-              options={stateOptions}
-            />
+            <>
+              <AppSelect
+                layout="compact"
+                value={stateFilter}
+                onValueChange={(v) => {
+                  setStateFilter(v)
+                  syncHistoryUrl({ state: v })
+                  setPage(1)
+                }}
+                ariaLabel={t.queues.historyAllStates}
+                options={stateOptions}
+              />
+              <AppSelect
+                layout="compact"
+                value={categoryFilter}
+                onValueChange={(v) => {
+                  setCategoryFilter(v)
+                  syncHistoryUrl({ category: v })
+                  setPage(1)
+                }}
+                ariaLabel={t.queues.historyFilterCategory}
+                options={categoryOptions}
+              />
+            </>
           }
           trailing={
             <div className="flex items-center gap-1.5">
@@ -362,6 +331,7 @@ export function QueueHistoryTable({
             setRepoFilter('')
             setStateFilter('')
             setCategoryFilter('')
+            syncHistoryUrl({ repo: '', state: '', category: '' })
             setPage(1)
           }}
         />
@@ -380,7 +350,7 @@ export function QueueHistoryTable({
           error={isError ? t.dataTable.errorTitle : undefined}
           onRetry={() => void refetch()}
           empty={<EmptyState icon={History} title={t.queues.historyEmpty} />}
-          responsiveBreakpoint="md"
+          responsiveBreakpoint="lg"
           mobileCardsTestId="queue-history-mobile-cards"
           renderMobileCard={(item) => (
             <QueueHistoryMobileCard

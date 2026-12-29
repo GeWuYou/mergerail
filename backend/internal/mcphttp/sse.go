@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/realtime"
 	"github.com/gin-gonic/gin"
 )
@@ -15,6 +16,27 @@ const (
 	mcpSSEHeartbeatInterval = 20 * time.Second
 	mcpSSENotifBuffer       = 32
 )
+
+type mcpTopicCapability struct {
+	topic realtime.Topic
+	cap   auth.Capability
+}
+
+var mcpStreamTopicCapabilities = []mcpTopicCapability{
+	{topic: realtime.TopicOverview, cap: auth.CapDashboardRead},
+	{topic: realtime.TopicQueues, cap: auth.CapQueuesRead},
+	{topic: realtime.TopicPolicies, cap: auth.CapPoliciesRead},
+}
+
+func allowedMCPTopicsForActor(actor *auth.Actor) map[realtime.Topic]bool {
+	allowed := make(map[realtime.Topic]bool, len(mcpStreamTopicCapabilities))
+	for _, entry := range mcpStreamTopicCapabilities {
+		if auth.Authorize(actor, entry.cap) == nil {
+			allowed[entry.topic] = true
+		}
+	}
+	return allowed
+}
 
 type sseHub struct {
 	mu          sync.Mutex
@@ -71,6 +93,14 @@ func (h *Handler) WithRealtimeBroker(broker *realtime.Broker) *Handler {
 	return h
 }
 
+// WithSSEHeartbeat overrides the GET /mcp SSE heartbeat and revalidation interval (primarily for tests).
+func (h *Handler) WithSSEHeartbeat(d time.Duration) *Handler {
+	if d > 0 {
+		h.sseHeartbeat = d
+	}
+	return h
+}
+
 func acceptsSSE(accept string) bool {
 	if strings.TrimSpace(accept) == "" {
 		return false
@@ -88,17 +118,23 @@ func acceptsSSE(accept string) bool {
 }
 
 func (h *Handler) handleMCPGet(c *gin.Context) {
-	sid, ok := h.validateMCPSSERequest(c)
+	actor, sid, ok := h.validateMCPSSERequest(c)
 	if !ok {
 		return
 	}
+	allowedTopics := allowedMCPTopicsForActor(actor)
+	if len(allowedTopics) == 0 && sid == "" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden", "message": "at least one streamable read capability required"})
+		return
+	}
+
 	rc := http.NewResponseController(c.Writer)
 	_ = rc.SetWriteDeadline(time.Time{})
 
 	sessionCh, unreg := h.sseHub.register(sid)
 	defer unreg()
 
-	brokerEvents, unsubBroker := h.subscribeMCPBroker()
+	brokerEvents, unsubBroker := h.subscribeMCPBroker(actor, allowedTopics)
 	defer unsubBroker()
 
 	c.Header("Content-Type", "text/event-stream; charset=utf-8")
@@ -110,19 +146,19 @@ func (h *Handler) handleMCPGet(c *gin.Context) {
 	_, _ = c.Writer.Write([]byte(": connected\n\n"))
 	_ = rc.Flush()
 
-	h.streamMCPSSELoop(c, rc, sessionCh, brokerEvents)
+	h.streamMCPSSELoop(c, rc, sid, actor, allowedTopics, sessionCh, brokerEvents)
 }
 
-func (h *Handler) validateMCPSSERequest(c *gin.Context) (string, bool) {
+func (h *Handler) validateMCPSSERequest(c *gin.Context) (*auth.Actor, string, bool) {
 	if !h.applyOriginGuard(c) {
-		return "", false
+		return nil, "", false
 	}
 	actor, ok := h.authenticateMCP(c)
 	if !ok {
-		return "", false
+		return nil, "", false
 	}
 	if !validateProtocolVersionHeader(c) {
-		return "", false
+		return nil, "", false
 	}
 	if !acceptsSSE(c.GetHeader("Accept")) {
 		c.Header("Allow", "POST, GET, DELETE, OPTIONS")
@@ -130,22 +166,22 @@ func (h *Handler) validateMCPSSERequest(c *gin.Context) (string, bool) {
 			"error":   "not_acceptable",
 			"message": "GET /mcp requires Accept: text/event-stream",
 		})
-		return "", false
+		return nil, "", false
 	}
 	sid := strings.TrimSpace(c.GetHeader("Mcp-Session-Id"))
 	if sid == "" {
-		return "", true
+		return actor, "", true
 	}
 	sess, valid := h.sessions.validateAndTouch(sid, actor, h.now())
 	if !valid {
 		c.JSON(http.StatusNotFound, gin.H{"error": "session_not_found", "message": "unknown or expired MCP session"})
-		return "", false
+		return nil, "", false
 	}
 	c.Header("Mcp-Session-Id", sess.id)
 	if sess.protocolVersion != "" {
 		c.Header("MCP-Protocol-Version", sess.protocolVersion)
 	}
-	return sid, true
+	return actor, sid, true
 }
 
 func writeMCPSSEEvent(c *gin.Context, rc *http.ResponseController, data []byte) bool {
@@ -162,23 +198,67 @@ func writeMCPSSEEvent(c *gin.Context, rc *http.ResponseController, data []byte) 
 	return true
 }
 
-func (h *Handler) subscribeMCPBroker() (<-chan []realtime.Topic, func()) {
-	if h.broker == nil {
+func (h *Handler) subscribeMCPBroker(actor *auth.Actor, allowed map[realtime.Topic]bool) (<-chan []realtime.Topic, func()) {
+	if h.broker == nil || len(allowed) == 0 {
 		return nil, func() {}
 	}
-	sub, err := h.broker.Subscribe(map[realtime.Topic]bool{
-		realtime.TopicOverview: true,
-		realtime.TopicQueues:   true,
-		realtime.TopicPolicies: true,
-	})
+	var (
+		sub *realtime.Subscriber
+		err error
+	)
+	if actor != nil && actor.UserID != "" {
+		sub, err = h.broker.SubscribeForUser(actor.UserID, allowed)
+	} else {
+		sub, err = h.broker.Subscribe(allowed)
+	}
 	if err != nil {
 		return nil, func() {}
 	}
 	return sub.Events(), func() { h.broker.Unsubscribe(sub) }
 }
 
-func emitBrokerTopicsSSE(c *gin.Context, rc *http.ResponseController, topics []realtime.Topic) bool {
-	for _, uri := range topicsToResourceURIs(topics) {
+func (h *Handler) revalidateMCPSSEActor(c *gin.Context, sid string, initial *auth.Actor, initialTopics map[realtime.Topic]bool) bool {
+	if h.authSvc == nil || !h.authSvc.AuthRequired() {
+		return true
+	}
+	canonical := h.authSvc.CanonicalMCPResourceURL(c.Request)
+	fresh, err := h.authSvc.RevalidateMCPRequest(c, canonical)
+	if err != nil || fresh == nil {
+		return false
+	}
+	if sid != "" {
+		if _, valid := h.sessions.validateAndTouch(sid, fresh, h.now()); !valid {
+			return false
+		}
+	}
+	reqCtx := c.Request.Context()
+	if initial != nil {
+		if h.authSvc.RoleRank(reqCtx, fresh.Role) < h.authSvc.RoleRank(reqCtx, initial.Role) {
+			return false
+		}
+		for _, capKey := range initial.Capabilities {
+			if auth.Authorize(fresh, capKey) != nil {
+				return false
+			}
+		}
+	}
+	freshAllowed := allowedMCPTopicsForActor(fresh)
+	for topic := range initialTopics {
+		if !freshAllowed[topic] {
+			return false
+		}
+	}
+	return true
+}
+
+func emitBrokerTopicsSSE(c *gin.Context, rc *http.ResponseController, topics []realtime.Topic, allowed map[realtime.Topic]bool) bool {
+	filtered := make([]realtime.Topic, 0, len(topics))
+	for _, t := range topics {
+		if allowed[t] {
+			filtered = append(filtered, t)
+		}
+	}
+	for _, uri := range topicsToResourceURIs(filtered) {
 		notif, err := json.Marshal(map[string]any{
 			"jsonrpc": "2.0",
 			"method":  "notifications/resources/updated",
@@ -191,8 +271,20 @@ func emitBrokerTopicsSSE(c *gin.Context, rc *http.ResponseController, topics []r
 	return true
 }
 
-func (h *Handler) streamMCPSSELoop(c *gin.Context, rc *http.ResponseController, sessionCh <-chan []byte, brokerEvents <-chan []realtime.Topic) {
-	heartbeat := time.NewTicker(mcpSSEHeartbeatInterval)
+func (h *Handler) streamMCPSSELoop(
+	c *gin.Context,
+	rc *http.ResponseController,
+	sid string,
+	initialActor *auth.Actor,
+	allowedTopics map[realtime.Topic]bool,
+	sessionCh <-chan []byte,
+	brokerEvents <-chan []realtime.Topic,
+) {
+	interval := h.sseHeartbeat
+	if interval <= 0 {
+		interval = mcpSSEHeartbeatInterval
+	}
+	heartbeat := time.NewTicker(interval)
 	defer heartbeat.Stop()
 
 	reqCtx := c.Request.Context()
@@ -205,10 +297,13 @@ func (h *Handler) streamMCPSSELoop(c *gin.Context, rc *http.ResponseController, 
 				return
 			}
 		case topics, open := <-brokerEvents:
-			if !open || !emitBrokerTopicsSSE(c, rc, topics) {
+			if !open || !emitBrokerTopicsSSE(c, rc, topics, allowedTopics) {
 				return
 			}
 		case <-heartbeat.C:
+			if !h.revalidateMCPSSEActor(c, sid, initialActor, allowedTopics) {
+				return
+			}
 			if _, err := c.Writer.Write([]byte(": ping\n\n")); err != nil {
 				return
 			}

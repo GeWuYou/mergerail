@@ -35,6 +35,9 @@ type RuntimeInfo struct {
 	ForgeURL         string
 	ForgePublicURL   string
 	SQLitePath       string
+	StorageDriver    string
+	OTelEnabled      bool
+	OTelSampleRate   float64
 	EnvPRStatusRepos []string
 }
 

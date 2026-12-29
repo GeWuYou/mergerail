@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
@@ -10,14 +11,15 @@ import (
 
 // evaluatePRPolicyRules evaluates ordered [[rules]] for pr using changed files and repository CODEOWNERS.
 // Returns an empty result with zero outbound Forge calls when eff.Rules is empty.
+// Fails closed (returns an error) when configured rules require changed files or CODEOWNERS and fetching them fails.
 func (e *Engine) evaluatePRPolicyRules(
 	ctx context.Context,
 	owner, repo, defaultBranch string,
 	eff domain.EffectivePolicy,
 	pr forge.PullRequest,
-) domain.RuleEvaluationResult {
+) (domain.RuleEvaluationResult, error) {
 	if len(eff.Rules) == 0 {
-		return domain.RuleEvaluationResult{}
+		return domain.RuleEvaluationResult{}, nil
 	}
 	needsFiles := false
 	needsCodeowners := false
@@ -35,30 +37,67 @@ func (e *Engine) evaluatePRPolicyRules(
 	}
 	var changedFiles []string
 	if needsFiles {
-		if inspector, ok := e.forge.(forge.PullFilesInspector); ok {
-			if files, err := inspector.ListPullFiles(ctx, owner, repo, pr.Number); err == nil {
-				changedFiles = files
-			} else {
-				e.logger.Warn("list pull files for policy rule evaluation failed",
-					"repo", owner+"/"+repo, "pr", pr.Number, "error", err)
-			}
+		inspector, ok := e.forge.(forge.PullFilesInspector)
+		if !ok {
+			return domain.RuleEvaluationResult{}, fmt.Errorf("forge adapter does not support listing pull files required by policy rules")
 		}
+		files, err := inspector.ListPullFiles(ctx, owner, repo, pr.Number)
+		if err != nil {
+			e.logger.Warn("list pull files for policy rule evaluation failed; failing closed",
+				"repo", owner+"/"+repo, "pr", pr.Number, "error", err)
+			return domain.RuleEvaluationResult{}, fmt.Errorf("list pull files for PR #%d: %w", pr.Number, err)
+		}
+		changedFiles = files
 	}
 	var owners []string
-	if needsCodeowners && len(changedFiles) > 0 {
+	if needsCodeowners {
 		ref := defaultBranch
 		if strings.TrimSpace(ref) == "" {
 			ref = pr.BaseBranch
 		}
-		entries, _ := e.policy.Codeowners(ctx, owner, repo, ref)
-		owners = domain.ResolveCodeowners(entries, changedFiles)
+		entries, _, err := e.policy.CodeownersStrict(ctx, owner, repo, ref)
+		if err != nil {
+			e.logger.Warn("fetch CODEOWNERS for policy rule evaluation failed; failing closed",
+				"repo", owner+"/"+repo, "pr", pr.Number, "ref", ref, "error", err)
+			return domain.RuleEvaluationResult{}, fmt.Errorf("load CODEOWNERS at %s: %w", ref, err)
+		}
+		if len(changedFiles) > 0 {
+			owners = domain.ResolveCodeowners(entries, changedFiles)
+		}
 	}
 	return domain.EvaluatePolicyRules(eff.Rules, domain.RuleEvalInput{
 		BaseBranch:   pr.BaseBranch,
 		ChangedFiles: changedFiles,
 		Labels:       pr.LabelNames(),
 		Codeowners:   owners,
-	})
+	}), nil
+}
+
+// applyBatchMemberRuleChecks evaluates policy rules for every member PR of batch and returns
+// a shallow copy of eff with all member required_checks unioned into ExplicitRequiredChecks.
+// Fails closed if any member PR or its required rule evidence cannot be loaded.
+func (e *Engine) applyBatchMemberRuleChecks(
+	ctx context.Context,
+	owner, repo string,
+	eff domain.EffectivePolicy,
+	batch domain.QueueBatch,
+) (domain.EffectivePolicy, error) {
+	if len(eff.Rules) == 0 || len(batch.MemberPRs) == 0 {
+		return eff, nil
+	}
+	var unioned []string
+	for _, prNum := range batch.MemberPRs {
+		pr, err := e.forge.GetPull(ctx, owner, repo, prNum)
+		if err != nil {
+			return eff, fmt.Errorf("load member PR #%d for batch rule checks: %w", prNum, err)
+		}
+		ruleEval, err := e.evaluatePRPolicyRules(ctx, owner, repo, batch.BaseBranch, eff, pr)
+		if err != nil {
+			return eff, err
+		}
+		unioned = mergeUniqueCI(unioned, ruleEval.RequiredChecks)
+	}
+	return applyRuleChecksToPolicy(eff, unioned), nil
 }
 
 // applyRuleRequiredChecks returns a shallow copy of eff with rule-required checks merged into ExplicitRequiredChecks
@@ -175,6 +214,20 @@ func mergeUniqueCI(base, extra []string) []string {
 			seen[k] = struct{}{}
 			out = append(out, trimmed)
 		}
+	}
+	return out
+}
+
+func excludeDeferredPRs(items []domain.QueueItem, deferred map[int]bool) []domain.QueueItem {
+	if len(deferred) == 0 {
+		return items
+	}
+	out := make([]domain.QueueItem, 0, len(items))
+	for _, it := range items {
+		if deferred[it.PRNumber] {
+			continue
+		}
+		out = append(out, it)
 	}
 	return out
 }

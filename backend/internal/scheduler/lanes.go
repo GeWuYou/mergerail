@@ -115,9 +115,17 @@ func (e *Engine) refreshItemLane(
 	eff domain.EffectivePolicy,
 	existing *domain.QueueItem,
 	headChanged bool,
+	ruleLane string,
 ) bool {
 	if existing.State.IsActive() {
 		return false
+	}
+	if normRuleLane := normalizeLane(ruleLane); normRuleLane != "" {
+		if existing.Lane == normRuleLane {
+			return false
+		}
+		existing.Lane = normRuleLane
+		return true
 	}
 	if len(eff.Lanes) == 0 {
 		if existing.Lane != "" {

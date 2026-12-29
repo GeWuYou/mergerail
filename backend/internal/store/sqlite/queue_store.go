@@ -211,6 +211,7 @@ func updateQueueItemExec(ctx context.Context, exec sqlExecer, item domain.QueueI
 func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.HistoryFilter) ([]domain.QueueItem, int, error) {
 	repoFullName := strings.TrimSpace(filter.RepoFullName)
 	state := strings.TrimSpace(filter.State)
+	ejectCategory := strings.ToLower(strings.TrimSpace(filter.EjectCategory))
 	scopeParam := encodeAllowedReposSQLParam(filter.AllowedRepos)
 	var total int
 	if err := s.readDB.QueryRowContext(ctx, `
@@ -218,8 +219,9 @@ func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.History
 		WHERE state IN `+terminalStatesSQL+`
 		  AND (? = '' OR repo_full_name = ? COLLATE NOCASE)
 		  AND (? = '' OR state = ?)
+		  AND (? = '' OR (state = 'EJECTED' AND lower(eject_category) = ?))
 		  AND `+allowedRepoFullNameSQL,
-		repoFullName, repoFullName, state, state, scopeParam, scopeParam,
+		repoFullName, repoFullName, state, state, ejectCategory, ejectCategory, scopeParam, scopeParam,
 	).Scan(&total); err != nil {
 		return nil, 0, err
 	}
@@ -237,10 +239,11 @@ func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.History
 		WHERE state IN `+terminalStatesSQL+`
 		  AND (? = '' OR repo_full_name = ? COLLATE NOCASE)
 		  AND (? = '' OR state = ?)
+		  AND (? = '' OR (state = 'EJECTED' AND lower(eject_category) = ?))
 		  AND `+allowedRepoFullNameSQL+`
 		ORDER BY COALESCE(NULLIF(completed_at, ''), updated_at) DESC, id DESC
 		LIMIT ? OFFSET ?`,
-		repoFullName, repoFullName, state, state, scopeParam, scopeParam, limit, offset,
+		repoFullName, repoFullName, state, state, ejectCategory, ejectCategory, scopeParam, scopeParam, limit, offset,
 	)
 	if err != nil {
 		return nil, 0, err

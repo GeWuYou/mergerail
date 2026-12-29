@@ -79,7 +79,7 @@ type WaitPRResult struct {
 // PRStateReader provides queue, history, and diagnostics reads used by WaitPRWithSignals.
 type PRStateReader interface {
 	GetRepoQueue(ctx context.Context, owner, repo string) (generated.RepoQueueView, error)
-	ListQueueHistory(ctx context.Context, repo, state string, limit, offset int) (generated.QueueHistoryResponse, error)
+	ListQueueHistory(ctx context.Context, repo, state, ejectCategory string, limit, offset int) (generated.QueueHistoryResponse, error)
 	QueueItemDiagnostics(ctx context.Context, owner, repo string, pr int, attemptID string) (generated.QueueItemDiagnostics, error)
 }
 
@@ -242,7 +242,7 @@ func inspectPRState(
 	}
 
 	fullName := owner + "/" + repo
-	hist, err := reader.ListQueueHistory(ctx, fullName, "", waitHistorySearchLimit, 0)
+	hist, err := reader.ListQueueHistory(ctx, fullName, "", "", waitHistorySearchLimit, 0)
 	if err != nil {
 		return prObservation{}, err
 	}

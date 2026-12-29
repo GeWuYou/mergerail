@@ -1,6 +1,7 @@
-import { Activity, Check, Copy } from 'lucide-react'
+import { Activity, Check, Copy, Server } from 'lucide-react'
 import type { ForgeProbeResponse, SystemSettingsResponse } from '@/api/client'
 import { Badge, Button, DomainCard, Input, Label } from '@gewuyou/gkit-ui'
+import { formatDateTime } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { WebhookDeliveriesSection } from './WebhookDeliveriesSection'
 
@@ -22,23 +23,24 @@ export function SettingsDiagnosticsSection({
   onProbe: () => void
 }) {
   const t = getMessages(locale)
+  const td = t.settings.diagnostics
+  const storageDriver = data.storage_driver ?? 'sqlite'
+  const isPostgres = storageDriver === 'postgres'
+  const otelRatePct = Math.round((data.otel_sample_rate ?? 0) * 100)
+
   return (
     <>
-      <DomainCard
-        title={t.settings.diagnostics.endpointsTitle}
-        description={t.settings.sections.diagnosticsDesc}
-        icon={Activity}
-      >
+      <DomainCard title={td.endpointsTitle} description={t.settings.sections.diagnosticsDesc} icon={Activity}>
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="settings-webhook-url">{t.settings.diagnostics.webhookUrl}</Label>
+            <Label htmlFor="settings-webhook-url">{td.webhookUrl}</Label>
             <div className="flex items-center gap-2 min-w-0">
               <Input id="settings-webhook-url" readOnly value={data.webhook_url} className="font-mono text-xs" />
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
-                aria-label={`${t.settings.copyValue}: ${t.settings.diagnostics.webhookUrl}`}
+                aria-label={`${t.settings.copyValue}: ${td.webhookUrl}`}
                 onClick={() => onCopy('webhook', data.webhook_url)}
               >
                 {copiedKey === 'webhook' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
@@ -46,7 +48,7 @@ export function SettingsDiagnosticsSection({
             </div>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="settings-oauth-callback-url">{t.settings.diagnostics.oauthCallbackUrl}</Label>
+            <Label htmlFor="settings-oauth-callback-url">{td.oauthCallbackUrl}</Label>
             <div className="flex items-center gap-2 min-w-0">
               <Input
                 id="settings-oauth-callback-url"
@@ -58,7 +60,7 @@ export function SettingsDiagnosticsSection({
                 type="button"
                 variant="outline"
                 size="icon"
-                aria-label={`${t.settings.copyValue}: ${t.settings.diagnostics.oauthCallbackUrl}`}
+                aria-label={`${t.settings.copyValue}: ${td.oauthCallbackUrl}`}
                 onClick={() => onCopy('oauth', data.oauth_callback_url)}
               >
                 {copiedKey === 'oauth' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
@@ -68,33 +70,82 @@ export function SettingsDiagnosticsSection({
         </div>
       </DomainCard>
 
-      <DomainCard title={t.settings.diagnostics.runtimeTitle}>
+      <DomainCard title={td.haTitle} description={td.haDesc} icon={Server}>
+        <dl
+          data-testid="ha-storage-otel-card"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm min-w-0"
+        >
+          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 min-w-0">
+            <dt className="text-xs text-[var(--app-fg-muted)]">{td.storageDriver}</dt>
+            <dd className="mt-1.5">
+              <Badge variant={isPostgres ? 'info' : 'neutral'} className="font-mono">
+                {isPostgres ? td.storageDriverPostgres : td.storageDriverSqlite}
+              </Badge>
+            </dd>
+          </div>
+          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 min-w-0">
+            <dt className="text-xs text-[var(--app-fg-muted)]">{td.leaderRole}</dt>
+            <dd className="mt-1.5">
+              <Badge variant={data.is_leader === false ? 'warning' : 'success'} dot>
+                {data.is_leader === false ? td.leaderStandby : td.leaderActive}
+              </Badge>
+            </dd>
+          </div>
+          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 min-w-0">
+            <dt className="text-xs text-[var(--app-fg-muted)]">{td.otelStatus}</dt>
+            <dd className="mt-1.5">
+              <Badge variant={data.otel_enabled ? 'success' : 'neutral'} dot>
+                {data.otel_enabled ? td.otelEnabled.replace('{rate}', String(otelRatePct)) : td.otelDisabled}
+              </Badge>
+            </dd>
+          </div>
+          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 min-w-0">
+            <dt className="text-xs text-[var(--app-fg-muted)]">{td.instanceId}</dt>
+            <dd className="mt-1 font-mono text-xs text-[var(--app-fg)] break-all">{data.instance_id || '—'}</dd>
+          </div>
+          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 min-w-0">
+            <dt className="text-xs text-[var(--app-fg-muted)]">{td.leaderId}</dt>
+            <dd className="mt-1 font-mono text-xs text-[var(--app-fg)] break-all">{data.leader_id || '—'}</dd>
+          </div>
+          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 min-w-0">
+            <dt className="text-xs text-[var(--app-fg-muted)]">{td.fencingToken}</dt>
+            <dd className="mt-1 font-mono text-xs tabular-nums text-[var(--app-fg)]">
+              {data.fencing_token != null ? `#${data.fencing_token}` : '—'}
+              {data.lease_expires_at && (
+                <span className="block text-[var(--app-fg-muted)] mt-0.5">
+                  {td.leaseExpiresAt}: {formatDateTime(data.lease_expires_at, locale)}
+                </span>
+              )}
+            </dd>
+          </div>
+        </dl>
+      </DomainCard>
+
+      <DomainCard title={td.runtimeTitle}>
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm min-w-0">
           <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 min-w-0">
-            <dt className="text-xs text-[var(--app-fg-muted)]">{t.settings.diagnostics.forgeType}</dt>
+            <dt className="text-xs text-[var(--app-fg-muted)]">{td.forgeType}</dt>
             <dd className="mt-1 font-mono font-medium text-[var(--app-fg)] break-all">{data.forge_type}</dd>
           </div>
           <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 min-w-0">
-            <dt className="text-xs text-[var(--app-fg-muted)]">{t.settings.diagnostics.authMode}</dt>
-            <dd className="mt-1 font-medium text-[var(--app-fg)]">
-              {t.settings.diagnostics.authModes[data.auth_mode]}
-            </dd>
+            <dt className="text-xs text-[var(--app-fg-muted)]">{td.authMode}</dt>
+            <dd className="mt-1 font-medium text-[var(--app-fg)]">{td.authModes[data.auth_mode]}</dd>
           </div>
           <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 min-w-0 sm:col-span-2">
-            <dt className="text-xs text-[var(--app-fg-muted)]">{t.settings.diagnostics.forgeUrl}</dt>
+            <dt className="text-xs text-[var(--app-fg-muted)]">{td.forgeUrl}</dt>
             <dd className="mt-1 font-mono text-xs text-[var(--app-fg)] break-all">{data.forge_url}</dd>
           </div>
+          {!isPostgres && (
+            <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 min-w-0 sm:col-span-2">
+              <dt className="text-xs text-[var(--app-fg-muted)]">{td.sqlitePath}</dt>
+              <dd className="mt-1 font-mono text-xs text-[var(--app-fg)] break-all">{data.sqlite_path}</dd>
+            </div>
+          )}
           <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 min-w-0 sm:col-span-2">
-            <dt className="text-xs text-[var(--app-fg-muted)]">{t.settings.diagnostics.sqlitePath}</dt>
-            <dd className="mt-1 font-mono text-xs text-[var(--app-fg)] break-all">{data.sqlite_path}</dd>
-          </div>
-          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 min-w-0 sm:col-span-2">
-            <dt className="text-xs text-[var(--app-fg-muted)]">{t.settings.diagnostics.envPrStatusRepos}</dt>
+            <dt className="text-xs text-[var(--app-fg-muted)]">{td.envPrStatusRepos}</dt>
             <dd className="mt-1.5 flex flex-wrap gap-1.5">
               {data.env_pr_status_repos.length === 0 ? (
-                <span className="text-xs text-[var(--app-fg-muted)]">
-                  {t.settings.diagnostics.envPrStatusReposNone}
-                </span>
+                <span className="text-xs text-[var(--app-fg-muted)]">{td.envPrStatusReposNone}</span>
               ) : (
                 data.env_pr_status_repos.map((r) => (
                   <Badge key={r} variant="neutral" className="font-mono">
@@ -108,13 +159,13 @@ export function SettingsDiagnosticsSection({
       </DomainCard>
 
       <DomainCard
-        title={t.settings.diagnostics.probeTitle}
-        description={t.settings.diagnostics.probeDesc}
+        title={td.probeTitle}
+        description={td.probeDesc}
         contentClassName={probeResult ? undefined : 'hidden'}
         actions={
           <Button type="button" size="sm" variant="outline" disabled={probePending} onClick={onProbe}>
             <Activity className="h-3.5 w-3.5" />
-            <span>{probePending ? t.settings.diagnostics.probing : t.settings.diagnostics.probeBtn}</span>
+            <span>{probePending ? td.probing : td.probeBtn}</span>
           </Button>
         }
       >
@@ -124,14 +175,14 @@ export function SettingsDiagnosticsSection({
             className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 flex flex-wrap items-center gap-2.5 text-xs"
           >
             <Badge variant={probeResult.ok ? 'success' : 'danger'} dot>
-              {probeResult.ok ? t.settings.diagnostics.probeOk : t.settings.diagnostics.probeFail}
+              {probeResult.ok ? td.probeOk : td.probeFail}
             </Badge>
             <Badge variant="neutral" className="font-mono">
-              {t.settings.diagnostics.probeLatency.replace('{ms}', String(probeResult.latency_ms))}
+              {td.probeLatency.replace('{ms}', String(probeResult.latency_ms))}
             </Badge>
             {probeResult.bot_login && (
               <Badge variant="info" className="font-mono">
-                {t.settings.diagnostics.probeBot.replace('{login}', probeResult.bot_login)}
+                {td.probeBot.replace('{login}', probeResult.bot_login)}
               </Badge>
             )}
             {probeResult.message && !probeResult.ok && (

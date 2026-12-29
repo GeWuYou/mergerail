@@ -153,12 +153,12 @@ export function WebhookDeliveriesSection({ locale }: { locale: Locale }) {
                           </span>
                         )}
                         {d.http_status !== undefined && (
-                          <Badge variant="neutral" className="font-mono text-[10px]">
+                          <Badge variant="neutral" className="font-mono text-xs">
                             HTTP {d.http_status}
                           </Badge>
                         )}
                         {d.replayed_at && (
-                          <Badge variant="info" className="text-[10px]" data-testid={`webhook-replayed-${d.id}`}>
+                          <Badge variant="info" className="text-xs" data-testid={`webhook-replayed-${d.id}`}>
                             {t.settings.webhooks.replayedBadge} · {formatRelativeTime(d.replayed_at, locale)}
                             {d.replayed_by
                               ? ` (${t.settings.webhooks.replayedBy.replace('{actor}', d.replayed_by)})`
@@ -166,7 +166,7 @@ export function WebhookDeliveriesSection({ locale }: { locale: Locale }) {
                           </Badge>
                         )}
                       </div>
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--app-fg-muted)]">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--app-fg-muted)]">
                         <span className="font-mono">#{d.id}</span>
                         {d.delivery_id && <span className="font-mono truncate max-w-[180px]">{d.delivery_id}</span>}
                         <span className="tabular-nums">{formatRelativeTime(d.created_at, locale)}</span>
@@ -209,7 +209,7 @@ export function WebhookDeliveriesSection({ locale }: { locale: Locale }) {
                         <p className="text-xs text-[var(--app-fg-muted)] m-0">{t.settings.webhooks.payloadLoading}</p>
                       ) : detail?.payload_json ? (
                         <AppScrollArea orientation="both" viewportClassName="max-h-64">
-                          <pre className="m-0 font-mono text-[11px] leading-5 text-[var(--app-fg)] whitespace-pre">
+                          <pre className="m-0 font-mono text-xs leading-5 text-[var(--app-fg)] whitespace-pre">
                             {prettyPayload(detail.payload_json)}
                           </pre>
                         </AppScrollArea>

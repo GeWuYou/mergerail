@@ -1112,6 +1112,24 @@ func (e SecurityAuditResult) Valid() bool {
 	}
 }
 
+// Defines values for StorageDriver.
+const (
+	Postgres StorageDriver = "postgres"
+	Sqlite   StorageDriver = "sqlite"
+)
+
+// Valid indicates whether the value is a known member of the StorageDriver enum.
+func (e StorageDriver) Valid() bool {
+	switch e {
+	case Postgres:
+		return true
+	case Sqlite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SystemBackupItemKind.
 const (
 	SystemBackupItemKindManual     SystemBackupItemKind = "manual"
@@ -2483,20 +2501,28 @@ type OffsiteBackupStatus struct {
 
 // OverviewResponse defines model for OverviewResponse.
 type OverviewResponse struct {
-	ActiveHeads        int          `json:"active_heads"`
-	BotLogin           string       `json:"bot_login"`
-	Ejected24H         int          `json:"ejected_24h"`
-	ForgeType          string       `json:"forge_type"`
-	ForgeURL           string       `json:"forge_url"`
-	GlobalDryRun       bool         `json:"global_dry_run"`
-	GlobalEnabled      bool         `json:"global_enabled"`
-	ManagedRepos       *int         `json:"managed_repos,omitempty"`
-	Merged24H          int          `json:"merged_24h"`
-	Pools              []PoolStatus `json:"pools"`
-	TotalQueued        int          `json:"total_queued"`
-	UptimeSec          *int         `json:"uptime_sec,omitempty"`
-	Version            string       `json:"version"`
-	WebhookReceived24H *int         `json:"webhook_received_24h,omitempty"`
+	ActiveHeads        int            `json:"active_heads"`
+	BotLogin           string         `json:"bot_login"`
+	Ejected24H         int            `json:"ejected_24h"`
+	FencingToken       *int64         `json:"fencing_token,omitempty"`
+	ForgeType          string         `json:"forge_type"`
+	ForgeURL           string         `json:"forge_url"`
+	GlobalDryRun       bool           `json:"global_dry_run"`
+	GlobalEnabled      bool           `json:"global_enabled"`
+	InstanceID         *string        `json:"instance_id,omitempty"`
+	IsLeader           *bool          `json:"is_leader,omitempty"`
+	LeaderID           *string        `json:"leader_id,omitempty"`
+	LeaseExpiresAt     *time.Time     `json:"lease_expires_at,omitempty"`
+	ManagedRepos       *int           `json:"managed_repos,omitempty"`
+	Merged24H          int            `json:"merged_24h"`
+	OtelEnabled        *bool          `json:"otel_enabled,omitempty"`
+	OtelSampleRate     *float64       `json:"otel_sample_rate,omitempty"`
+	Pools              []PoolStatus   `json:"pools"`
+	StorageDriver      *StorageDriver `json:"storage_driver,omitempty"`
+	TotalQueued        int            `json:"total_queued"`
+	UptimeSec          *int           `json:"uptime_sec,omitempty"`
+	Version            string         `json:"version"`
+	WebhookReceived24H *int           `json:"webhook_received_24h,omitempty"`
 }
 
 // PRStack defines model for PRStack.
@@ -2806,7 +2832,13 @@ type QueueItem struct {
 	ForceSerial        *bool          `json:"force_serial,omitempty"`
 	HeadBranch         string         `json:"head_branch"`
 	HeadSha            string         `json:"head_sha"`
-	HTMLURL            *string        `json:"html_url,omitempty"`
+
+	// Held True when this queue item is currently placed on hold or deferred for retry.
+	Held *bool `json:"held,omitempty"`
+
+	// HoldReason Human-readable reason explaining why this queue item is held, when held is true.
+	HoldReason *string `json:"hold_reason,omitempty"`
+	HTMLURL    *string `json:"html_url,omitempty"`
 
 	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
 	ID               ResourceID `json:"id"`
@@ -2846,7 +2878,13 @@ type QueueItemDiagnostics struct {
 	FailedJobs   *[]FailedJobSummary       `json:"failed_jobs,omitempty"`
 
 	// HeadSha Head of the recorded pull request attempt, when known.
-	HeadSha    *string               `json:"head_sha,omitempty"`
+	HeadSha *string `json:"head_sha,omitempty"`
+
+	// Held True when this pull request or attempt is currently on hold or deferred for retry.
+	Held *bool `json:"held,omitempty"`
+
+	// HoldReason Human-readable reason explaining why the pull request is held, when held is true.
+	HoldReason *string               `json:"hold_reason,omitempty"`
 	NextAction QueueDiagnosticAction `json:"next_action"`
 
 	// ObservedAt Time of the evidence supporting the reported reason. For unknown, the time of the diagnostic evaluation.
@@ -3180,6 +3218,9 @@ type SetRolePermissionsRequest struct {
 	Permissions []string `json:"permissions"`
 }
 
+// StorageDriver defines model for StorageDriver.
+type StorageDriver string
+
 // SyncLabelsResponse defines model for SyncLabelsResponse.
 type SyncLabelsResponse struct {
 	Created  []string `json:"created"`
@@ -3241,12 +3282,20 @@ type SystemSettings struct {
 type SystemSettingsResponse struct {
 	AuthMode                      SystemSettingsResponseAuthMode `json:"auth_mode"`
 	EnvPrStatusRepos              []string                       `json:"env_pr_status_repos"`
+	FencingToken                  *int64                         `json:"fencing_token,omitempty"`
 	ForgeType                     string                         `json:"forge_type"`
 	ForgeURL                      string                         `json:"forge_url"`
+	InstanceID                    *string                        `json:"instance_id,omitempty"`
+	IsLeader                      *bool                          `json:"is_leader,omitempty"`
+	LeaderID                      *string                        `json:"leader_id,omitempty"`
+	LeaseExpiresAt                *time.Time                     `json:"lease_expires_at,omitempty"`
 	NotifyWebhookSecretConfigured bool                           `json:"notify_webhook_secret_configured"`
 	OauthCallbackURL              string                         `json:"oauth_callback_url"`
+	OtelEnabled                   *bool                          `json:"otel_enabled,omitempty"`
+	OtelSampleRate                *float64                       `json:"otel_sample_rate,omitempty"`
 	Settings                      SystemSettings                 `json:"settings"`
 	SqlitePath                    string                         `json:"sqlite_path"`
+	StorageDriver                 *StorageDriver                 `json:"storage_driver,omitempty"`
 	UpdatedAt                     time.Time                      `json:"updated_at"`
 	Version                       int                            `json:"version"`
 	WebhookURL                    string                         `json:"webhook_url"`
@@ -3567,10 +3616,11 @@ type ListNotificationDeliveriesParams struct {
 
 // ListQueueHistoryParams defines parameters for ListQueueHistory.
 type ListQueueHistoryParams struct {
-	Repo   *string                      `form:"repo,omitempty" json:"repo,omitempty"`
-	State  *ListQueueHistoryParamsState `form:"state,omitempty" json:"state,omitempty"`
-	Limit  *int                         `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset *int                         `form:"offset,omitempty" json:"offset,omitempty"`
+	Repo          *string                      `form:"repo,omitempty" json:"repo,omitempty"`
+	State         *ListQueueHistoryParamsState `form:"state,omitempty" json:"state,omitempty"`
+	EjectCategory *EjectCategory               `form:"eject_category,omitempty" json:"eject_category,omitempty"`
+	Limit         *int                         `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset        *int                         `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // ListQueueHistoryParamsState defines parameters for ListQueueHistory.
@@ -5336,6 +5386,14 @@ func (siw *ServerInterfaceWrapper) ListQueueHistory(c *gin.Context) {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", c.Request.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter state: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "eject_category" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "eject_category", c.Request.URL.Query(), &params.EjectCategory, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter eject_category: %w", err), http.StatusBadRequest)
 		return
 	}
 

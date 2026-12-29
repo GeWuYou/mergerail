@@ -50,9 +50,6 @@ func (SerialPoolStrategy) SelectNextAt(
 		return ScheduleDecision{Reason: "repository paused"}
 	}
 	fw, frozen := eff.ActiveFreezeWindow(now)
-	if frozen && !fw.AllowUrgentBypass {
-		return ScheduleDecision{Reason: freezeBlockReason(fw)}
-	}
 
 	// Track active lanes per base branch so disjoint monorepo lanes may run concurrently
 	// while empty/shared lanes preserve strict single-lane / barrier exclusivity.
@@ -67,7 +64,7 @@ func (SerialPoolStrategy) SelectNextAt(
 		if activeLanes.blocks(it.BaseBranch, it.Lane) {
 			continue
 		}
-		if frozen && !isUrgentFreezeBypass(fw, it) {
+		if frozen && !isFreezeBypassAllowed(fw, it) {
 			continue
 		}
 		candidates = append(candidates, it)

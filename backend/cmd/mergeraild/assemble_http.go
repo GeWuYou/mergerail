@@ -75,6 +75,9 @@ func assembleHTTP(
 			ForgeURL:         cfg.ForgeURL,
 			ForgePublicURL:   cfg.ForgePublicURL,
 			SQLitePath:       cfg.SQLitePath,
+			StorageDriver:    cfg.Storage.Driver,
+			OTelEnabled:      cfg.OTEL.Enabled,
+			OTelSampleRate:   cfg.OTEL.SampleRate,
 			EnvPRStatusRepos: cfg.PRStatusRepos,
 		})
 	wh := assembleWebhookHandler(ctx, cfg, st, pm, eng, notifier, tracer, sloRecorder, errWriter, logger)

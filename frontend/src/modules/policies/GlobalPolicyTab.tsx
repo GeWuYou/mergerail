@@ -21,6 +21,8 @@ import { BatchPolicySection } from './BatchPolicySection'
 import { FreezeWindowsSection } from './FreezeWindowsSection'
 import { GlobalPolicyAdvancedSection } from './GlobalPolicyAdvancedSection'
 import { NamingPolicySection } from './NamingPolicySection'
+import { PolicyRulesDryRunDialog } from './PolicyRulesDryRunDialog'
+import { PolicyRulesEditor } from './RepoOverrideRulesEditor'
 import {
   buildGlobalSwitchItems,
   buildMergeMethodOptions,
@@ -33,16 +35,21 @@ import {
 } from './policyHelpers'
 
 export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolean }) {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
+  const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
   const qc = useQueryClient()
+  const [dryRunOpen, setDryRunOpen] = useState(false)
 
   const {
     data: globalData,
     isLoading,
     isError,
     refetch,
-  } = useQuery({ queryKey: ['policy-global'], queryFn: api.getGlobalPolicy })
+  } = useQuery({
+    queryKey: ['policy-global'],
+    queryFn: api.getGlobalPolicy,
+  })
 
   const [syncedGlobal, setSyncedGlobal] = useState<GlobalPolicy | null>(null)
   const [form, setForm] = useState<GlobalPolicy | null>(null)
@@ -76,6 +83,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
       require_approvals_before_enqueue: Boolean(base.require_approvals_before_enqueue),
       preempt_on_urgent: Boolean(base.preempt_on_urgent),
       freeze_windows: base.freeze_windows ?? [],
+      rules: base.rules ?? [],
       naming: normalizeNamingTemplates(base.naming),
       repo_allowlist: csvToList(allowText),
       repo_denylist: csvToList(denyText),
@@ -148,17 +156,13 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
     e.preventDefault()
     submitGlobalPolicy()
   }
-
   function handleResetGlobal() {
     if (syncedGlobal) applyGlobalSnapshot(syncedGlobal)
   }
-
   useRegisterUnsavedChanges('policy-global', isGlobalDirty, t.policies.globalTab)
-
   if (isError && !form) {
     return <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={() => void refetch()} />
   }
-
   if (isLoading || !form) {
     return (
       <div className="space-y-4">
@@ -167,7 +171,6 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
       </div>
     )
   }
-
   const switchItems = buildGlobalSwitchItems(form, canWritePolicies, t.policies, setForm)
 
   return (
@@ -203,6 +206,15 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
         canWritePolicies={canWritePolicies}
         t={t}
         onChange={(freeze_windows) => setForm({ ...form, freeze_windows })}
+      />
+
+      <PolicyRulesEditor
+        embedded={false}
+        rules={form.rules ?? []}
+        canWritePolicies={canWritePolicies}
+        t={t}
+        onChangeRules={(rules) => setForm({ ...form, rules })}
+        onDryRunDraft={() => setDryRunOpen(true)}
       />
 
       <NamingPolicySection form={form} canWritePolicies={canWritePolicies} t={t} locale={locale} onChange={setForm} />
@@ -303,54 +315,53 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
 
         <DomainCard title={t.policies.sectionTimeouts}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
-            <div className="space-y-1.5">
-              <Label htmlFor="policy-ci-timeout">{t.policies.ciTimeout}</Label>
-              <Input
-                id="policy-ci-timeout"
-                type="number"
-                min={1}
-                max={360}
-                disabled={!canWritePolicies}
-                value={form.ci_timeout_min}
-                onChange={(e) => setForm({ ...form, ci_timeout_min: Number(e.target.value) })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="policy-ci-appear-timeout">{t.policies.ciAppearTimeout}</Label>
-              <Input
-                id="policy-ci-appear-timeout"
-                type="number"
-                min={10}
-                max={1800}
-                disabled={!canWritePolicies}
-                value={form.ci_appear_timeout_sec}
-                onChange={(e) => setForm({ ...form, ci_appear_timeout_sec: Number(e.target.value) })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="policy-reconcile-active">{t.policies.reconcileActive}</Label>
-              <Input
-                id="policy-reconcile-active"
-                type="number"
-                min={3}
-                max={300}
-                disabled={!canWritePolicies}
-                value={form.reconcile_active_sec}
-                onChange={(e) => setForm({ ...form, reconcile_active_sec: Number(e.target.value) })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="policy-reconcile-idle">{t.policies.reconcileIdle}</Label>
-              <Input
-                id="policy-reconcile-idle"
-                type="number"
-                min={15}
-                max={3600}
-                disabled={!canWritePolicies}
-                value={form.reconcile_idle_sec}
-                onChange={(e) => setForm({ ...form, reconcile_idle_sec: Number(e.target.value) })}
-              />
-            </div>
+            {[
+              {
+                id: 'policy-ci-timeout',
+                label: t.policies.ciTimeout,
+                min: 1,
+                max: 360,
+                value: form.ci_timeout_min,
+                key: 'ci_timeout_min' as const,
+              },
+              {
+                id: 'policy-ci-appear-timeout',
+                label: t.policies.ciAppearTimeout,
+                min: 10,
+                max: 1800,
+                value: form.ci_appear_timeout_sec,
+                key: 'ci_appear_timeout_sec' as const,
+              },
+              {
+                id: 'policy-reconcile-active',
+                label: t.policies.reconcileActive,
+                min: 3,
+                max: 300,
+                value: form.reconcile_active_sec,
+                key: 'reconcile_active_sec' as const,
+              },
+              {
+                id: 'policy-reconcile-idle',
+                label: t.policies.reconcileIdle,
+                min: 15,
+                max: 3600,
+                value: form.reconcile_idle_sec,
+                key: 'reconcile_idle_sec' as const,
+              },
+            ].map((field) => (
+              <div key={field.id} className="space-y-1.5">
+                <Label htmlFor={field.id}>{field.label}</Label>
+                <Input
+                  id={field.id}
+                  type="number"
+                  min={field.min}
+                  max={field.max}
+                  disabled={!canWritePolicies}
+                  value={field.value}
+                  onChange={(e) => setForm({ ...form, [field.key]: Number(e.target.value) })}
+                />
+              </div>
+            ))}
           </div>
         </DomainCard>
       </div>
@@ -431,6 +442,8 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
         onSave={submitGlobalPolicy}
         onReset={handleResetGlobal}
       />
+
+      <PolicyRulesDryRunDialog open={dryRunOpen} onOpenChange={setDryRunOpen} draftRules={form.rules ?? []} />
     </form>
   )
 }

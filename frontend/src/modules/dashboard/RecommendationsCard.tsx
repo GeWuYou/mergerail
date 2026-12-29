@@ -59,7 +59,7 @@ export function RecommendationsCard({
                       <span>{rec.severity}</span>
                     </Badge>
                     {rec.repo && (
-                      <Badge variant="neutral" className="font-mono text-[10px]">
+                      <Badge variant="neutral" className="font-mono text-xs">
                         {rec.repo}
                       </Badge>
                     )}
@@ -68,7 +68,7 @@ export function RecommendationsCard({
                   <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed m-0">{rec.message}</p>
                 </div>
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--app-border)]/70">
-                  <span className="text-[11px] text-[var(--app-fg-faint)] truncate">{rec.suggested_action}</span>
+                  <span className="text-xs text-[var(--app-fg-faint)] truncate">{rec.suggested_action}</span>
                   <Button size="sm" variant="outline" asChild className="shrink-0">
                     <Link to={recommendationRoute(rec)}>
                       <span>{t.p1.dashboard.recommendationGo}</span>

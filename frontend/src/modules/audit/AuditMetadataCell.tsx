@@ -61,7 +61,7 @@ export function AuditMetadataCell({ id, summary, metadataJson }: AuditMetadataCe
               className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 max-w-full"
               viewportClassName="max-h-64"
             >
-              <pre className="p-2.5 font-mono text-[11px] leading-relaxed text-[var(--app-fg-muted)] whitespace-pre-wrap break-all m-0">
+              <pre className="p-2.5 font-mono text-xs leading-relaxed text-[var(--app-fg-muted)] whitespace-pre-wrap break-all m-0">
                 {formatted}
               </pre>
             </AppScrollArea>

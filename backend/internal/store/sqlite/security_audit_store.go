@@ -119,8 +119,9 @@ func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAu
 	var rows *sql.Rows
 	var err error
 	if filter.CursorCreatedAt != "" && filter.CursorID != "" {
+		cursorTS := normalizeCursorTime(filter.CursorCreatedAt)
 		pageConds := append(append([]string(nil), conds...), "(created_at < ? OR (created_at = ? AND id < ?))")
-		pageArgs := append(append([]any(nil), args...), filter.CursorCreatedAt, filter.CursorCreatedAt, filter.CursorID, fetchLimit)
+		pageArgs := append(append([]any(nil), args...), cursorTS, cursorTS, filter.CursorID, fetchLimit)
 		//nolint:gosec // G202: WHERE clause composed strictly from static parameterized predicates
 		rows, err = s.readDB.QueryContext(ctx, `
 			SELECT

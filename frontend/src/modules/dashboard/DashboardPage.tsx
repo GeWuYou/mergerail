@@ -390,7 +390,7 @@ export function DashboardPage() {
                         />
                       </div>
                       <div className="flex items-center justify-between gap-2 text-xs text-[var(--app-fg-muted)]">
-                        <span className="font-mono text-[11px] truncate">
+                        <span className="font-mono text-xs truncate">
                           {(pool.repo_patterns.length ? pool.repo_patterns : ['*']).slice(0, 3).join(', ')}
                         </span>
                         <span className="tabular-nums shrink-0">

@@ -95,7 +95,7 @@ export function AccessSessionsTab({ sessions, isLoading, isError, onRetry, roleL
                           {t.access.sessionRoleCap}: {roleLabel(s.role_cap)}
                         </Badge>
                       )}
-                      <Badge variant="neutral" className="font-mono text-[10px]">
+                      <Badge variant="neutral" className="font-mono text-xs">
                         {s.ip || t.access.localIp}
                       </Badge>
                       {s.current && <Badge variant="success">{t.access.sessionCurrent}</Badge>}
@@ -107,12 +107,12 @@ export function AccessSessionsTab({ sessions, isLoading, isError, onRetry, roleL
                       {agentText}
                     </div>
                     {isDelegated && (
-                      <div className="text-[11px] text-[var(--app-fg-muted)] break-words">
+                      <div className="text-xs text-[var(--app-fg-muted)] break-words">
                         <span className="font-medium">{t.access.sessionScopes}:</span>{' '}
                         <span className="font-mono">{scopesSummary}</span>
                       </div>
                     )}
-                    <div className="text-[11px] text-[var(--app-fg-faint)] tabular-nums">
+                    <div className="text-xs text-[var(--app-fg-faint)] tabular-nums">
                       {formatRelativeTime(s.created_at, locale)} · {t.access.sessionExpires}{' '}
                       {formatDateOnly(s.expires_at, locale)}
                     </div>

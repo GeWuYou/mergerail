@@ -127,7 +127,7 @@ func (b *mcpBackend) QueueItemDiagnostics(ctx context.Context, owner, repo strin
 	}
 }
 
-func (b *mcpBackend) ListQueueHistory(ctx context.Context, repo, state string, limit, offset int) (generated.QueueHistoryResponse, error) {
+func (b *mcpBackend) ListQueueHistory(ctx context.Context, repo, state, ejectCategory string, limit, offset int) (generated.QueueHistoryResponse, error) {
 	var params generated.ListQueueHistoryParams
 	if r := strings.TrimSpace(repo); r != "" {
 		params.Repo = &r
@@ -135,6 +135,10 @@ func (b *mcpBackend) ListQueueHistory(ctx context.Context, repo, state string, l
 	if st := strings.TrimSpace(state); st != "" {
 		v := generated.ListQueueHistoryParamsState(st)
 		params.State = &v
+	}
+	if ec := strings.TrimSpace(ejectCategory); ec != "" {
+		v := generated.EjectCategory(ec)
+		params.EjectCategory = &v
 	}
 	if limit > 0 {
 		l := limit

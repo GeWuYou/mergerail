@@ -26,7 +26,7 @@ func (s *Server) GetSystemUpdate(ctx context.Context, _ generated.GetSystemUpdat
 
 // CheckSystemUpdate refreshes server self-update availability from upstream releases.
 func (s *Server) CheckSystemUpdate(ctx context.Context, _ generated.CheckSystemUpdateRequestObject) (generated.CheckSystemUpdateResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapSystemUpdate); err != nil {
+	if _, err := s.authorizeGlobal(ctx, auth.CapSystemUpdate); err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)

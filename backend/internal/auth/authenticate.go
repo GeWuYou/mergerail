@@ -196,6 +196,41 @@ func (s *Service) RevalidateRequest(c *gin.Context) (*Actor, error) {
 	return nil, domain.ErrUnauthorized
 }
 
+// RevalidateMCPRequest re-verifies the Bearer credential on a long-lived MCP SSE stream
+// (audience-bound MCP OAuth 2.1 JWT, revocable mrk_... Service API Token, or admin token)
+// without performing database write side effects.
+func (s *Service) RevalidateMCPRequest(c *gin.Context, expectedResource string) (*Actor, error) {
+	if !s.AuthRequired() {
+		a := s.SyntheticLocalAdmin()
+		return &a, nil
+	}
+	raw, ok := extractBearerToken(c)
+	if !ok {
+		return nil, domain.ErrUnauthorized
+	}
+	ctx := context.Background()
+	if c.Request != nil {
+		ctx = WithClientIP(c.Request.Context(), c.ClientIP())
+	}
+	if strings.Count(raw, ".") == 2 {
+		return s.authenticateMCPJWT(ctx, raw, expectedResource)
+	}
+	if strings.HasPrefix(raw, APITokenPrefix) {
+		return s.authenticateAPITokenWithTouch(ctx, raw, false)
+	}
+	if s.ValidateAdminToken(raw) {
+		a := Actor{
+			Username:     "admin-token",
+			DisplayName:  "Admin Token",
+			Role:         RoleAdmin,
+			AuthMethod:   "admin_token",
+			Capabilities: s.ResolveEffectiveCapabilities(ctx, RoleAdmin, nil),
+		}
+		return &a, nil
+	}
+	return nil, domain.ErrUnauthorized
+}
+
 func (s *Service) authenticateAPIToken(ctx context.Context, raw string) (*Actor, error) {
 	return s.authenticateAPITokenWithTouch(ctx, raw, true)
 }

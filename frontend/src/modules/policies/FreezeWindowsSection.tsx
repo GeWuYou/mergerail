@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { CalendarClock, Plus, Trash2 } from 'lucide-react'
 import type { FreezeWindow } from '@/api/client'
 import { AppCheckbox, AppTimeInput, Button, DomainCard, Input, Label } from '@gewuyou/gkit-ui'
@@ -46,14 +46,24 @@ export function FreezeWindowsSection({
     { day: 6, label: t.policies.freezeDaySat },
   ]
 
-  const [untilDrafts, setUntilDrafts] = useState<Record<number, string>>({})
+  const seqRef = useRef(0)
+  const rowIdsRef = useRef<string[]>([])
+  while (rowIdsRef.current.length < windows.length) {
+    seqRef.current += 1
+    rowIdsRef.current.push(`freeze-win-${seqRef.current}`)
+  }
+  if (rowIdsRef.current.length > windows.length) {
+    rowIdsRef.current.length = windows.length
+  }
+
+  const [untilDrafts, setUntilDrafts] = useState<Record<string, string>>({})
 
   function updateWindow(idx: number, patch: Partial<FreezeWindow>) {
     onChange(windows.map((w, i) => (i === idx ? { ...w, ...patch } : w)))
   }
 
-  function handleUntilChange(idx: number, raw: string) {
-    setUntilDrafts((prev) => ({ ...prev, [idx]: raw }))
+  function handleUntilChange(idx: number, rowId: string, raw: string) {
+    setUntilDrafts((prev) => ({ ...prev, [rowId]: raw }))
     if (!raw.trim()) {
       updateWindow(idx, { until: null })
       return
@@ -64,11 +74,11 @@ export function FreezeWindowsSection({
     }
   }
 
-  function handleUntilBlur(idx: number) {
+  function handleUntilBlur(rowId: string) {
     setUntilDrafts((prev) => {
-      if (!(idx in prev)) return prev
+      if (!(rowId in prev)) return prev
       const next = { ...prev }
-      delete next[idx]
+      delete next[rowId]
       return next
     })
   }
@@ -82,6 +92,8 @@ export function FreezeWindowsSection({
   }
 
   function handleAdd() {
+    seqRef.current += 1
+    rowIdsRef.current.push(`freeze-win-${seqRef.current}`)
     onChange([
       ...windows,
       {
@@ -96,6 +108,16 @@ export function FreezeWindowsSection({
   }
 
   function handleRemove(idx: number) {
+    const removedId = rowIdsRef.current[idx]
+    rowIdsRef.current.splice(idx, 1)
+    if (removedId) {
+      setUntilDrafts((prev) => {
+        if (!(removedId in prev)) return prev
+        const next = { ...prev }
+        delete next[removedId]
+        return next
+      })
+    }
     onChange(windows.filter((_, i) => i !== idx))
   }
 
@@ -111,116 +133,119 @@ export function FreezeWindowsSection({
       <p className="text-xs sm:text-sm text-[var(--app-fg-muted)]">{t.policies.freezeEmpty}</p>
     ) : (
       <div className="space-y-4">
-        {windows.map((win, idx) => (
-          <div
-            key={idx}
-            data-testid={`freeze-window-card-${idx}`}
-            className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/30 p-3.5 sm:p-4 space-y-3.5"
-          >
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div className="flex-1 min-w-44 space-y-1.5">
-                <Label htmlFor={`freeze-name-${idx}`}>{t.policies.freezeName}</Label>
-                <Input
-                  id={`freeze-name-${idx}`}
+        {windows.map((win, idx) => {
+          const rowId = rowIdsRef.current[idx] ?? `freeze-fallback-${idx}`
+          return (
+            <div
+              key={rowId}
+              data-testid={`freeze-window-card-${idx}`}
+              className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/30 p-3.5 sm:p-4 space-y-3.5"
+            >
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div className="flex-1 min-w-44 space-y-1.5">
+                  <Label htmlFor={`${rowId}-name`}>{t.policies.freezeName}</Label>
+                  <Input
+                    id={`${rowId}-name`}
+                    disabled={!canWritePolicies}
+                    value={win.name}
+                    placeholder={t.policies.freezeNamePlaceholder}
+                    onChange={(e) => updateWindow(idx, { name: e.target.value })}
+                  />
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
                   disabled={!canWritePolicies}
-                  value={win.name}
-                  placeholder={t.policies.freezeNamePlaceholder}
-                  onChange={(e) => updateWindow(idx, { name: e.target.value })}
-                />
+                  onClick={() => handleRemove(idx)}
+                  className="text-[var(--app-danger)]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{t.policies.freezeRemove}</span>
+                </Button>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={!canWritePolicies}
-                onClick={() => handleRemove(idx)}
-                className="text-[var(--app-danger)]"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>{t.policies.freezeRemove}</span>
-              </Button>
-            </div>
 
-            <div className="space-y-1.5">
-              <Label>{t.policies.freezeDays}</Label>
-              <div className="flex flex-wrap gap-2">
-                {dayOptions.map((opt) => {
-                  const checked = (win.days_of_week ?? []).includes(opt.day)
-                  return (
-                    <label
-                      key={opt.day}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 text-xs text-[var(--app-fg)] cursor-pointer select-none"
-                    >
-                      <AppCheckbox
-                        checked={checked}
-                        disabled={!canWritePolicies}
-                        ariaLabel={opt.label}
-                        onCheckedChange={() => toggleDay(idx, opt.day)}
-                      />
-                      <span>{opt.label}</span>
-                    </label>
-                  )
-                })}
+              <div className="space-y-1.5">
+                <Label>{t.policies.freezeDays}</Label>
+                <div className="flex flex-wrap gap-2">
+                  {dayOptions.map((opt) => {
+                    const checked = (win.days_of_week ?? []).includes(opt.day)
+                    return (
+                      <label
+                        key={opt.day}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 text-xs text-[var(--app-fg)] cursor-pointer select-none"
+                      >
+                        <AppCheckbox
+                          checked={checked}
+                          disabled={!canWritePolicies}
+                          ariaLabel={opt.label}
+                          onCheckedChange={() => toggleDay(idx, opt.day)}
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    )
+                  })}
+                </div>
               </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 min-w-0">
-              <div className="space-y-1.5">
-                <Label>{t.policies.freezeStartUtc}</Label>
-                <AppTimeInput
-                  disabled={!canWritePolicies}
-                  value={win.start_utc ?? '22:00'}
-                  ariaLabel={t.policies.freezeStartUtc}
-                  onValueChange={(nextVal) => updateWindow(idx, { start_utc: nextVal || undefined })}
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 min-w-0">
+                <div className="space-y-1.5">
+                  <Label>{t.policies.freezeStartUtc}</Label>
+                  <AppTimeInput
+                    disabled={!canWritePolicies}
+                    value={win.start_utc ?? '22:00'}
+                    ariaLabel={t.policies.freezeStartUtc}
+                    onValueChange={(nextVal) => updateWindow(idx, { start_utc: nextVal || undefined })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>{t.policies.freezeEndUtc}</Label>
+                  <AppTimeInput
+                    disabled={!canWritePolicies}
+                    value={win.end_utc ?? '06:00'}
+                    ariaLabel={t.policies.freezeEndUtc}
+                    onValueChange={(nextVal) => updateWindow(idx, { end_utc: nextVal || undefined })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor={`${rowId}-until`}>{t.policies.freezeUntil}</Label>
+                  <Input
+                    id={`${rowId}-until`}
+                    type="text"
+                    disabled={!canWritePolicies}
+                    value={untilDrafts[rowId] ?? toDatetimeLocalUTC(win.until)}
+                    placeholder="2026-12-31T23:59"
+                    className="font-mono text-xs"
+                    onChange={(e) => handleUntilChange(idx, rowId, e.target.value)}
+                    onBlur={() => handleUntilBlur(rowId)}
+                  />
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <Label>{t.policies.freezeEndUtc}</Label>
-                <AppTimeInput
-                  disabled={!canWritePolicies}
-                  value={win.end_utc ?? '06:00'}
-                  ariaLabel={t.policies.freezeEndUtc}
-                  onValueChange={(nextVal) => updateWindow(idx, { end_utc: nextVal || undefined })}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor={`freeze-until-${idx}`}>{t.policies.freezeUntil}</Label>
-                <Input
-                  id={`freeze-until-${idx}`}
-                  type="text"
-                  disabled={!canWritePolicies}
-                  value={untilDrafts[idx] ?? toDatetimeLocalUTC(win.until)}
-                  placeholder="2026-12-31T23:59"
-                  className="font-mono text-xs"
-                  onChange={(e) => handleUntilChange(idx, e.target.value)}
-                  onBlur={() => handleUntilBlur(idx)}
-                />
-              </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end min-w-0">
-              <div className="space-y-1.5">
-                <Label htmlFor={`freeze-reason-${idx}`}>{t.policies.freezeReason}</Label>
-                <Input
-                  id={`freeze-reason-${idx}`}
-                  disabled={!canWritePolicies}
-                  value={win.reason ?? ''}
-                  placeholder={t.policies.freezeReasonPlaceholder}
-                  onChange={(e) => updateWindow(idx, { reason: e.target.value || undefined })}
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end min-w-0">
+                <div className="space-y-1.5">
+                  <Label htmlFor={`${rowId}-reason`}>{t.policies.freezeReason}</Label>
+                  <Input
+                    id={`${rowId}-reason`}
+                    disabled={!canWritePolicies}
+                    value={win.reason ?? ''}
+                    placeholder={t.policies.freezeReasonPlaceholder}
+                    onChange={(e) => updateWindow(idx, { reason: e.target.value || undefined })}
+                  />
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs sm:text-sm text-[var(--app-fg)] cursor-pointer select-none pb-2">
+                  <AppCheckbox
+                    checked={Boolean(win.allow_urgent_bypass)}
+                    disabled={!canWritePolicies}
+                    ariaLabel={t.policies.freezeUrgentBypass}
+                    onCheckedChange={(v) => updateWindow(idx, { allow_urgent_bypass: v })}
+                  />
+                  <span>{t.policies.freezeUrgentBypass}</span>
+                </label>
               </div>
-              <label className="inline-flex items-center gap-2 text-xs sm:text-sm text-[var(--app-fg)] cursor-pointer select-none pb-2">
-                <AppCheckbox
-                  checked={Boolean(win.allow_urgent_bypass)}
-                  disabled={!canWritePolicies}
-                  ariaLabel={t.policies.freezeUrgentBypass}
-                  onCheckedChange={(v) => updateWindow(idx, { allow_urgent_bypass: v })}
-                />
-                <span>{t.policies.freezeUrgentBypass}</span>
-              </label>
             </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
     )
 

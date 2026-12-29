@@ -47,18 +47,16 @@ interface AppShellProps {
 const PRIMARY_ROUTE_SET = new Set<string>(MOBILE_PRIMARY_ROUTE_IDS)
 
 export function AppShell({ authRequired, user }: AppShellProps) {
-  const {
-    locale,
-    sidebarCollapsed,
-    toggleSidebar,
-    updateModalOpen,
-    setUpdateModalOpen,
-    commandOpen,
-    setCommandOpen,
-    notificationsOpen,
-    shortcutsOpen,
-    setShortcutsOpen,
-  } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
+  const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed)
+  const toggleSidebar = useUIStore((s) => s.toggleSidebar)
+  const updateModalOpen = useUIStore((s) => s.updateModalOpen)
+  const setUpdateModalOpen = useUIStore((s) => s.setUpdateModalOpen)
+  const commandOpen = useUIStore((s) => s.commandOpen)
+  const setCommandOpen = useUIStore((s) => s.setCommandOpen)
+  const notificationsOpen = useUIStore((s) => s.notificationsOpen)
+  const shortcutsOpen = useUIStore((s) => s.shortcutsOpen)
+  const setShortcutsOpen = useUIStore((s) => s.setShortcutsOpen)
   const t = getMessages(locale)
   const qc = useQueryClient()
   const location = useLocation()

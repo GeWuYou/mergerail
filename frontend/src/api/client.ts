@@ -23,6 +23,7 @@ import type {
   CreateAPITokenRequest,
   CreateAPITokenResponse,
   CreateRoleRequest,
+  CreateUserRequest,
   DiagnosticBriefResponse,
   DiagnosticsBundleRequest,
   DiagnosticsBundleResponse,
@@ -228,11 +229,11 @@ export const api = {
   rotateAPIToken: (id: string) =>
     request<CreateAPITokenResponse>(`/api/v1/auth/tokens/${encodeURIComponent(id)}/rotate`, { method: 'POST' }),
   listUsers: () => request<UserListResponse>('/api/v1/users'),
+  createUser: (body: CreateUserRequest) =>
+    request<UserProfile>('/api/v1/users', { method: 'POST', body: JSON.stringify(body) }),
   updateUser: (id: string, body: UpdateUserRequest) =>
-    request<UserProfile>(`/api/v1/users/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    }),
+    request<UserProfile>(`/api/v1/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteUser: (id: string) => request<ActionResult>(`/api/v1/users/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   fetchPermissions,
   fetchRoles,
   createRole,
@@ -271,12 +272,14 @@ export const api = {
       `/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/diagnostics${attemptId ? `?attempt_id=${encodeURIComponent(attemptId)}` : ''}`,
       { signal },
     ),
-  listQueueHistory: (params?: { repo?: string; state?: string; limit?: number; offset?: number }) =>
-    request<QueueHistoryResponse>(`/api/v1/queues/history${buildQuery(params)}`),
-  reconcileAll: () =>
-    request<ActionResult>('/api/v1/queues/reconcile-all', {
-      method: 'POST',
-    }),
+  listQueueHistory: (params?: {
+    repo?: string
+    state?: string
+    eject_category?: string
+    limit?: number
+    offset?: number
+  }) => request<QueueHistoryResponse>(`/api/v1/queues/history${buildQuery(params)}`),
+  reconcileAll: () => request<ActionResult>('/api/v1/queues/reconcile-all', { method: 'POST' }),
   reconcileRepo: (owner: string, repo: string) =>
     request<ActionResult>(`/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/reconcile`, {
       method: 'POST',
@@ -334,10 +337,7 @@ export const api = {
 
   getGlobalPolicy: () => request<GlobalPolicy>('/api/v1/policies/global'),
   updateGlobalPolicy: (policy: GlobalPolicy) =>
-    request<GlobalPolicy>('/api/v1/policies/global', {
-      method: 'PUT',
-      body: JSON.stringify(policy),
-    }),
+    request<GlobalPolicy>('/api/v1/policies/global', { method: 'PUT', body: JSON.stringify(policy) }),
   listPools: () => request<RunnerPoolListResponse>('/api/v1/policies/pools'),
   upsertPool: (pool: RunnerPool) =>
     request<RunnerPool>(`/api/v1/policies/pools/${encodeURIComponent(pool.name)}`, {
@@ -345,9 +345,7 @@ export const api = {
       body: JSON.stringify(pool),
     }),
   deletePool: (name: string) =>
-    request<ActionResult>(`/api/v1/policies/pools/${encodeURIComponent(name)}`, {
-      method: 'DELETE',
-    }),
+    request<ActionResult>(`/api/v1/policies/pools/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   listRepoOverrides: () => request<RepoOverrideListResponse>('/api/v1/policies/repos'),
   upsertRepoOverride: (owner: string, repo: string, ov: RepoOverride) =>
     request<RepoOverride>(`/api/v1/policies/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {

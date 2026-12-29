@@ -283,22 +283,22 @@ export function LiveQueuePreviewCard({
                     <div className="font-mono text-xs font-semibold text-[var(--app-fg)] truncate">
                       {q.repo_full_name}
                     </div>
-                    <div className="flex items-center flex-wrap gap-1.5 mt-1 text-[11px] text-[var(--app-fg-muted)]">
+                    <div className="flex items-center flex-wrap gap-1.5 mt-1 text-xs text-[var(--app-fg-muted)]">
                       <Badge
                         variant={q.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}
-                        className="text-[10px] px-1.5 py-0"
+                        className="text-xs px-1.5 py-0"
                       >
                         {q.enrollment_mode === 'auto_ready'
                           ? t.dashboard.enrollmentAutoReady
                           : t.dashboard.enrollmentLabel}
                       </Badge>
                       {q.paused && (
-                        <Badge variant="warning" className="text-[10px] px-1.5 py-0">
+                        <Badge variant="warning" className="text-xs px-1.5 py-0">
                           {t.status.paused}
                         </Badge>
                       )}
                       {q.dry_run && (
-                        <Badge variant="warning" className="text-[10px] px-1.5 py-0">
+                        <Badge variant="warning" className="text-xs px-1.5 py-0">
                           {t.status.dryRun}
                         </Badge>
                       )}

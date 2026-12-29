@@ -1077,6 +1077,11 @@ paths:
           schema:
             type: string
             enum: [MERGED, EJECTED, REMOVED]
+        - name: eject_category
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/EjectCategory'
         - name: limit
           in: query
           required: false
@@ -3631,6 +3636,12 @@ components:
             $ref: '#/components/schemas/QueueDiagnosticEvidence'
         next_action:
           $ref: '#/components/schemas/QueueDiagnosticAction'
+        held:
+          type: boolean
+          description: True when this pull request or attempt is currently on hold or deferred for retry.
+        hold_reason:
+          type: string
+          description: Human-readable reason explaining why the pull request is held, when held is true.
     QueueItem:
       type: object
       required:
@@ -3723,6 +3734,12 @@ components:
         updated_at:
           type: string
           format: date-time
+        held:
+          type: boolean
+          description: True when this queue item is currently placed on hold or deferred for retry.
+        hold_reason:
+          type: string
+          description: Human-readable reason explaining why this queue item is held, when held is true.
     QueueHistoryItem:
       type: object
       required:
@@ -3970,6 +3987,29 @@ components:
           type: integer
         webhook_received_24h:
           type: integer
+        storage_driver:
+          $ref: '#/components/schemas/StorageDriver'
+        instance_id:
+          type: string
+          x-identifier-kind: diagnostic
+          x-identifier-reason: Runtime replica identifier used for single-writer HA leader leases.
+        is_leader:
+          type: boolean
+        leader_id:
+          type: string
+          x-identifier-kind: diagnostic
+          x-identifier-reason: Instance identifier of the replica currently holding the scheduler leader lease.
+        fencing_token:
+          type: integer
+          format: int64
+        lease_expires_at:
+          type: string
+          format: date-time
+        otel_enabled:
+          type: boolean
+        otel_sample_rate:
+          type: number
+          format: double
         pools:
           type: array
           items:
@@ -5382,6 +5422,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/NotifyEventType'
+    StorageDriver:
+      type: string
+      enum: [sqlite, postgres]
     SystemSettingsResponse:
       type: object
       required:
@@ -5423,6 +5466,29 @@ components:
           type: array
           items:
             type: string
+        storage_driver:
+          $ref: '#/components/schemas/StorageDriver'
+        instance_id:
+          type: string
+          x-identifier-kind: diagnostic
+          x-identifier-reason: Runtime replica identifier used for single-writer HA leader leases.
+        is_leader:
+          type: boolean
+        leader_id:
+          type: string
+          x-identifier-kind: diagnostic
+          x-identifier-reason: Instance identifier of the replica currently holding the scheduler leader lease.
+        fencing_token:
+          type: integer
+          format: int64
+        lease_expires_at:
+          type: string
+          format: date-time
+        otel_enabled:
+          type: boolean
+        otel_sample_rate:
+          type: number
+          format: double
     SystemSettingsUpdateRequest:
       type: object
       required:

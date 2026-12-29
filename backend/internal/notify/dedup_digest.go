@@ -63,6 +63,8 @@ func channelControlInt(ch domain.NotificationChannel, key string) int {
 }
 
 // evaluateGate checks dedup and cooldown windows for (ch, payload).
+// Cooldown is keyed per (channelID, event, repo), and dedupSeen is recorded only after
+// both dedup and cooldown checks pass so a cooldown-suppressed event never poisons dedup state.
 // Returns (allow, skipReason).
 func (dc *deliveryController) evaluateGate(ch domain.NotificationChannel, payload Payload, now time.Time) (bool, string) {
 	dedupSec := channelControlInt(ch, "dedup_window_sec")
@@ -73,30 +75,42 @@ func (dc *deliveryController) evaluateGate(ch domain.NotificationChannel, payloa
 	dc.mu.Lock()
 	defer dc.mu.Unlock()
 
+	var dedupKey string
 	if dedupSec > 0 {
-		dedupKey := ch.ID + "|" + ComputeDedupKey(payload)
+		dedupKey = ch.ID + "|" + ComputeDedupKey(payload)
 		if last, ok := dc.dedupSeen[dedupKey]; ok && now.Sub(last) < time.Duration(dedupSec)*time.Second {
 			return false, fmt.Sprintf("suppressed by dedup window (%ds)", dedupSec)
 		}
-		dc.dedupSeen[dedupKey] = now
-		if len(dc.dedupSeen) > 2048 {
-			cutoff := now.Add(-24 * time.Hour)
-			for k, ts := range dc.dedupSeen {
-				if ts.Before(cutoff) {
-					delete(dc.dedupSeen, k)
-				}
-			}
-		}
 	}
 
+	var coolKey string
 	if cooldownSec > 0 {
-		coolKey := ch.ID
+		coolKey = ch.ID + "|" + strings.ToLower(strings.TrimSpace(payload.Event)) + "|" + strings.ToLower(extractPayloadRepo(payload.Details))
 		if last, ok := dc.cooldownLast[coolKey]; ok && now.Sub(last) < time.Duration(cooldownSec)*time.Second {
 			return false, fmt.Sprintf("suppressed by cooldown window (%ds)", cooldownSec)
 		}
-		dc.cooldownLast[coolKey] = now
+	}
+
+	if dedupSec > 0 {
+		recordWindowTimestamp(dc.dedupSeen, dedupKey, now)
+	}
+	if cooldownSec > 0 {
+		recordWindowTimestamp(dc.cooldownLast, coolKey, now)
 	}
 	return true, ""
+}
+
+func recordWindowTimestamp(entries map[string]time.Time, key string, now time.Time) {
+	entries[key] = now
+	if len(entries) <= 2048 {
+		return
+	}
+	cutoff := now.Add(-24 * time.Hour)
+	for k, ts := range entries {
+		if ts.Before(cutoff) {
+			delete(entries, k)
+		}
+	}
 }
 
 // bufferDigest enqueues payload into a per-channel digest bucket if digest_interval_sec > 0.
