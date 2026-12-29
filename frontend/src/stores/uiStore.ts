@@ -1,12 +1,7 @@
 import { create } from 'zustand'
-import { createToastChannel, type ToastKind } from '@gewuyou/gkit-ui'
+import { createAppearanceController, createToastChannel, type ToastKind } from '@gewuyou/gkit-ui'
 import type { RealtimeConnectionStatus } from '@gewuyou/gkit-ui/realtime'
-import {
-  applyAppearanceToElement,
-  resolveThemePreference,
-  type ResolvedTheme,
-  type ThemePreference,
-} from '@gewuyou/gkit-ui/theme'
+import type { ResolvedTheme, ThemePreference } from '@gewuyou/gkit-ui/theme'
 import { isLocaleLoaded, loadLocaleMessages, type Locale } from '@/locales'
 
 export type Theme = ThemePreference
@@ -73,44 +68,8 @@ function safeStorageSet(key: string, value: string): void {
   }
 }
 
-function getSystemPrefersDark(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
-  try {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches
-  } catch {
-    return false
-  }
-}
-
-function initialTheme(): Theme {
-  const saved = safeStorageGet('mq_theme')
-  if (saved === 'dark' || saved === 'light' || saved === 'system') return saved
-  return 'light'
-}
-
-function initialAccent(): AccentPreset {
-  const saved = safeStorageGet('mq_accent')
-  if (saved && (VALID_ACCENTS as readonly string[]).includes(saved)) {
-    return saved as AccentPreset
-  }
-  return 'cobalt'
-}
-
-function initialLocale(): Locale {
-  const saved = safeStorageGet('mq_locale')
-  if (saved === 'en' || saved === 'zh-CN') return saved
-  if (typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh')) {
-    return 'zh-CN'
-  }
-  return 'en'
-}
-
-function initialSidebarCollapsed(): boolean {
-  return safeStorageGet('mq_sidebar_collapsed') === 'true'
-}
-
-function initialPageTabsEnabled(): boolean {
-  return safeStorageGet('mq_page_tabs_enabled') !== 'false'
+function normalizeLocale(raw: string): Locale {
+  return raw === 'zh-CN' ? 'zh-CN' : 'en'
 }
 
 function initialNotificationReadIds(): string[] {
@@ -140,64 +99,27 @@ export function isNotificationEventRead(
   return false
 }
 
-function syncDynamicFavicon(resolved: ResolvedTheme, accent: AccentPreset): void {
-  if (typeof document === 'undefined' || !document.head) return
-  try {
-    const href = `/favicons/${resolved}-${accent}.svg`
-    const allIcons = Array.from(
-      document.head.querySelectorAll<HTMLLinkElement>('link[rel*="icon"]:not([rel="apple-touch-icon"])'),
-    )
-    let link =
-      document.head.querySelector<HTMLLinkElement>('link#app-favicon') ??
-      allIcons.find((el) => el.rel === 'icon') ??
-      null
-    for (const extra of allIcons) {
-      if (extra !== link) extra.remove()
-    }
-    if (!link) {
-      link = document.createElement('link')
-      link.id = 'app-favicon'
-      link.rel = 'icon'
-      document.head.appendChild(link)
-    }
-    link.id = 'app-favicon'
-    link.rel = 'icon'
-    link.type = 'image/svg+xml'
-    if (link.getAttribute('href') !== href) {
-      link.setAttribute('href', href)
-    }
-  } catch {
-    // Safely ignore in restricted DOM/SSR environments.
-  }
-}
+const appearanceController = createAppearanceController<AccentPreset>({
+  storagePrefix: 'mq',
+  defaultTheme: 'light',
+  defaultAccent: 'cobalt',
+  validAccents: VALID_ACCENTS,
+  defaultPageTabsEnabled: true,
+  defaultSidebarCollapsed: false,
+  defaultLocale: 'en',
+  faviconHref: (resolved, accent) => `/favicons/${resolved}-${accent}.svg`,
+  faviconLinkId: 'app-favicon',
+})
 
-function applyAppearance(theme: Theme, accent: AccentPreset): ResolvedTheme {
-  const resolved = resolveThemePreference(theme, getSystemPrefersDark())
-  if (typeof document !== 'undefined') {
-    applyAppearanceToElement(document.documentElement, { theme: resolved, themePreference: theme, accent }, true)
-    syncDynamicFavicon(resolved, accent)
-  }
-  return resolved
-}
-
-function applyLocale(locale: Locale) {
-  if (typeof document === 'undefined') return
-  document.documentElement.lang = locale
-}
-
-const initTheme = initialTheme()
-const initAccent = initialAccent()
-const initLocale = initialLocale()
-const initResolvedTheme = applyAppearance(initTheme, initAccent)
-applyLocale(initLocale)
+const initSnap = appearanceController.getSnapshot()
 
 export const useUIStore = create<UIState>((set, get) => ({
-  theme: initTheme,
-  resolvedTheme: initResolvedTheme,
-  accent: initAccent,
-  locale: initLocale,
-  sidebarCollapsed: initialSidebarCollapsed(),
-  pageTabsEnabled: initialPageTabsEnabled(),
+  theme: initSnap.theme,
+  resolvedTheme: initSnap.resolvedTheme,
+  accent: initSnap.accent,
+  locale: normalizeLocale(initSnap.locale),
+  sidebarCollapsed: initSnap.sidebarCollapsed,
+  pageTabsEnabled: initSnap.pageTabsEnabled,
   updateModalOpen: false,
   commandOpen: false,
   shortcutsOpen: false,
@@ -208,28 +130,29 @@ export const useUIStore = create<UIState>((set, get) => ({
   realtimePaused: false,
   bufferedTopics: [],
   setTheme: (theme) => {
-    const resolvedTheme = applyAppearance(theme, get().accent)
-    safeStorageSet('mq_theme', theme)
-    set({ theme, resolvedTheme })
+    appearanceController.setTheme(theme)
+    const snap = appearanceController.getSnapshot()
+    set({ theme: snap.theme, resolvedTheme: snap.resolvedTheme })
   },
   toggleTheme: () => {
-    const next: Theme = get().resolvedTheme === 'dark' ? 'light' : 'dark'
-    get().setTheme(next)
+    appearanceController.toggleTheme()
+    const snap = appearanceController.getSnapshot()
+    set({ theme: snap.theme, resolvedTheme: snap.resolvedTheme })
   },
   setAccent: (accent) => {
-    const resolvedTheme = applyAppearance(get().theme, accent)
-    safeStorageSet('mq_accent', accent)
-    set({ accent, resolvedTheme })
+    appearanceController.setAccent(accent)
+    const snap = appearanceController.getSnapshot()
+    set({ accent: snap.accent, resolvedTheme: snap.resolvedTheme })
   },
   setLocale: (locale) => {
-    applyLocale(locale)
-    safeStorageSet('mq_locale', locale)
+    appearanceController.setLocale(locale)
+    if (typeof document !== 'undefined') document.documentElement.lang = locale
     if (isLocaleLoaded(locale)) {
       set({ locale })
       return
     }
     void loadLocaleMessages(locale).then(() => {
-      if (safeStorageGet('mq_locale') === locale) {
+      if (normalizeLocale(appearanceController.getSnapshot().locale) === locale) {
         set({ locale })
       }
     })
@@ -240,18 +163,20 @@ export const useUIStore = create<UIState>((set, get) => ({
     get().setLocale(next)
   },
   setSidebarCollapsed: (collapsed) => {
-    safeStorageSet('mq_sidebar_collapsed', String(collapsed))
-    set({ sidebarCollapsed: collapsed })
+    appearanceController.setSidebarCollapsed(collapsed)
+    set({ sidebarCollapsed: appearanceController.getSnapshot().sidebarCollapsed })
   },
   toggleSidebar: () => {
-    get().setSidebarCollapsed(!get().sidebarCollapsed)
+    appearanceController.toggleSidebar()
+    set({ sidebarCollapsed: appearanceController.getSnapshot().sidebarCollapsed })
   },
   setPageTabsEnabled: (enabled) => {
-    safeStorageSet('mq_page_tabs_enabled', String(enabled))
-    set({ pageTabsEnabled: enabled })
+    appearanceController.setPageTabsEnabled(enabled)
+    set({ pageTabsEnabled: appearanceController.getSnapshot().pageTabsEnabled })
   },
   togglePageTabs: () => {
-    get().setPageTabsEnabled(!get().pageTabsEnabled)
+    appearanceController.togglePageTabs()
+    set({ pageTabsEnabled: appearanceController.getSnapshot().pageTabsEnabled })
   },
   setUpdateModalOpen: (open) => set({ updateModalOpen: open }),
   setCommandOpen: (open) => set({ commandOpen: open }),
@@ -283,17 +208,18 @@ export const useUIStore = create<UIState>((set, get) => ({
   },
 }))
 
-if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-  try {
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    mq.addEventListener?.('change', () => {
-      const state = useUIStore.getState()
-      if (state.theme === 'system') {
-        const resolvedTheme = applyAppearance('system', state.accent)
-        useUIStore.setState({ resolvedTheme })
-      }
-    })
-  } catch {
-    // Ignore in environments without matchMedia listener support.
+appearanceController.subscribe(() => {
+  const snap = appearanceController.getSnapshot()
+  const nextLocale = normalizeLocale(snap.locale)
+  const patch: Partial<UIState> = {
+    theme: snap.theme,
+    resolvedTheme: snap.resolvedTheme,
+    accent: snap.accent,
+    sidebarCollapsed: snap.sidebarCollapsed,
+    pageTabsEnabled: snap.pageTabsEnabled,
   }
-}
+  if (isLocaleLoaded(nextLocale)) {
+    patch.locale = nextLocale
+  }
+  useUIStore.setState(patch)
+})

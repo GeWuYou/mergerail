@@ -90,6 +90,10 @@
       "cli": "repos enable-batch-prereqs",
       "mcp": "mq_enable_batch_prereqs"
     },
+    "enqueuePullRequest": {
+      "cli": "queues enqueue",
+      "mcp": "mq_enqueue_pr"
+    },
     "evaluatePolicyRules": {
       "cli": "policy rules-eval",
       "mcp": "mq_evaluate_policy_rules"
@@ -239,6 +243,10 @@
       "cli": "policy repo list",
       "mcp": "mq_list_repo_overrides"
     },
+    "listRepoOpenPulls": {
+      "cli": "repos open-pulls",
+      "mcp": "mq_list_open_pulls"
+    },
     "listRepoStacks": {
       "cli": "stacks list",
       "mcp": "mq_list_stacks"
@@ -345,6 +353,10 @@
     "sendTestNotification": {
       "cli": "settings notify-test",
       "mcp": "mq_test_notify"
+    },
+    "setPullRequestPriority": {
+      "cli": "queues set-priority",
+      "mcp": "mq_set_pr_priority"
     },
     "setRolePermissions": {
       "cli": "roles set-permissions",

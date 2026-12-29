@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { auditI18nSourceFile, checkCatalogPair } from './check-i18n-governance'
+import { checkCatalogPair, checkSecondaryBackendPresentationParity } from './check-i18n-governance'
 
-describe('check-i18n-governance', () => {
-  it('checks key parity, placeholder parity, and locale script purity', () => {
+describe('check-i18n-governance (secondary naming + runtime catalogs)', () => {
+  it('enforces placeholder parity and locale purity on catalog pairs', () => {
     expect(checkCatalogPair({ a: '你好 {name}' }, { a: 'Hello {name}' }, 'test')).toEqual([])
     expect(checkCatalogPair({ a: '你好 {name}' }, { a: 'Hello' }, 'test').some((v) => v.rule === 'placeholder-parity')).toBe(
       true,
@@ -17,22 +17,19 @@ describe('check-i18n-governance', () => {
     ).toBe(true)
   })
 
-  it('catches inline locale maps, raw API error toasts, and hardcoded JSX prose', () => {
-    expect(
-      auditI18nSourceFile("const m = { en: { a: 'x' }, 'zh-CN': { a: 'y' } }", 'src/modules/foo/Bar.tsx').some(
-        (v) => v.rule === 'no-inline-locale-map',
-      ),
-    ).toBe(true)
-    expect(
-      auditI18nSourceFile("showToast('error', e.message)", 'src/modules/foo/Bar.tsx').some(
-        (v) => v.rule === 'no-raw-api-error-toast',
-      ),
-    ).toBe(true)
-    expect(
-      auditI18nSourceFile('export const C = () => <p>Hardcoded English copy</p>', 'src/modules/foo/Bar.tsx').some(
-        (v) => v.rule === 'no-hardcoded-jsx-copy',
-      ),
-    ).toBe(true)
-    expect(auditI18nSourceFile('export const C = () => <p>{t.label}</p>', 'src/modules/foo/Bar.tsx')).toEqual([])
+  it('delegates secondary snapshot comparison to @gewuyou/gkit-ui comparePresentationSets', () => {
+    const violations = checkSecondaryBackendPresentationParity({
+      namingSlots: ['candidate_pr_title'],
+      namingPresets: [],
+      namingVariables: [],
+      namingErrorCodes: [],
+      refPrefixes: [],
+      registryStatuses: [],
+      candidateKinds: [],
+      frozenIdentifiers: [],
+      frozenIdentifierKinds: [],
+      runtimeMessageKeys: [],
+    })
+    expect(violations.some((v) => v.rule === 'backend-presentation-parity')).toBe(true)
   })
 })

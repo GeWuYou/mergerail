@@ -2,6 +2,8 @@ import { ConfirmDialog } from '@gewuyou/gkit-ui'
 import type { CreateRepoRevertResponse } from '@/api/client'
 import { buildEjectConfirmProps } from '@/lib/useQueueControlMutations'
 import { getMessages, type Locale } from '@/locales'
+import { EnqueuePrDialog } from './EnqueuePrDialog'
+import { PriorityWeightDialog, type PriorityAdjustTarget } from './PriorityWeightDialog'
 import { QueueItemDrawer, type QueueInspectTarget } from './QueueItemDrawer'
 import { RepoRevertCommitDialog } from './RevertCommitDialog'
 
@@ -21,6 +23,10 @@ export function QueuesPageOverlays({
   revertRepoTarget,
   onCloseRevertRepo,
   onCreatedRevert,
+  enqueueRepoTarget,
+  onCloseEnqueueRepo,
+  priorityTarget,
+  onClosePriority,
   onOpenRevertPr,
   onActivateDag,
   onRefresh,
@@ -38,9 +44,13 @@ export function QueuesPageOverlays({
   abortBatchPending: boolean
   onCloseAbortBatch: () => void
   onConfirmAbortBatch: (full: string) => void
-  revertRepoTarget: { repo: string; pr?: number } | null
+  revertRepoTarget: { repo: string; pr?: number; commitSha?: string } | null
   onCloseRevertRepo: () => void
   onCreatedRevert: (res: CreateRepoRevertResponse) => void
+  enqueueRepoTarget: string | null
+  onCloseEnqueueRepo: () => void
+  priorityTarget: PriorityAdjustTarget | null
+  onClosePriority: () => void
   onOpenRevertPr: (repo: string, pr: number) => void
   onActivateDag: (repo: string) => void
   onRefresh: () => void
@@ -62,10 +72,20 @@ export function QueuesPageOverlays({
       <RepoRevertCommitDialog
         repoFullName={revertRepoTarget?.repo ?? null}
         initialPrNumber={revertRepoTarget?.pr}
+        initialCommitSha={revertRepoTarget?.commitSha}
         locale={locale}
         onClose={onCloseRevertRepo}
         onCreated={onCreatedRevert}
       />
+
+      <EnqueuePrDialog
+        repoFullName={enqueueRepoTarget}
+        locale={locale}
+        onClose={onCloseEnqueueRepo}
+        onEnqueued={onRefresh}
+      />
+
+      <PriorityWeightDialog target={priorityTarget} locale={locale} onClose={onClosePriority} onUpdated={onRefresh} />
 
       <ConfirmDialog
         {...buildEjectConfirmProps({

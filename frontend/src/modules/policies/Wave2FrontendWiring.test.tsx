@@ -339,7 +339,7 @@ describe('Wave 2 frontend wiring and hardening regressions', () => {
       expect(screen.getByTestId('test-loc')).toHaveTextContent('/queues?inspect_repo=acme%2Falpha&pr=101')
     })
     expect(screen.getByText('acme/beta')).toBeInTheDocument()
-    expect(screen.getByLabelText('Filter by repository or pool...')).toHaveValue('')
+    expect(screen.getByLabelText('Search repo, pool, #PR, title, author, or branch...')).toHaveValue('')
     expect(await screen.findByTestId('queue-item-drawer-body')).toBeInTheDocument()
 
     // Simulating browser Back removing pr closes the drawer cleanly.

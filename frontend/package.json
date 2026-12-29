@@ -19,14 +19,14 @@
     "gkit:check:post": "gkit-check --preset post-build --config ./gkit.checks.json",
     "i18n:check": "bun run checks/check-i18n-governance.ts",
     "event-parity:check": "bun run checks/check-event-kind-parity.ts",
-    "identifiers:check": "bun run checks/check-identifiers.ts",
+    "identifiers:check": "gkit-check identifiers --config ./gkit.checks.json",
     "brand:export": "bun run scripts/export-brand-assets.ts",
     "test": "vitest run",
-    "check:all": "bun run typecheck && bun run lint && bun run format:check && bun run stylelint && bun run deadcode:check && bun run dupcode:check && bun run gkit:check:pre && bun run i18n:check && bun run event-parity:check && bun run identifiers:check && bun run test && bun run build:vite && bun run gkit:check:post",
+    "check:all": "bun run typecheck && bun run lint && bun run format:check && bun run stylelint && bun run deadcode:check && bun run dupcode:check && bun run gkit:check:pre && bun run i18n:check && bun run event-parity:check && bun run test && bun run build:vite && bun run gkit:check:post",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@gewuyou/gkit-ui": "https://github.com/GeWuYou/GKit/releases/download/v0.9.3/gewuyou-gkit-ui-0.9.3.tgz",
+    "@gewuyou/gkit-ui": "https://github.com/GeWuYou/GKit/releases/download/v0.10.0/gewuyou-gkit-ui-0.10.0.tgz",
     "@tanstack/react-query": "^5.76.0",
     "echarts": "^6.1.0",
     "lucide-react": "^0.577.0",

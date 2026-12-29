@@ -1240,6 +1240,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/repos/{owner}/{repo}/open-pulls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List open pull requests from the forge for manual queue enrollment */
+        get: operations["listRepoOpenPulls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repos/{owner}/{repo}/pulls/{pr}/enqueue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Manually enqueue an open pull request into the repository merge queue */
+        post: operations["enqueuePullRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repos/{owner}/{repo}/pulls/{pr}/priority": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Adjust the scheduling priority weight or tier of a queued pull request */
+        patch: operations["setPullRequestPriority"];
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -1927,6 +1978,21 @@ export interface components {
             conclusion: string;
             url?: string;
             log_tail?: string;
+            quarantined?: boolean;
+        };
+        CheckRunSummary: {
+            name: string;
+            /** @description Normalized check execution status (queued, in_progress, completed, pending). */
+            status: string;
+            /** @description Final check outcome when completed (success, failure, neutral, cancelled, skipped, timed_out). */
+            conclusion?: string;
+            url?: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            completed_at?: string;
+            runner_name?: string;
+            quarantined?: boolean;
         };
         QueueItemDiagnostics: {
             attempt_id: components["schemas"]["ResourceID"];
@@ -1954,6 +2020,7 @@ export interface components {
             waiting_for_runner?: boolean;
             queue_wait_sec?: number;
             failed_jobs?: components["schemas"]["FailedJobSummary"][];
+            check_runs?: components["schemas"]["CheckRunSummary"][];
             evidence: components["schemas"]["QueueDiagnosticEvidence"][];
             next_action: components["schemas"]["QueueDiagnosticAction"];
             /** @description True when this pull request or attempt is currently on hold or deferred for retry. */
@@ -2084,6 +2151,8 @@ export interface components {
             pool_name: string;
             paused: boolean;
             red_main_paused?: boolean;
+            red_main_failed_sha?: string;
+            red_main_failed_url?: string;
             dry_run: boolean;
             enrollment_mode: components["schemas"]["EnrollmentMode"];
             batch_enabled?: boolean;
@@ -3026,6 +3095,30 @@ export interface components {
         };
         DequeueRequest: {
             reason?: string;
+        };
+        SetPriorityRequest: {
+            /** @description Explicit scheduling priority weight (lower number runs sooner, 0-1000). */
+            weight?: number;
+            /**
+             * @description Optional named priority tier preset (urgent=0, high=10, normal=50, low=80).
+             * @enum {string}
+             */
+            tier?: "urgent" | "high" | "normal" | "low";
+        };
+        RepoOpenPull: {
+            pr_number: number;
+            title: string;
+            author?: string;
+            head_branch: string;
+            base_branch: string;
+            head_sha: string;
+            html_url?: string;
+            draft: boolean;
+            already_queued: boolean;
+        };
+        RepoOpenPullsResponse: {
+            repo_full_name: string;
+            pulls: components["schemas"]["RepoOpenPull"][];
         };
         PRStack: {
             id: components["schemas"]["ResourceID"];
@@ -5908,6 +6001,126 @@ export interface operations {
             };
             /** @description Revert conflicted cleanly against the target branch */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listRepoOpenPulls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open pull requests for the repository */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoOpenPullsResponse"];
+                };
+            };
+            /** @description Repository not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    enqueuePullRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+                pr: components["parameters"]["PRParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pull request enqueued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+            /** @description Pull request or repository not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Pull request is not open or is already queued */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setPullRequestPriority: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+                pr: components["parameters"]["PRParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPriorityRequest"];
+            };
+        };
+        responses: {
+            /** @description Pull request priority updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+            /** @description Invalid priority weight or tier */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Queued pull request not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

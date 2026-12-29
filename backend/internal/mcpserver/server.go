@@ -345,6 +345,9 @@ func (s *Server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 	if data, handled, err := s.callP2Tool(ctx, name, rawArgs); handled {
 		return data, true, err
 	}
+	if data, handled, err := s.callWave3QueueTool(ctx, name, rawArgs); handled {
+		return data, true, err
+	}
 	return s.callSystemTool(ctx, name, rawArgs)
 }
 
@@ -401,6 +404,7 @@ func toolDefinitions() []toolDefinition {
 	defs = append(defs, wave3CToolDefinitions()...)
 	defs = append(defs, p1ToolDefinitions()...)
 	defs = append(defs, p2ToolDefinitions()...)
+	defs = append(defs, wave3QueueToolDefinitions()...)
 	defs = append(defs, systemToolDefinitions()...)
 	return applyToolMetadata(defs)
 }

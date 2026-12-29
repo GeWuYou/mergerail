@@ -19,7 +19,7 @@ import { cn, splitRepoPath } from '@/lib/utils'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { getMessages, type Locale } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-import { AnsiLogViewer } from './AnsiLogViewer'
+import { CheckRunsMatrix } from './CheckRunsMatrix'
 import { DiagnosticEvidenceSection, DiagnosticMetadataList } from './QueueDrawerSections'
 
 type DiagnosticProps = {
@@ -128,14 +128,9 @@ function DiagnosticDetails({ repo, pr, attemptId, locale }: DiagnosticProps & { 
         </Badge>
       )}
       <DiagnosticMetadataList diag={data} locale={locale} />
-      {failedJobs.length > 0 && (
-        <div className="space-y-2 border-t border-[var(--app-border)] pt-3">
-          <h3 className="font-medium">{t.failedJobs}</h3>
-          <ul className="space-y-2 m-0 p-0 list-none">
-            {failedJobs.map((job) => (
-              <AnsiLogViewer key={`${job.id}-${job.name}`} job={job} locale={locale} />
-            ))}
-          </ul>
+      {((data.check_runs?.length ?? 0) > 0 || failedJobs.length > 0) && (
+        <div className="border-t border-[var(--app-border)] pt-3">
+          <CheckRunsMatrix checkRuns={data.check_runs ?? []} failedJobs={failedJobs} locale={locale} />
         </div>
       )}
       <DiagnosticEvidenceSection evidence={data.evidence} locale={locale} />

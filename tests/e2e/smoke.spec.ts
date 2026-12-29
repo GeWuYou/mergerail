@@ -658,4 +658,61 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
     await page.keyboard.press('Escape')
     await expect(manualDlg).toBeHidden()
   })
+
+  test('12. Wave 3 personal UX: My PRs & live search, unified train strip, Enqueue/Priority modals, Select-All smart dock, and Quarantine editor', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await signInAsAdmin(page, env.baseURL, env.adminToken)
+
+    await navigateSpa(page, '/queues')
+    await waitForUiSettled(page, '/queues')
+
+    // 1. GKit AppSavedViewsBar with "My PRs" built-in view + PR#/branch live queue search
+    const viewsBar = page.getByTestId('queue-saved-views-bar')
+    await expect(viewsBar).toBeVisible()
+    await expect(viewsBar.getByTestId('queue-saved-views-bar-view-mine')).toBeVisible()
+
+    const searchInput = page.getByLabel(/Search repo, pool, #PR|搜索仓库/)
+    await searchInput.fill('feat/dependent-pr')
+    await expect(page.getByText('feat: follow-up dependent change')).toBeVisible()
+    await searchInput.fill('')
+
+    // 2. Unified Train Strip with expandable batch detail (no duplicate activeBatches cards)
+    const trainStrip = page.getByTestId('speculative-train-graph')
+    await expect(trainStrip).toBeVisible()
+    const slot0Toggle = page.getByTestId('train-slot-toggle-0195b4e2-3d9a-7200-8000-000000000001')
+    await slot0Toggle.click()
+    await expect(page.getByTestId('train-slot-detail-0195b4e2-3d9a-7200-8000-000000000001')).toBeVisible()
+
+    // 3. Per-repo Select-All Waiting checkbox + smart-disabled Unhold on unheld item #405
+    await page.getByTestId('select-all-waiting-acme/demo-app').click()
+    const dock = page.getByTestId('live-queue-bulk-dock')
+    await expect(dock).toBeVisible()
+    await expect(dock.getByRole('button', { name: /^(Hold|批量挂起)$/ })).toBeEnabled()
+    await expect(dock.getByRole('button', { name: /^(Unhold|批量解挂)$/ })).toBeDisabled()
+    await page.getByTestId('select-all-waiting-acme/demo-app').click()
+    await expect(dock).toBeHidden()
+
+    // 4. Manual Enqueue PR modal + Priority Weight Quick-Adjust dialog
+    await page.getByTestId('repo-enqueue-btn-acme/demo-app').click()
+    const enqueueDlg = page.getByTestId('enqueue-pr-dialog')
+    await expect(enqueueDlg).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(enqueueDlg).toBeHidden()
+
+    await page.getByTestId('adjust-priority-btn-405').click()
+    const prioDlg = page.getByTestId('priority-weight-dialog')
+    await expect(prioDlg).toBeVisible()
+    await prioDlg.getByTestId('priority-preset-high').click()
+    await expect(prioDlg.locator('#priority-weight-input')).toHaveValue('10')
+    await page.keyboard.press('Escape')
+    await expect(prioDlg).toBeHidden()
+
+    // 5. Flaky Check Quarantine Editor inside Global Policy Advanced section
+    await navigateSpa(page, '/policies')
+    await waitForUiSettled(page, '/policies')
+    await page.getByTestId('toggle-advanced-policy').click()
+    await expect(page.getByTestId('global-quarantine-editor')).toBeVisible()
+  })
 })

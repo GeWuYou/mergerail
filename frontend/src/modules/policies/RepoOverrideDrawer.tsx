@@ -395,6 +395,7 @@ export function RepoOverrideDrawer({
         <RepoOverrideWave3Fields
           value={draft.wave3}
           canWritePolicies={canWritePolicies}
+          locale={locale}
           t={t}
           onChange={draft.setWave3}
         />

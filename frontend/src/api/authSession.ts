@@ -1,3 +1,4 @@
+import { withBrowserSessionLock } from '@gewuyou/gkit-ui/platform'
 import { parseResponse } from './clientError'
 import type { LoginResponse } from './types'
 
@@ -168,13 +169,6 @@ export function clearLoginSession() {
   emitAuthChange({ type: 'logout' })
 }
 
-async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
-  if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
-    return navigator.locks.request('mq-auth-refresh', fn)
-  }
-  return fn()
-}
-
 async function rawFetch(path: string, init?: RequestInit, defaultJsonContentType = true): Promise<Response> {
   const headers: Record<string, string> = {
     ...(defaultJsonContentType ? { 'Content-Type': 'application/json' } : {}),
@@ -198,7 +192,7 @@ export async function refreshSessionWithOutcome(): Promise<RefreshOutcome> {
     return inflightRefresh
   }
   const startedAt = Date.now()
-  inflightRefresh = withRefreshLock<RefreshOutcome>(async () => {
+  inflightRefresh = withBrowserSessionLock<RefreshOutcome>('mq-auth-refresh', async () => {
     // If a sibling tab already completed a refresh while we waited for the lock, reuse it.
     if (
       lastRemoteRefresh &&

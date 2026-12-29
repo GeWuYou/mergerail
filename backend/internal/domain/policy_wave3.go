@@ -36,8 +36,10 @@ func (p GlobalPolicy) EffectivePRCommitStatusContext() string {
 func (e *EffectivePolicy) applyWave3Override(o *RepoOverride) {
 	if o.RedMainPaused {
 		e.RedMainPaused = true
+		e.RedMainFailedSHA = strings.TrimSpace(o.RedMainFailedSHA)
 	} else if o.PausedOverride != nil && !*o.PausedOverride {
 		e.RedMainPaused = false
+		e.RedMainFailedSHA = ""
 	}
 	overridePtr(&e.PRCommitStatusEnabled, o.PRCommitStatusEnabled)
 	overrideString(&e.PRCommitStatusContext, o.PRCommitStatusContext)

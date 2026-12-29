@@ -13,14 +13,16 @@ import {
 } from '@gewuyou/gkit-ui'
 import { NumericInput } from '@/components/ui/NumericInput'
 import { cn } from '@/lib/utils'
-import type { getMessages } from '@/locales'
+import type { getMessages, Locale } from '@/locales'
 import { GlobalPolicyHygieneFields } from './GlobalPolicyHygieneFields'
+import { QuarantinedChecksEditor } from './QuarantinedChecksEditor'
 
 interface GlobalPolicyAdvancedSectionProps {
   form: GlobalPolicy
   canWritePolicies: boolean
   isDirty: boolean
   saving: boolean
+  locale: Locale
   explicitChecksText: string
   flakyJobPatternsText: string
   priorityWeights: Record<string, string>
@@ -40,6 +42,7 @@ export function GlobalPolicyAdvancedSection({
   canWritePolicies,
   isDirty,
   saving,
+  locale,
   explicitChecksText,
   flakyJobPatternsText,
   priorityWeights,
@@ -261,6 +264,14 @@ export function GlobalPolicyAdvancedSection({
           onChangeForm={onChangeForm}
           onChangeBotAuthors={onChangeBotAuthors}
           onChangeAuthorPriorityWeights={onChangeAuthorPriorityWeights}
+        />
+
+        <QuarantinedChecksEditor
+          checks={form.quarantined_checks ?? []}
+          canWritePolicies={canWritePolicies}
+          locale={locale}
+          onChange={(quarantined_checks) => onChangeForm({ ...form, quarantined_checks })}
+          testIdPrefix="global-quarantine-editor"
         />
       </AppCollapsible>
 

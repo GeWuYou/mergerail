@@ -1,8 +1,9 @@
 import { AppCheckbox, Badge, Button } from '@gewuyou/gkit-ui'
-import { ArrowUp, Clock, ExternalLink, Loader2, PanelRightOpen, XCircle } from 'lucide-react'
+import { ArrowUp, Clock, ExternalLink, Loader2, PanelRightOpen, SlidersHorizontal, XCircle } from 'lucide-react'
 import type { QueueItem, RepoQueueView } from '@/api/client'
 import { formatDuration, formatElapsedSince, formatRelativeTime } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
+import type { PriorityAdjustTarget } from './PriorityWeightDialog'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
 import { buildWaitingItemSelectionKey } from './useLiveQueueBulkTriage'
 
@@ -112,6 +113,8 @@ export function RepoQueueWaitingList({
   pendingKey,
   selectedKeys,
   onToggleSelect,
+  onToggleSelectMany,
+  onAdjustPriority,
   onPromote,
   onEject,
   onInspectItem,
@@ -126,6 +129,8 @@ export function RepoQueueWaitingList({
   pendingKey: string | null
   selectedKeys?: ReadonlySet<string>
   onToggleSelect?: (key: string, checked: boolean) => void
+  onToggleSelectMany?: (keys: readonly string[], checked: boolean) => void
+  onAdjustPriority?: (target: PriorityAdjustTarget) => void
   onPromote: (full: string, pr: number) => void
   onEject: (target: { full: string; pr: number }) => void
   onInspectItem?: (repo: string, pr: number, item?: QueueItem) => void
@@ -133,10 +138,28 @@ export function RepoQueueWaitingList({
   const t = getMessages(locale)
   if (items.length === 0) return null
 
+  const allRepoKeys = items.map((item) => buildWaitingItemSelectionKey(repoFullName, item.pr_number))
+  const selectedInRepoCount = selectedKeys ? allRepoKeys.filter((k) => selectedKeys.has(k)).length : 0
+  const allRepoSelected = allRepoKeys.length > 0 && selectedInRepoCount === allRepoKeys.length
+  const someRepoSelected = selectedInRepoCount > 0 && !allRepoSelected
+
   return (
     <div className="space-y-2">
-      <div className="text-xs font-semibold text-[var(--app-fg-muted)]">
-        {t.dashboard.waitingQueue} ({items.length})
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[var(--app-fg-muted)]">
+        <div className="flex items-center gap-2">
+          {canOperate && onToggleSelectMany && (
+            <AppCheckbox
+              checked={allRepoSelected}
+              indeterminate={someRepoSelected}
+              onCheckedChange={(checked) => onToggleSelectMany(allRepoKeys, checked === true)}
+              data-testid={`select-all-waiting-${repoFullName}`}
+              ariaLabel={t.queues.bulkTriage.selectAllAria.replace('{repo}', repoFullName)}
+            />
+          )}
+          <span>
+            {t.dashboard.waitingQueue} ({items.length})
+          </span>
+        </div>
       </div>
       <div className="divide-y divide-[var(--app-border)] rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] overflow-hidden">
         {items.map((item, idx) => {
@@ -207,9 +230,30 @@ export function RepoQueueWaitingList({
                 )}
               </div>
               <div className="flex flex-wrap items-center sm:justify-end gap-1.5 pt-1 sm:pt-0 border-t sm:border-t-0 border-[var(--app-border)]/60">
-                <span className="font-mono text-xs text-[var(--app-fg-faint)] mr-1">
-                  {t.queues.weightPrefix.replace('{weight}', String(item.priority_weight))}
-                </span>
+                {canOperate && onAdjustPriority ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    data-testid={`adjust-priority-btn-${item.pr_number}`}
+                    aria-label={t.wave3.priorityAdjust.triggerAria.replace('{pr}', String(item.pr_number))}
+                    onClick={() =>
+                      onAdjustPriority({
+                        repo: repoFullName,
+                        pr: item.pr_number,
+                        currentWeight: item.priority_weight,
+                      })
+                    }
+                    className="h-7 px-2 font-mono text-xs text-[var(--app-fg-muted)]"
+                  >
+                    <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+                    <span>{t.queues.weightPrefix.replace('{weight}', String(item.priority_weight))}</span>
+                  </Button>
+                ) : (
+                  <span className="font-mono text-xs text-[var(--app-fg-faint)] mr-1">
+                    {t.queues.weightPrefix.replace('{weight}', String(item.priority_weight))}
+                  </span>
+                )}
                 {onInspectItem ? (
                   <Button
                     type="button"

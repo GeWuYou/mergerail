@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AppFormValidationFeedback,
+  AppSelect,
   Button,
   ConfirmDialog,
   Dialog,
@@ -14,10 +15,10 @@ import {
   Label,
 } from '@gewuyou/gkit-ui'
 import { ExternalLink, Undo2, X } from 'lucide-react'
-import type { CreateRepoRevertRequest, CreateRepoRevertResponse, QueueHistoryItem } from '@/api/client'
+import { api, type CreateRepoRevertRequest, type CreateRepoRevertResponse, type QueueHistoryItem } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { p2Api } from '@/api/p2'
-import { shortSha, splitRepoPath } from '@/lib/utils'
+import { formatRelativeTime, shortSha, splitRepoPath } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -168,6 +169,7 @@ export function RevertHistoryConfirmDialog({
 export function RepoRevertCommitDialog({
   repoFullName,
   initialPrNumber,
+  initialCommitSha,
   notice,
   locale,
   onClose,
@@ -175,6 +177,7 @@ export function RepoRevertCommitDialog({
 }: {
   repoFullName: string | null
   initialPrNumber?: number
+  initialCommitSha?: string
   notice?: string
   locale: Locale
   onClose: () => void
@@ -188,6 +191,33 @@ export function RepoRevertCommitDialog({
   const [reason, setReason] = useState('')
   const [validationError, setValidationError] = useState<string | null>(null)
 
+  const { data: recentMergedData } = useQuery({
+    queryKey: ['recent-merged-commits', repoFullName ?? ''],
+    queryFn: () => api.listQueueHistory({ repo: repoFullName ?? undefined, state: 'MERGED', limit: 15 }),
+    enabled: Boolean(repoFullName),
+    staleTime: 15_000,
+  })
+
+  const recentMergedItems = useMemo(
+    () => (recentMergedData?.items ?? []).filter((it) => Boolean(it.merge_commit_sha?.trim())),
+    [recentMergedData?.items],
+  )
+
+  const recentSelectOptions = useMemo(
+    () => [
+      { value: '', label: t.queues.revert.recentMergedPlaceholder },
+      ...recentMergedItems.map((it) => {
+        const sha = it.merge_commit_sha!.trim()
+        const rel = formatRelativeTime(it.completed_at, locale)
+        return {
+          value: sha,
+          label: `${shortSha(sha)} · #${it.pr_number} ${it.title} (${rel})`,
+        }
+      }),
+    ],
+    [locale, recentMergedItems, t.queues.revert.recentMergedPlaceholder],
+  )
+
   useEffect(() => {
     if (!repoFullName) {
       setCommitSha('')
@@ -196,11 +226,11 @@ export function RepoRevertCommitDialog({
       setValidationError(null)
     } else {
       setPrNumberText(initialPrNumber && initialPrNumber > 0 ? String(initialPrNumber) : '')
-      setCommitSha('')
+      setCommitSha(initialCommitSha?.trim() ?? '')
       setReason('')
       setValidationError(null)
     }
-  }, [initialPrNumber, repoFullName])
+  }, [initialCommitSha, initialPrNumber, repoFullName])
 
   const revertMut = useRevertMergeMutation(locale, (res) => {
     onClose()
@@ -250,6 +280,24 @@ export function RepoRevertCommitDialog({
               className="rounded-lg border border-[var(--app-warning-border)] bg-[var(--app-warning-soft)] px-3 py-2 text-xs text-[var(--app-fg)]"
             >
               {notice}
+            </div>
+          )}
+          {recentMergedItems.length > 0 && (
+            <div className="space-y-1.5" data-testid="revert-recent-merged-picker">
+              <Label>{t.queues.revert.recentMergedLabel}</Label>
+              <AppSelect
+                layout="field"
+                value={recentMergedItems.some((it) => it.merge_commit_sha?.trim() === commitSha) ? commitSha : ''}
+                ariaLabel={t.queues.revert.recentMergedLabel}
+                onValueChange={(nextSha) => {
+                  if (!nextSha) return
+                  setCommitSha(nextSha)
+                  const matched = recentMergedItems.find((it) => it.merge_commit_sha?.trim() === nextSha)
+                  if (matched) setPrNumberText(String(matched.pr_number))
+                  if (validationError) setValidationError(null)
+                }}
+                options={recentSelectOptions}
+              />
             </div>
           )}
           <div className="space-y-1.5">

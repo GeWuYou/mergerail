@@ -1,4 +1,4 @@
-import type { GlobalPolicy, RepoOverride } from '@/api/client'
+import type { GlobalPolicy, QuarantinedCheck, RepoOverride } from '@/api/client'
 import type { getMessages } from '@/locales'
 
 export type TriSelectValue = 'inherit' | 'true' | 'false'
@@ -29,6 +29,7 @@ export interface Wave3OverrideDraft {
   redMainWorkflows: string[]
   priorityAgingSecPerPoint: string
   maxPreemptionsPerPR: string
+  quarantinedChecks: QuarantinedCheck[]
 }
 
 export const EMPTY_WAVE3_OVERRIDE_DRAFT: Wave3OverrideDraft = {
@@ -44,6 +45,7 @@ export const EMPTY_WAVE3_OVERRIDE_DRAFT: Wave3OverrideDraft = {
   redMainWorkflows: [],
   priorityAgingSecPerPoint: '',
   maxPreemptionsPerPR: '',
+  quarantinedChecks: [],
 }
 
 export function numberMapToStringMap(weights?: Record<string, number> | null): Record<string, string> {
@@ -156,6 +158,7 @@ export function populateWave3OverrideDraft(ov: RepoOverride): Wave3OverrideDraft
     redMainWorkflows: [...(ov.red_main_workflows ?? [])],
     priorityAgingSecPerPoint: optNum(ov.priority_aging_sec_per_point),
     maxPreemptionsPerPR: optNum(ov.max_preemptions_per_pr),
+    quarantinedChecks: (ov.quarantined_checks ?? []).map((q) => ({ ...q })),
   }
 }
 
@@ -176,6 +179,7 @@ export function buildWave3OverridePayload(draft?: Wave3OverrideDraft): Partial<R
     red_main_workflows: draft.redMainWorkflows.length > 0 ? draft.redMainWorkflows : undefined,
     priority_aging_sec_per_point: parseOptInt(draft.priorityAgingSecPerPoint),
     max_preemptions_per_pr: parseOptInt(draft.maxPreemptionsPerPR),
+    quarantined_checks: draft.quarantinedChecks.length > 0 ? draft.quarantinedChecks : undefined,
   }
 }
 
@@ -199,5 +203,6 @@ export function normalizeWave3GlobalFields(policy: GlobalPolicy, teamMembersOver
     red_main_workflows: policy.red_main_workflows ?? [],
     priority_aging_sec_per_point: policy.priority_aging_sec_per_point ?? 0,
     max_preemptions_per_pr: policy.max_preemptions_per_pr ?? 0,
+    quarantined_checks: policy.quarantined_checks ?? [],
   }
 }

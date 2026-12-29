@@ -10,8 +10,9 @@ import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn, formatDateTime, shortSha, splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
+import { openExternalUrl } from '@/platform/browser'
 import { useUIStore } from '@/stores/uiStore'
-import { AnsiLogViewer } from './AnsiLogViewer'
+import { CheckRunsMatrix } from './CheckRunsMatrix'
 import {
   DiagnosticEvidenceSection,
   DiagnosticMetadataList,
@@ -172,7 +173,7 @@ export function QueueItemDrawer({
     } else if (diag.next_action === 'inspect_ci') {
       const ciUrl = item?.last_ci_url ?? failedJobs.find((j) => j.url)?.url ?? diag.evidence.find((e) => e.url)?.url
       if (ciUrl) {
-        window.open(ciUrl, '_blank', 'noopener,noreferrer')
+        openExternalUrl(ciUrl)
       } else if (canOperate && diag.state === 'WAITING_CI' && owner && name) {
         rerunMut.mutate({ owner, name, pr: target.pr })
       } else {
@@ -375,26 +376,8 @@ export function QueueItemDrawer({
                   <NextActionCtaCard label={nextActionLabel} locale={locale} onAction={handleNextAction} />
                 )}
 
-                {/* Check-Runs / Failed Jobs with ANSI Log Viewer */}
-                <section className="space-y-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)]">
-                    {t.p1.queues.jobsTitle} ({failedJobs.length})
-                  </h3>
-                  {failedJobs.length === 0 ? (
-                    <p className="text-xs text-[var(--app-fg-muted)] m-0">{t.p1.queues.jobsEmpty}</p>
-                  ) : (
-                    <ul className="space-y-2 m-0 p-0 list-none">
-                      {failedJobs.map((job, idx) => (
-                        <AnsiLogViewer
-                          key={`${job.id}-${job.name}`}
-                          job={job}
-                          locale={locale}
-                          defaultExpanded={idx === 0}
-                        />
-                      ))}
-                    </ul>
-                  )}
-                </section>
+                {/* Full Check-Run Matrix + Inline ANSI Log Viewer */}
+                <CheckRunsMatrix checkRuns={diag.check_runs ?? []} failedJobs={failedJobs} locale={locale} />
 
                 <DiagnosticEvidenceSection evidence={diag.evidence} locale={locale} />
               </div>

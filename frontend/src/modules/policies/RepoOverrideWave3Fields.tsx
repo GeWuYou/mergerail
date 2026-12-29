@@ -1,17 +1,25 @@
 import { AppSelect, Input, Label } from '@gewuyou/gkit-ui'
-import type { getMessages } from '@/locales'
+import type { getMessages, Locale } from '@/locales'
 import { CsvListInput } from './CsvListInput'
 import { CodeownersTeamMembersEditor } from './PolicyKeyValueEditors'
+import { QuarantinedChecksEditor } from './QuarantinedChecksEditor'
 import { type TriSelectValue, type Wave3OverrideDraft } from './wave3PolicyHelpers'
 
 interface RepoOverrideWave3FieldsProps {
   value: Wave3OverrideDraft
   canWritePolicies: boolean
+  locale: Locale
   t: ReturnType<typeof getMessages>
   onChange: (next: Wave3OverrideDraft) => void
 }
 
-export function RepoOverrideWave3Fields({ value, canWritePolicies, t, onChange }: RepoOverrideWave3FieldsProps) {
+export function RepoOverrideWave3Fields({
+  value,
+  canWritePolicies,
+  locale,
+  t,
+  onChange,
+}: RepoOverrideWave3FieldsProps) {
   const w = t.wave3
   const triOptions = [
     { value: 'inherit', label: t.policies.inheritGlobal },
@@ -160,6 +168,16 @@ export function RepoOverrideWave3Fields({ value, canWritePolicies, t, onChange }
             onChange={(next) => patch({ codeownersTeamMembers: next })}
             readOnly={!canWritePolicies}
             wave3Msg={w}
+          />
+        </div>
+
+        <div className="sm:col-span-2">
+          <QuarantinedChecksEditor
+            checks={value.quarantinedChecks}
+            canWritePolicies={canWritePolicies}
+            locale={locale}
+            onChange={(next) => patch({ quarantinedChecks: next })}
+            testIdPrefix="ov-quarantine-editor"
           />
         </div>
       </div>

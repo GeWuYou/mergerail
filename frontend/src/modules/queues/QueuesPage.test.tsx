@@ -199,10 +199,10 @@ describe('QueuesPage segmented status filter', () => {
 
     expect(await screen.findByText('acme/train-svc')).toBeInTheDocument()
     expect(screen.getByText('feat: serial head')).toBeInTheDocument()
-    const batchText = screen.getByText('Active Batch B-0195b4e2…0007')
+    const batchText = screen.getByText('B-0195b4e2…0007')
     expect(batchText).toBeInTheDocument()
-    expect(batchText.closest('[data-slot="badge"]')).toHaveAttribute('title', 'B-0195b4e2-3d9a-7000-8000-000000000007')
-    expect(screen.getByText('Train slot 1')).toBeInTheDocument()
+    expect(batchText).toHaveAttribute('title', 'B-0195b4e2-3d9a-7000-8000-000000000007')
+    expect(screen.getByText('Slot 1')).toBeInTheDocument()
   })
 
   it('renders lane badges only when lane is non-empty and highlights shared barrier', async () => {
@@ -414,7 +414,8 @@ describe('QueuesPage segmented status filter', () => {
     )
 
     expect(await screen.findByText('acme/train-only')).toBeInTheDocument()
-    // BUILDING batch displays Build stage in StateStepper
+    // Expanding BUILDING train slot 1 displays Build stage in StateStepper inside the unified train strip
+    fireEvent.click(screen.getByTestId('train-slot-toggle-0195b4e2-3d9a-7000-8000-000000000041'))
     expect(screen.getByLabelText('Pipeline state: Build')).toBeInTheDocument()
     // Train-aware position (2 active train batches ahead -> Pos 3 and Pos 4) & ETA (2 * 120s = 4m, 3 * 120s = 6m)
     expect(screen.getByTestId('queue-pos-403')).toHaveTextContent('Pos 3')

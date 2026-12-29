@@ -2081,6 +2081,95 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/repos/{owner}/{repo}/open-pulls:
+    get:
+      tags: [repos]
+      operationId: listRepoOpenPulls
+      summary: List open pull requests from the forge for manual queue enrollment
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+      responses:
+        '200':
+          description: Open pull requests for the repository
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepoOpenPullsResponse'
+        '404':
+          description: Repository not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/repos/{owner}/{repo}/pulls/{pr}/enqueue:
+    post:
+      tags: [queues]
+      operationId: enqueuePullRequest
+      summary: Manually enqueue an open pull request into the repository merge queue
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+        - $ref: '#/components/parameters/PRParam'
+      responses:
+        '200':
+          description: Pull request enqueued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+        '404':
+          description: Pull request or repository not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Pull request is not open or is already queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/repos/{owner}/{repo}/pulls/{pr}/priority:
+    patch:
+      tags: [queues]
+      operationId: setPullRequestPriority
+      summary: Adjust the scheduling priority weight or tier of a queued pull request
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+        - $ref: '#/components/parameters/PRParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetPriorityRequest'
+      responses:
+        '200':
+          description: Pull request priority updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+        '400':
+          description: Invalid priority weight or tier
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Queued pull request not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/events:
     get:
       tags: [events]
@@ -3621,6 +3710,32 @@ components:
           type: string
         log_tail:
           type: string
+        quarantined:
+          type: boolean
+    CheckRunSummary:
+      type: object
+      required: [name, status]
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          description: Normalized check execution status (queued, in_progress, completed, pending).
+        conclusion:
+          type: string
+          description: Final check outcome when completed (success, failure, neutral, cancelled, skipped, timed_out).
+        url:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+        runner_name:
+          type: string
+        quarantined:
+          type: boolean
     QueueItemDiagnostics:
       type: object
       required: [attempt_id, repo_full_name, pr_number, state, reason, observed_at, evidence, next_action]
@@ -3665,6 +3780,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FailedJobSummary'
+        check_runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/CheckRunSummary'
         evidence:
           type: array
           items:
@@ -3944,6 +4063,10 @@ components:
           type: boolean
         red_main_paused:
           type: boolean
+        red_main_failed_sha:
+          type: string
+        red_main_failed_url:
+          type: string
         dry_run:
           type: boolean
         enrollment_mode:
@@ -6427,6 +6550,50 @@ components:
       properties:
         reason:
           type: string
+    SetPriorityRequest:
+      type: object
+      properties:
+        weight:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          description: Explicit scheduling priority weight (lower number runs sooner, 0-1000).
+        tier:
+          type: string
+          enum: [urgent, high, normal, low]
+          description: Optional named priority tier preset (urgent=0, high=10, normal=50, low=80).
+    RepoOpenPull:
+      type: object
+      required: [pr_number, title, head_branch, base_branch, head_sha, draft, already_queued]
+      properties:
+        pr_number:
+          type: integer
+        title:
+          type: string
+        author:
+          type: string
+        head_branch:
+          type: string
+        base_branch:
+          type: string
+        head_sha:
+          type: string
+        html_url:
+          type: string
+        draft:
+          type: boolean
+        already_queued:
+          type: boolean
+    RepoOpenPullsResponse:
+      type: object
+      required: [repo_full_name, pulls]
+      properties:
+        repo_full_name:
+          type: string
+        pulls:
+          type: array
+          items:
+            $ref: '#/components/schemas/RepoOpenPull'
     PRStack:
       type: object
       required: [id, repo_full_name, root_base_branch, tip_pr_number, member_prs, state, created_at, updated_at]

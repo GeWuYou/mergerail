@@ -129,7 +129,7 @@ describe('Wave 3 Queues: Saved Views, Bulk Triage, Red-Main Badge, and Revert PR
     expect(screen.getByText('acme/docs')).toBeInTheDocument()
 
     // Filter by Held view -> keeps #502, hides #503 and acme/docs
-    fireEvent.click(screen.getByTestId('queue-view-held'))
+    fireEvent.click(screen.getByTestId('queue-saved-views-bar-view-held'))
     await waitFor(() => {
       expect(screen.getByTestId('wave3-queues-loc')).toHaveTextContent('/queues?view=held')
       expect(screen.getByText('chore: held migration')).toBeInTheDocument()
@@ -138,7 +138,7 @@ describe('Wave 3 Queues: Saved Views, Bulk Triage, Red-Main Badge, and Revert PR
     })
 
     // Filter by Blocked by Deps -> keeps #503
-    fireEvent.click(screen.getByTestId('queue-view-blocked_deps'))
+    fireEvent.click(screen.getByTestId('queue-saved-views-bar-view-blocked_deps'))
     await waitFor(() => {
       expect(screen.getByTestId('wave3-queues-loc')).toHaveTextContent('/queues?view=blocked_deps')
       expect(screen.getByText('feat: depends on 501')).toBeInTheDocument()
@@ -146,26 +146,26 @@ describe('Wave 3 Queues: Saved Views, Bulk Triage, Red-Main Badge, and Revert PR
     })
 
     // Filter by Urgent -> keeps #501
-    fireEvent.click(screen.getByTestId('queue-view-urgent'))
+    fireEvent.click(screen.getByTestId('queue-saved-views-bar-view-urgent'))
     await waitFor(() => {
       expect(screen.getByTestId('wave3-queues-loc')).toHaveTextContent('/queues?view=urgent')
       expect(screen.getByText('fix: critical hotfix')).toBeInTheDocument()
     })
 
     // Save current filter as custom view and verify localStorage persistence + deletion
-    fireEvent.click(screen.getByTestId('open-save-queue-view-btn'))
+    fireEvent.click(screen.getByTestId('queue-saved-views-bar-save-open'))
     const nameInput = screen.getByPlaceholderText(/View name/i)
     fireEvent.change(nameInput, { target: { value: 'Urgent Core' } })
-    fireEvent.click(screen.getByTestId('confirm-save-queue-view-btn'))
+    fireEvent.click(screen.getByTestId('queue-saved-views-bar-save-confirm'))
 
-    const customBtn = await screen.findByTestId('queue-custom-view-custom:urgent-core')
+    const customBtn = await screen.findByTestId('queue-saved-views-bar-custom-custom:urgent-core')
     expect(customBtn).toHaveTextContent('Urgent Core')
     expect(window.localStorage.getItem(QUEUE_SAVED_VIEWS_STORAGE_KEY)).toContain('Urgent Core')
 
     // Delete custom view
-    fireEvent.click(screen.getByTestId('delete-custom-view-custom:urgent-core'))
+    fireEvent.click(screen.getByTestId('queue-saved-views-bar-delete-custom:urgent-core'))
     await waitFor(() => {
-      expect(screen.queryByTestId('queue-custom-view-custom:urgent-core')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('queue-saved-views-bar-custom-custom:urgent-core')).not.toBeInTheDocument()
     })
   })
 

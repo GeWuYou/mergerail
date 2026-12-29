@@ -31,20 +31,25 @@ export default defineConfig({
         manualChunks: createWorkbenchManualChunks({
           includeOptionalVendors: ['tanstack', 'router', 'charts', 'three', 'state'],
           splitGKitSubpaths: true,
+          splitGKitUiByTier: true,
           extraChunks: [
+            {
+              name: 'vendor-gkit-core',
+              match: [/@gewuyou\/gkit-ui\/dist\/components\/ui\/AppCheckbox/],
+            },
             {
               name: 'vendor-gkit-forms',
               match: [
-                /@gewuyou\/gkit-ui\/dist\/components\/ui\/(AppCombobox|AppDateRangePicker|AppTimeInput|AppSelect|AppPagination|AppSlider|AppCommandPalette|AppTagInput|AppKeyValueEditor|AppMeter|AppNotificationDrawer|AppHoverPopover|AppStatCard|SettingSwitchList|StickyFormSaveBar|AppInlineEditInput|NumberScrubberInput)/,
+                /@gewuyou\/gkit-ui\/dist\/components\/ui\/(AppPagination|AppCommandPalette|AppNotificationDrawer|AppHoverPopover|AppMeter|AppStatCard|AppAnsiLogViewer|AppSavedViewsBar)/,
               ],
             },
             {
               name: 'vendor-gkit-release',
-              match: [/@gewuyou\/gkit-ui\/dist\/components\/ui\/(AppRelease|AppStageProgress|AppCodeBlock)/],
+              match: [/@gewuyou\/gkit-ui\/dist\/components\/ui\/(AppStageProgress|AppCodeBlock)/],
             },
             {
               name: 'vendor-radix-forms',
-              match: [/@radix-ui\/react-(select|tabs|slider)/],
+              match: [/@radix-ui\/react-(select|slider)/],
             },
             { name: 'vendor-zrender', match: ['zrender'] },
           ],

@@ -35,6 +35,7 @@ func observeChecks(previous domain.CIObservation, evaluation CheckEvaluation, he
 		SummaryParams:    domain.CloneMessageParams(evaluation.SummaryParams),
 		URL:              evaluation.URL,
 		FailedJobs:       cloneFailedJobs(evaluation.FailedJobs),
+		CheckRuns:        cloneCheckRuns(evaluation.CheckRuns),
 		WaitingForRunner: evaluation.WaitingForRunner,
 		QueueWaitSec:     evaluation.QueueWaitSec,
 		Since:            since,

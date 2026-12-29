@@ -35,6 +35,8 @@ func runRepos(ctx context.Context, opts globalOpts, args []string, stdout, stder
 		return runReposSimpleAction(ctx, cli, opts, "enable-batch-prereqs", args[1:], stdout, stderr)
 	case "revert":
 		return runReposRevert(ctx, cli, opts, args[1:], stdout, stderr)
+	case "open-pulls":
+		return runReposOpenPulls(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
 		return fmt.Errorf("unknown repos subcommand %q", args[0])
 	}

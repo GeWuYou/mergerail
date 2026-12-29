@@ -49,6 +49,18 @@ func (stubForge) ListLabels(context.Context, string, string) ([]forge.Label, err
 }
 func (stubForge) AddIssueLabels(context.Context, string, string, int, []int64) error { return nil }
 func (stubForge) RemoveIssueLabel(context.Context, string, string, int, int64) error { return nil }
+func (stubForge) ListOpenPulls(context.Context, string, string) ([]forge.PullRequest, error) {
+	return nil, nil
+}
+func (stubForge) ListActionRuns(context.Context, string, string, int) ([]forge.ActionRun, error) {
+	return nil, nil
+}
+func (stubForge) ListActionRunJobs(context.Context, string, string, int64) ([]forge.ActionJob, error) {
+	return nil, nil
+}
+func (stubForge) GetCombinedStatus(context.Context, string, string, string) (forge.CombinedStatus, error) {
+	return forge.CombinedStatus{}, nil
+}
 
 func TestHandlerAuthAndPolicyHotReload(t *testing.T) {
 	gin.SetMode(gin.TestMode)

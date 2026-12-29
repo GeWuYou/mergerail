@@ -35,9 +35,9 @@ describe('RealtimeStatusBadge paused state and 1-click resume', () => {
 
     const badge = screen.getByTestId('realtime-status-badge')
     expect(badge.tagName).toBe('BUTTON')
-    expect(badge).toHaveAttribute('data-status', 'paused')
-    expect(badge).toHaveAttribute('data-buffered-count', '2')
-    expect(badge.textContent).toContain('Paused (2)')
+    expect(badge).toHaveAttribute('data-paused', 'true')
+    expect(badge.textContent).toContain('Paused')
+    expect(badge.textContent).toContain('+2')
 
     fireEvent.click(badge)
 
