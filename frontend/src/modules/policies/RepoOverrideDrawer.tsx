@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   AppCombobox,
@@ -21,7 +21,8 @@ import { RepoOverrideCIResilienceFields } from './RepoOverrideCIResilienceFields
 import { RepoOverrideHygieneFields } from './RepoOverrideHygieneFields'
 import { RepoOverrideLanesEditor } from './RepoOverrideLanesEditor'
 import { RepoOverrideNamingFields } from './RepoOverrideNamingFields'
-import { RepoOverrideRulesEditor } from './RepoOverrideRulesEditor'
+import { PolicyRulesDryRunDialog } from './PolicyRulesDryRunDialog'
+import { PolicyRulesEditor } from './RepoOverrideRulesEditor'
 import { type TriSelectValue, type useRepoOverrideForm } from './useRepoOverrideForm'
 
 type OverrideFormController = ReturnType<typeof useRepoOverrideForm>
@@ -50,6 +51,7 @@ export function RepoOverrideDrawer({
   onSimulateDraft: () => void
 }) {
   const t = getMessages(locale)
+  const [dryRunOpen, setDryRunOpen] = useState(false)
   const { confirmNavigation } = useUnsavedChanges()
   useRegisterUnsavedChanges(
     'repo-override-drawer',
@@ -329,11 +331,18 @@ export function RepoOverrideDrawer({
           onChangeLaneCarryGreen={draft.setLaneCarryGreen}
         />
 
-        <RepoOverrideRulesEditor
+        <PolicyRulesEditor
           rules={draft.rules}
           canWritePolicies={canWritePolicies}
           t={t}
           onChangeRules={draft.setRules}
+          onDryRunDraft={() => setDryRunOpen(true)}
+        />
+        <PolicyRulesDryRunDialog
+          open={dryRunOpen}
+          onOpenChange={setDryRunOpen}
+          draftRules={draft.rules}
+          initialRepo={draft.repo.trim() || undefined}
         />
 
         <FreezeWindowsSection

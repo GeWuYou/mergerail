@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
@@ -83,6 +84,7 @@ func (s *Server) computeOverview(ctx context.Context, allowedRepos []string) (ge
 	if u, ok := s.engine.BotUser(); ok {
 		botLogin = u.Login
 	}
+	diag := s.runtimeDiagnostics()
 	return generated.OverviewResponse{
 		Version:            s.version,
 		BotLogin:           botLogin,
@@ -97,6 +99,54 @@ func (s *Server) computeOverview(ctx context.Context, allowedRepos []string) (ge
 		UptimeSec:          intPtr(rt.UptimeSec),
 		ManagedRepos:       intPtr(managedRepos),
 		WebhookReceived24H: intPtr(whStats.Received),
+		StorageDriver:      &diag.storageDriver,
+		InstanceID:         diag.instanceID,
+		IsLeader:           diag.isLeader,
+		LeaderID:           diag.leaderID,
+		FencingToken:       diag.fencingToken,
+		LeaseExpiresAt:     diag.leaseExpiresAt,
+		OtelEnabled:        &diag.otelEnabled,
+		OtelSampleRate:     &diag.otelSampleRate,
 		Pools:              poolViews,
 	}, nil
+}
+
+type runtimeDiagnostics struct {
+	storageDriver  generated.StorageDriver
+	instanceID     *string
+	isLeader       *bool
+	leaderID       *string
+	fencingToken   *int64
+	leaseExpiresAt *time.Time
+	otelEnabled    bool
+	otelSampleRate float64
+}
+
+func (s *Server) runtimeDiagnostics() runtimeDiagnostics {
+	driver := strings.ToLower(strings.TrimSpace(s.runtimeInfo.StorageDriver))
+	if driver != string(generated.Postgres) {
+		driver = string(generated.Sqlite)
+	}
+	res := runtimeDiagnostics{
+		storageDriver:  generated.StorageDriver(driver),
+		otelEnabled:    s.runtimeInfo.OTelEnabled,
+		otelSampleRate: s.runtimeInfo.OTelSampleRate,
+	}
+	if s.engine != nil {
+		st := s.engine.LeaderStatus()
+		isLeader := st.IsLeader
+		res.isLeader = &isLeader
+		res.instanceID = strPtrOrNil(st.InstanceID)
+		leaderID := strings.TrimSpace(st.HolderID)
+		if leaderID == "" && st.IsLeader {
+			leaderID = strings.TrimSpace(st.InstanceID)
+		}
+		res.leaderID = strPtrOrNil(leaderID)
+		if st.FencingToken > 0 {
+			ft := st.FencingToken
+			res.fencingToken = &ft
+		}
+		res.leaseExpiresAt = timePtrOrNil(st.ExpiresAt)
+	}
+	return res
 }

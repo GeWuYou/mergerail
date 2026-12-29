@@ -1,9 +1,131 @@
 import { Pencil, Trash2 } from 'lucide-react'
 import type { RepoOverride } from '@/api/client'
-import { Badge, Button, ConfirmDialog } from '@gewuyou/gkit-ui'
-import { splitRepoPath } from '@/lib/utils'
-import type { getMessages } from '@/locales'
+import { Badge, Button, ConfirmDialog, type DataTableColumn } from '@gewuyou/gkit-ui'
+import { formatRelativeTime, splitRepoPath } from '@/lib/utils'
+import { getMessages, type Locale } from '@/locales'
 import { countNamingOverrides, formatMergeMethodLabel } from './policyHelpers'
+
+export function buildRepoOverrideColumns({
+  locale,
+  canWritePolicies,
+  onEdit,
+  onDelete,
+}: {
+  locale: Locale
+  canWritePolicies: boolean
+  onEdit: (ov: RepoOverride) => void
+  onDelete: (target: { owner: string; repo: string }) => void
+}): DataTableColumn<RepoOverride>[] {
+  const t = getMessages(locale)
+  return [
+    {
+      key: 'repo',
+      label: t.p1.policies.overrideColRepo,
+      pinned: true,
+      sortable: true,
+      cellClassName: 'font-mono text-xs font-semibold text-[var(--app-fg)]',
+      render: (ov) => ov.repo_full_name,
+    },
+    {
+      key: 'status',
+      label: t.p1.policies.overrideColStatus,
+      sortable: true,
+      render: (ov) => (
+        <div className="flex flex-wrap gap-1.5">
+          {ov.paused ? (
+            <Badge variant="warning" dot>
+              {t.status.paused}
+            </Badge>
+          ) : (
+            <Badge variant="success" dot>
+              {t.status.live}
+            </Badge>
+          )}
+          {ov.dry_run === true && <Badge variant="warning">{t.status.dryRun}</Badge>}
+          {ov.batch_enabled === true && <Badge variant="primary">{t.queues.batchBadge}</Badge>}
+        </div>
+      ),
+    },
+    {
+      key: 'summary',
+      label: t.p1.policies.overrideColSummary,
+      render: (ov) => (
+        <div className="flex flex-wrap gap-1 text-xs">
+          {ov.enrollment_mode && (
+            <Badge variant="info">
+              {ov.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel}
+            </Badge>
+          )}
+          {ov.merge_method && <Badge variant="neutral">{formatMergeMethodLabel(ov.merge_method, t.policies)}</Badge>}
+          {ov.ci_timeout_min != null && <Badge variant="neutral">{ov.ci_timeout_min}m</Badge>}
+        </div>
+      ),
+    },
+    {
+      key: 'lanes',
+      label: t.p1.policies.overrideColLanes,
+      sortable: true,
+      render: (ov) => (
+        <div className="flex flex-wrap gap-1 text-xs">
+          {(ov.lanes?.length ?? 0) > 0 && (
+            <Badge variant="info" className="font-mono">
+              {t.p1.policies.lanesCount.replace('{count}', String(ov.lanes!.length))}
+            </Badge>
+          )}
+          {(ov.freeze_windows?.length ?? 0) > 0 && (
+            <Badge variant="warning" className="font-mono">
+              {t.p1.policies.freezesCount.replace('{count}', String(ov.freeze_windows!.length))}
+            </Badge>
+          )}
+          {(ov.rules?.length ?? 0) > 0 && (
+            <Badge variant="neutral" className="font-mono">
+              {t.p1.policies.rulesCount.replace('{count}', String(ov.rules!.length))}
+            </Badge>
+          )}
+          {!(ov.lanes?.length || ov.freeze_windows?.length || ov.rules?.length) && (
+            <span className="text-[var(--app-fg-faint)]">—</span>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'updated',
+      label: t.p1.policies.overrideColUpdated,
+      sortable: true,
+      cellClassName: 'whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums',
+      render: (ov) => (ov.updated_at ? formatRelativeTime(ov.updated_at, locale) : '—'),
+    },
+    {
+      key: 'actions',
+      label: t.p1.policies.overrideColActions,
+      pinned: true,
+      align: 'right',
+      render: (ov) =>
+        canWritePolicies ? (
+          <div className="inline-flex items-center gap-1.5">
+            <Button type="button" size="sm" variant="outline" onClick={() => onEdit(ov)}>
+              <Pencil className="h-3.5 w-3.5" />
+              <span>{t.policies.edit}</span>
+            </Button>
+            <Button
+              type="button"
+              size="iconSm"
+              variant="ghost"
+              aria-label={`${t.policies.delete} ${ov.repo_full_name}`}
+              onClick={() => {
+                const parsed = splitRepoPath(ov.repo_full_name)
+                if (parsed) onDelete(parsed)
+              }}
+            >
+              <Trash2 className="h-4 w-4 text-[var(--app-danger)]" />
+            </Button>
+          </div>
+        ) : (
+          <span className="text-xs text-[var(--app-fg-faint)]">—</span>
+        ),
+    },
+  ]
+}
 
 export function RepoOverrideRow({
   override: ov,

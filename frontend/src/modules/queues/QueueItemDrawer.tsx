@@ -35,7 +35,8 @@ function isEditableElement(el: EventTarget | null): boolean {
 }
 
 export function QueueItemDrawer({ target, allTargets, onSelectTarget, onEject, onRefresh }: QueueItemDrawerProps) {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
+  const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -129,6 +130,8 @@ export function QueueItemDrawer({ target, allTargets, onSelectTarget, onEject, o
   })
 
   const item = target?.item
+  const isHeld = Boolean(diag?.held ?? item?.held)
+  const holdReason = diag?.hold_reason ?? item?.hold_reason
   const pool = diag?.pool
   const failedJobs = diag?.failed_jobs ?? []
   const nextActionLabel = diag && diag.next_action !== 'none' ? t.queues.diagnostics.actions[diag.next_action] : null
@@ -204,26 +207,31 @@ export function QueueItemDrawer({ target, allTargets, onSelectTarget, onEject, o
           target && canOperate ? (
             <div className="flex flex-wrap items-center justify-between gap-2 w-full">
               <div className="flex flex-wrap items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={holdMut.isPending}
-                  onClick={() => holdMut.mutate()}
-                >
-                  <Hand className="h-3.5 w-3.5" />
-                  <span>{t.p1.queues.actionHold}</span>
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={unholdMut.isPending}
-                  onClick={() => unholdMut.mutate()}
-                >
-                  <Play className="h-3.5 w-3.5" />
-                  <span>{t.p1.queues.actionUnhold}</span>
-                </Button>
+                {isHeld ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={unholdMut.isPending}
+                    data-testid="drawer-unhold-btn"
+                    onClick={() => unholdMut.mutate()}
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    <span>{t.p1.queues.actionUnhold}</span>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={holdMut.isPending}
+                    data-testid="drawer-hold-btn"
+                    onClick={() => holdMut.mutate()}
+                  >
+                    <Hand className="h-3.5 w-3.5" />
+                    <span>{t.p1.queues.actionHold}</span>
+                  </Button>
+                )}
                 <Button
                   type="button"
                   size="sm"
@@ -273,7 +281,18 @@ export function QueueItemDrawer({ target, allTargets, onSelectTarget, onEject, o
                   <span>· {shortSha(item.head_sha)}</span>
                   {item.author && <span>· @{item.author}</span>}
                   {item.lane && <Badge variant="info">{item.lane}</Badge>}
+                  {isHeld && (
+                    <Badge variant="warning" data-testid="drawer-held-badge">
+                      {t.queues.heldBadge}
+                    </Badge>
+                  )}
                 </div>
+                {isHeld && holdReason && (
+                  <p className="text-xs text-[var(--app-warning)] m-0 break-words">
+                    <span className="font-semibold">{t.queues.heldReasonLabel}: </span>
+                    {holdReason}
+                  </p>
+                )}
                 <StateStepper state={item.state} />
               </div>
             )}
@@ -296,7 +315,7 @@ export function QueueItemDrawer({ target, allTargets, onSelectTarget, onEject, o
                       )}
                     >
                       <div className="font-medium text-[var(--app-fg)] truncate">{st.label}</div>
-                      <div className="font-mono text-[11px] text-[var(--app-fg-muted)] tabular-nums mt-0.5 truncate">
+                      <div className="font-mono text-xs text-[var(--app-fg-muted)] tabular-nums mt-0.5 truncate">
                         {st.stamp ? formatDateTime(st.stamp, locale) : '—'}
                       </div>
                     </li>

@@ -166,6 +166,7 @@ type QueueItem struct {
 	BaseSHA             string            `json:"base_sha"`
 	BotUpdatedSHA       string            `json:"-"`
 	MergeAttemptMethod  string            `json:"-"`
+	RuleFreezeOverride  *bool             `json:"-"`
 	Title               string            `json:"title"`
 	Author              string            `json:"author"`
 	HTMLURL             string            `json:"html_url"`

@@ -373,7 +373,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Label>{tc.capabilitiesLabel}</Label>
-              <span className="text-[11px] text-[var(--app-fg-muted)]">{tc.capabilitiesHint}</span>
+              <span className="text-xs text-[var(--app-fg-muted)]">{tc.capabilitiesHint}</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {availableCapsForRole.map((cap) => {
@@ -391,7 +391,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
                     />
                     <span className="min-w-0 space-y-0.5">
                       <span className="block font-mono text-xs font-medium text-[var(--app-fg)]">{cap}</span>
-                      <span className="block text-[11px] text-[var(--app-fg-muted)] leading-snug">
+                      <span className="block text-xs text-[var(--app-fg-muted)] leading-snug">
                         {tc.capDescriptions[cap]}
                       </span>
                     </span>

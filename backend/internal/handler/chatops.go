@@ -26,7 +26,7 @@ func (s *Server) WithChatOpsService(svc *chatops.Service) *Server {
 // GetChatOpsStatus returns redacted readiness metadata for two-way Slack & Feishu ChatOps.
 func (s *Server) GetChatOpsStatus(ctx context.Context, _ generated.GetChatOpsStatusRequestObject) (generated.GetChatOpsStatusResponseObject, error) {
 	reqCtx := requestContext(ctx)
-	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
+	if _, err := s.authorizeGlobal(ctx, auth.CapUsersManage); err != nil {
 		if isErr(err, domain.ErrForbidden) {
 			return generated.GetChatOpsStatus403JSONResponse(buildErrorResponse(reqCtx, "forbidden", err.Error())), nil
 		}

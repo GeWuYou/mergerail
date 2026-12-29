@@ -70,7 +70,16 @@ func (e *Engine) recheckCandidateBeforeMerge(
 	if !e.usesVerifiedBatchChecks(eff, batch) {
 		return true
 	}
-	eval, err := evaluateVerifiedChecks(ctx, e.forge, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.BatchPRNumber, batch.StateEnteredAt, eff, e.now())
+	ruleEff, err := e.applyBatchMemberRuleChecks(ctx, owner, repo, eff, batch)
+	if err != nil {
+		e.logger.Warn("evaluate member policy rules before candidate merge failed; failing closed",
+			"repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+		if batch.LastError == "" {
+			e.waitForCandidateCheck(ctx, batch)
+		}
+		return false
+	}
+	eval, err := evaluateVerifiedChecks(ctx, e.forge, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.BatchPRNumber, batch.StateEnteredAt, ruleEff, e.now())
 	if err != nil {
 		e.logger.Warn("recheck candidate Actions jobs failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		if batch.LastError == "" {
@@ -184,8 +193,7 @@ func (e *Engine) confirmBatchMemberPR(
 		return false
 	}
 	eligible, _ := e.isPREligible(ctx, owner, repo, repoInfo.DefaultBranch, eff, member)
-	deps := ParseDependsOn(member.Body, member.Number)
-	depsOK := e.allDepsMerged(ctx, owner, repo, deps, nil)
+	deps, depsOK := e.allPRDepsMerged(ctx, owner, repo, member, nil)
 	memberIdx := batchMemberIndex(batch.MemberPRs, number)
 	predHead := batchMemberPredecessorHeadBranch(batch, memberIdx, nil, itemByPR, nil)
 	baseOK := isBatchMemberBaseValid(batch, memberIdx, member.BaseBranch, it.BaseBranch, predHead)

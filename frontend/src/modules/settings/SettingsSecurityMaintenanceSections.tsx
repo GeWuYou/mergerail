@@ -1,5 +1,5 @@
 import { Shield, Wrench } from 'lucide-react'
-import type { SystemBackupResponse, SystemLogLevel, SystemSettings, UserRole } from '@/api/client'
+import type { StorageDriver, SystemBackupResponse, SystemLogLevel, SystemSettings, UserRole } from '@/api/client'
 import { AppSelect, DomainCard, Input, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
 import { getMessages, type Locale } from '@/locales'
 import { BackupsAndBundleSection } from './BackupsAndBundleSection'
@@ -86,6 +86,7 @@ export function SettingsSecuritySection({
 export function SettingsMaintenanceSection({
   form,
   locale,
+  storageDriver = 'sqlite',
   backupResult,
   backupPending,
   onChange,
@@ -93,6 +94,7 @@ export function SettingsMaintenanceSection({
 }: {
   form: SystemSettings
   locale: Locale
+  storageDriver?: StorageDriver
   backupResult: SystemBackupResponse | null
   backupPending: boolean
   onChange: (next: SystemSettings) => void
@@ -161,6 +163,7 @@ export function SettingsMaintenanceSection({
 
       <BackupsAndBundleSection
         locale={locale}
+        storageDriver={storageDriver}
         backupResult={backupResult}
         backupPending={backupPending}
         onCreateBackup={onCreateBackup}

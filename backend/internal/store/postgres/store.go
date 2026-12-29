@@ -90,8 +90,10 @@ func MigrationFiles() ([]string, error) {
 	return names, nil
 }
 
-func (s *Store) loadAppliedMigrations(ctx context.Context) (map[string]struct{}, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT version FROM schema_migrations`)
+const pgMigrationAdvisoryLockKey int64 = 0x6d7261696c6d6967
+
+func loadAppliedMigrationsConn(ctx context.Context, conn *sql.Conn) (map[string]struct{}, error) {
+	rows, err := conn.QueryContext(ctx, `SELECT version FROM schema_migrations`)
 	if err != nil {
 		return nil, err
 	}
@@ -108,10 +110,25 @@ func (s *Store) loadAppliedMigrations(ctx context.Context) (map[string]struct{},
 }
 
 func (s *Store) migrate(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
 		return err
 	}
-	applied, err := s.loadAppliedMigrations(ctx)
+	defer func() { _ = conn.Close() }()
+
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock($1)`, pgMigrationAdvisoryLockKey); err != nil {
+		return fmt.Errorf("acquire postgres migration advisory lock: %w", err)
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = conn.ExecContext(unlockCtx, `SELECT pg_advisory_unlock($1)`, pgMigrationAdvisoryLockKey)
+	}()
+
+	if _, err := conn.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+		return err
+	}
+	applied, err := loadAppliedMigrationsConn(ctx, conn)
 	if err != nil {
 		return err
 	}
@@ -128,7 +145,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		tx, err := s.db.BeginTx(ctx, nil)
+		tx, err := conn.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}
@@ -158,7 +175,20 @@ func (s *Store) Backup(_ context.Context, _ string) error {
 	return fmt.Errorf("%w: file-based SQLite VACUUM backup is not supported on postgres storage driver; use pg_dump or native PostgreSQL PITR", domain.ErrInvalidPolicy)
 }
 
-func formatTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+const fixedRFC3339NanoUTC = "2006-01-02T15:04:05.000000000Z"
+
+func formatTime(t time.Time) string { return t.UTC().Format(fixedRFC3339NanoUTC) }
+
+func normalizeCursorTime(s string) string {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return ""
+	}
+	if t := parseTime(trimmed); !t.IsZero() {
+		return formatTime(t)
+	}
+	return trimmed
+}
 
 func formatOptionalTime(t time.Time) string {
 	if t.IsZero() {

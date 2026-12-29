@@ -149,8 +149,8 @@ describe('P1 Queue visualizations, ANSI logs, and QueueItemDrawer', () => {
     expect(onInspect).toHaveBeenCalledWith('acme/demo-app', 101)
   })
 
-  it('supports j/k keyboard stepping and hold/unhold/dequeue controls in QueueItemDrawer', async () => {
-    vi.spyOn(api, 'getQueueItemDiagnostics').mockResolvedValue({
+  it('supports j/k keyboard stepping and contextual hold/unhold/dequeue controls in QueueItemDrawer', async () => {
+    const diagSpy = vi.spyOn(api, 'getQueueItemDiagnostics').mockResolvedValue({
       attempt_id: 'att-101',
       repo_full_name: 'acme/demo-app',
       pr_number: 101,
@@ -159,6 +159,7 @@ describe('P1 Queue visualizations, ANSI logs, and QueueItemDrawer', () => {
       observed_at: '2026-01-01T00:05:00Z',
       waiting_for_runner: false,
       next_action: 'inspect_ci',
+      held: false,
       pool: { name: 'default', active: 2, max_active: 4 },
       failed_jobs: [],
       evidence: [],
@@ -169,12 +170,16 @@ describe('P1 Queue visualizations, ANSI logs, and QueueItemDrawer', () => {
 
     const targets: QueueInspectTarget[] = [
       { repo: 'acme/demo-app', pr: 101, item: makeQueueItem(101) },
-      { repo: 'acme/demo-app', pr: 102, item: makeQueueItem(102) },
+      {
+        repo: 'acme/demo-app',
+        pr: 102,
+        item: makeQueueItem(102, { held: true, hold_reason: 'DBA sign-off required' }),
+      },
     ]
     const onSelect = vi.fn()
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
-    render(
+    const { rerender } = render(
       <TooltipProvider>
         <MemoryRouter>
           <QueryClientProvider client={client}>
@@ -196,16 +201,50 @@ describe('P1 Queue visualizations, ANSI logs, and QueueItemDrawer', () => {
     fireEvent.keyDown(window, { key: 'j' })
     expect(onSelect).toHaveBeenCalledWith(targets[1])
 
+    // Non-held item shows Hold (not Unhold)
+    expect(screen.queryByRole('button', { name: 'Unhold' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Hold' }))
     await waitFor(() => expect(holdSpy).toHaveBeenCalledWith('acme', 'demo-app', 101))
-
-    fireEvent.click(screen.getByRole('button', { name: 'Unhold' }))
-    await waitFor(() => expect(unholdSpy).toHaveBeenCalledWith('acme', 'demo-app', 101))
 
     fireEvent.click(screen.getByRole('button', { name: 'Dequeue' }))
     const alertDialog = await screen.findByRole('alertdialog')
     const confirmBtns = alertDialog.querySelectorAll('button')
     fireEvent.click(confirmBtns[confirmBtns.length - 1])
     await waitFor(() => expect(dequeueSpy).toHaveBeenCalledWith('acme', 'demo-app', 101))
+
+    // Held item displays Held badge + hold_reason and toggles to Unhold button
+    diagSpy.mockResolvedValueOnce({
+      attempt_id: 'att-102',
+      repo_full_name: 'acme/demo-app',
+      pr_number: 102,
+      state: 'QUEUED',
+      reason: 'unknown',
+      observed_at: '2026-01-01T00:05:00Z',
+      held: true,
+      hold_reason: 'DBA sign-off required',
+      next_action: 'inspect_events',
+      failed_jobs: [],
+      evidence: [],
+    })
+    rerender(
+      <TooltipProvider>
+        <MemoryRouter>
+          <QueryClientProvider client={client}>
+            <QueueItemDrawer
+              target={targets[1]}
+              allTargets={targets}
+              onSelectTarget={onSelect}
+              onEject={vi.fn()}
+              onRefresh={vi.fn()}
+            />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+    expect(await screen.findByTestId('drawer-held-badge')).toBeInTheDocument()
+    expect(screen.getByText(/DBA sign-off required/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Hold' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Unhold' }))
+    await waitFor(() => expect(unholdSpy).toHaveBeenCalledWith('acme', 'demo-app', 102))
   })
 })

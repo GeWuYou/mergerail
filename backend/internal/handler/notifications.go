@@ -18,7 +18,7 @@ import (
 // ListNotificationChannels lists all configured multi-channel notification destinations with secrets redacted.
 func (s *Server) ListNotificationChannels(ctx context.Context, _ generated.ListNotificationChannelsRequestObject) (generated.ListNotificationChannelsResponseObject, error) {
 	ctx = requestContext(ctx)
-	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
+	if _, err := s.authorizeGlobal(ctx, auth.CapUsersManage); err != nil {
 		return nil, err
 	}
 	channels, err := s.store.ListNotificationChannels(ctx)
@@ -228,7 +228,7 @@ func (s *Server) TestNotificationChannel(ctx context.Context, request generated.
 // ListNotificationDeliveries returns paginated outbound notification delivery ledger entries.
 func (s *Server) ListNotificationDeliveries(ctx context.Context, request generated.ListNotificationDeliveriesRequestObject) (generated.ListNotificationDeliveriesResponseObject, error) {
 	ctx = requestContext(ctx)
-	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
+	if _, err := s.authorizeGlobal(ctx, auth.CapUsersManage); err != nil {
 		return nil, err
 	}
 	filter := domain.NotificationDeliveryFilter{Limit: 50}

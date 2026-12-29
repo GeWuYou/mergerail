@@ -100,7 +100,7 @@ export function NamingSlotEditor({
           <Label htmlFor={inputId} className="font-medium text-[var(--app-fg)]">
             {slotCopy.label}
           </Label>
-          <Badge variant={source && source !== 'default' ? 'primary' : 'neutral'} className="font-mono text-[11px]">
+          <Badge variant={source && source !== 'default' ? 'primary' : 'neutral'} className="font-mono text-xs">
             {sourceLabel(source, t)}
           </Badge>
         </div>
@@ -161,7 +161,7 @@ export function NamingSlotEditor({
                 disabled={!canWrite}
                 aria-label={`${v.name}: ${desc} (${v.example})`}
                 onClick={() => handleInsertVar(v.name)}
-                className="inline-flex items-center min-h-9 sm:min-h-7 rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-1 font-mono text-[11px] text-[var(--app-fg-muted)] hover:border-[var(--app-primary)] hover:text-[var(--app-fg)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] disabled:opacity-50"
+                className="inline-flex items-center min-h-9 sm:min-h-7 rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-1 font-mono text-xs text-[var(--app-fg-muted)] hover:border-[var(--app-primary)] hover:text-[var(--app-fg)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] disabled:opacity-50"
               >
                 {v.name}
               </button>
@@ -189,13 +189,13 @@ export function NamingSlotEditor({
               <span>{t.policies.namingPreviewLabel}</span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="neutral" className="text-[10px]">
+              <Badge variant="neutral" className="text-xs">
                 {preview.sample_source === 'live_candidate'
                   ? t.policies.namingPreviewSampleLive
                   : t.policies.namingPreviewSampleBuiltin}
               </Badge>
               {preview.truncated && (
-                <Badge variant="warning" className="text-[10px]">
+                <Badge variant="warning" className="text-xs">
                   {t.policies.namingPreviewTruncated}
                 </Badge>
               )}
@@ -212,11 +212,11 @@ export function NamingSlotEditor({
                 const errCopy = getNamingErrorCopy(err, locale)
                 return (
                   <li key={`${err.code}-${idx}`} className="text-[var(--app-danger)] space-y-0.5 break-words">
-                    <div className="font-mono text-[11px]">
+                    <div className="font-mono text-xs">
                       [{err.code}] {err.variable ? `${err.variable} — ` : ''}
                       {errCopy.message}
                     </div>
-                    {errCopy.hint && <div className="text-[11px] text-[var(--app-fg-muted)]">{errCopy.hint}</div>}
+                    {errCopy.hint && <div className="text-xs text-[var(--app-fg-muted)]">{errCopy.hint}</div>}
                   </li>
                 )
               })}

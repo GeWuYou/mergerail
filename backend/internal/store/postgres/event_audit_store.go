@@ -12,6 +12,49 @@ import (
 	"github.com/GeWuYou/mergerail/internal/store"
 )
 
+const auditEventCols = `id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, message_key, message_params_json, details_json, created_at`
+
+const securityAuditCols = `id, category, action, result, actor_type, actor_id, actor_name, target_type, target_id, ip_address, request_id, summary, summary_key, summary_params_json, metadata_json, created_at`
+
+const auditEventsFilterWhereSQL = `
+	WHERE ($1 = '' OR ($2 AND lower(repo_full_name) = lower($1)) OR (NOT $2 AND strpos(lower(repo_full_name), lower($1)) > 0))
+	  AND ($3 = 0 OR pr_number = $3)
+	  AND ($4 = '' OR kind = $4)
+	  AND ($5 = '' OR created_at >= $5)
+	  AND ($6 = '' OR created_at <= $6)
+	  AND ($7 OR EXISTS (
+	        SELECT 1 FROM jsonb_array_elements_text($8::jsonb) AS pat
+	        WHERE repo_full_name != '' AND lower(repo_full_name) ~ pat
+	  ))`
+
+const securityAuditsFilterWhereSQL = `
+	WHERE ($1 = '' OR category = $1)
+	  AND ($2 = '' OR action = $2)
+	  AND ($3 = '' OR result = $3)
+	  AND ($4 = '' OR lower(actor_name) = lower($4))
+	  AND ($5 = '' OR target_type = $5)
+	  AND ($6 = '' OR target_id = $6)
+	  AND ($7 = '' OR (
+	        strpos(lower(summary), lower($7)) > 0
+	        OR strpos(lower(actor_name), lower($7)) > 0
+	        OR strpos(lower(target_id), lower($7)) > 0
+	        OR strpos(lower(action), lower($7)) > 0
+	        OR strpos(lower(request_id), lower($7)) > 0
+	        OR strpos(lower(ip_address), lower($7)) > 0
+	  ))
+	  AND ($8 = '' OR created_at >= $8)
+	  AND ($9 = '' OR created_at <= $9)`
+
+func normalizePageLimit(limit, def, maxLimit int, fetchExtra bool) int {
+	if limit <= 0 || limit > maxLimit {
+		limit = def
+	}
+	if fetchExtra {
+		limit++
+	}
+	return limit
+}
+
 // AppendEvent inserts one immutable queue state transition event.
 func (s *Store) AppendEvent(ctx context.Context, ev domain.AuditEvent) error {
 	if strings.TrimSpace(ev.ID) == "" {
@@ -28,7 +71,7 @@ func (s *Store) AppendEvent(ctx context.Context, ev domain.AuditEvent) error {
 		ev.DetailsJSON = "{}"
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO audit_events (id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, message_key, message_params_json, details_json, created_at)
+		INSERT INTO audit_events (`+auditEventCols+`)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
 		ev.ID, ev.RepoFullName, ev.PRNumber, ev.Kind, ev.FromState, ev.ToState, ev.HeadSHA, ev.Actor,
 		ev.Message, ev.MessageKey, marshalJSONString(ev.MessageParams, "{}"), ev.DetailsJSON, formatTime(ev.CreatedAt))
@@ -50,74 +93,64 @@ func scanAuditEvent(scanner interface{ Scan(...any) error }) (domain.AuditEvent,
 	return ev, nil
 }
 
-// ListEvents returns filtered, paginated queue events (supporting keyset cursor and offset modes).
+// ListEvents returns filtered, paginated queue events using SQL COUNT(1), WHERE pushdown,
+// and keyset (created_at, id) or LIMIT/OFFSET pagination.
 func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]domain.AuditEvent, int, error) {
+	repo := strings.TrimSpace(filter.RepoFullName)
+	repoExact := strings.Contains(repo, "/")
 	sinceStr := formatOptionalTimePtr(filter.Since)
 	untilStr := formatOptionalTimePtr(filter.Until)
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, message_key, message_params_json, details_json, created_at
-		FROM audit_events
-		WHERE ($1 = '' OR lower(repo_full_name) = lower($2))
-		  AND ($3 = 0 OR pr_number = $4)
-		  AND ($5 = '' OR kind = $6)
-		  AND ($7 = '' OR created_at >= $8)
-		  AND ($9 = '' OR created_at <= $10)
-		ORDER BY created_at DESC, id DESC`,
-		filter.RepoFullName, filter.RepoFullName,
-		filter.PRNumber, filter.PRNumber,
-		filter.Kind, filter.Kind,
-		sinceStr, sinceStr,
-		untilStr, untilStr,
-	)
+	unrestricted, scopeJSON := encodeAllowedReposPGParam(filter.AllowedRepos)
+
+	var total int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(1) FROM audit_events `+auditEventsFilterWhereSQL,
+		repo, repoExact, filter.PRNumber, strings.TrimSpace(filter.Kind),
+		sinceStr, untilStr, unrestricted, scopeJSON,
+	).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	fetchLimit := normalizePageLimit(filter.Limit, 50, 200, filter.FetchExtra)
+	var rows *sql.Rows
+	var err error
+	if filter.CursorCreatedAt != "" && filter.CursorID != "" {
+		cursorTS := normalizeCursorTime(filter.CursorCreatedAt)
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT `+auditEventCols+`
+			FROM audit_events `+auditEventsFilterWhereSQL+`
+			  AND (created_at < $9 OR (created_at = $9 AND id < $10))
+			ORDER BY created_at DESC, id DESC
+			LIMIT $11`,
+			repo, repoExact, filter.PRNumber, strings.TrimSpace(filter.Kind),
+			sinceStr, untilStr, unrestricted, scopeJSON,
+			cursorTS, filter.CursorID, fetchLimit,
+		)
+	} else {
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT `+auditEventCols+`
+			FROM audit_events `+auditEventsFilterWhereSQL+`
+			ORDER BY created_at DESC, id DESC
+			LIMIT $9 OFFSET $10`,
+			repo, repoExact, filter.PRNumber, strings.TrimSpace(filter.Kind),
+			sinceStr, untilStr, unrestricted, scopeJSON,
+			fetchLimit, max(filter.Offset, 0),
+		)
+	}
 	if err != nil {
 		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
-	matched := make([]domain.AuditEvent, 0)
-	for rows.Next() {
-		ev, err := scanAuditEvent(rows)
-		if err != nil {
-			return nil, 0, err
-		}
-		if !repoAllowed(ev.RepoFullName, filter.AllowedRepos) {
-			continue
-		}
-		matched = append(matched, ev)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
-	page := paginateByKeysetOrOffset(matched, filter.Limit, filter.Offset, filter.FetchExtra, filter.CursorCreatedAt, filter.CursorID, func(ev domain.AuditEvent) (string, string) {
-		return formatTime(ev.CreatedAt), ev.ID
-	})
-	return page, len(matched), nil
-}
 
-func paginateByKeysetOrOffset[T any](items []T, limit, offset int, fetchExtra bool, cursorTS, cursorID string, keyFn func(T) (string, string)) []T {
-	if limit <= 0 {
-		limit = 50
-	}
-	want := limit
-	if fetchExtra {
-		want++
-	}
-	if cursorTS != "" && cursorID != "" {
-		out := make([]T, 0, want)
-		for _, item := range items {
-			ts, id := keyFn(item)
-			if ts < cursorTS || (ts == cursorTS && id < cursorID) {
-				out = append(out, item)
-				if len(out) >= want {
-					break
-				}
-			}
+	out := make([]domain.AuditEvent, 0)
+	for rows.Next() {
+		ev, scanErr := scanAuditEvent(rows)
+		if scanErr != nil {
+			return nil, 0, scanErr
 		}
-		return out
+		out = append(out, ev)
 	}
-	total := len(items)
-	start := min(max(offset, 0), total)
-	end := min(start+want, total)
-	return items[start:end]
+	return out, total, rows.Err()
 }
 
 // ListAnalyticsEvents returns queue events for analytics aggregation.
@@ -125,15 +158,21 @@ func (s *Store) ListAnalyticsEvents(ctx context.Context, since *time.Time, repoF
 	return s.ListAnalyticsEventsScoped(ctx, since, repoFullName, nil)
 }
 
-// ListAnalyticsEventsScoped returns queue events since timestamp filtered by repo and allowedRepos.
+// ListAnalyticsEventsScoped returns queue events since timestamp filtered by repo and allowedRepos in SQL.
 func (s *Store) ListAnalyticsEventsScoped(ctx context.Context, since *time.Time, repoFullName string, allowedRepos []string) ([]domain.AuditEvent, error) {
 	sinceStr := formatOptionalTimePtr(since)
+	repo := strings.TrimSpace(repoFullName)
+	unrestricted, scopeJSON := encodeAllowedReposPGParam(allowedRepos)
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, message_key, message_params_json, details_json, created_at
+		SELECT `+auditEventCols+`
 		FROM audit_events
-		WHERE ($1 = '' OR created_at >= $2)
-		  AND ($3 = '' OR lower(repo_full_name) = lower($4))
-		ORDER BY created_at ASC`, sinceStr, sinceStr, repoFullName, repoFullName)
+		WHERE ($1 = '' OR created_at >= $1)
+		  AND ($2 = '' OR lower(repo_full_name) = lower($2))
+		  AND ($3 OR EXISTS (
+		        SELECT 1 FROM jsonb_array_elements_text($4::jsonb) AS pat
+		        WHERE repo_full_name != '' AND lower(repo_full_name) ~ pat
+		  ))
+		ORDER BY created_at ASC, id ASC`, sinceStr, repo, unrestricted, scopeJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -144,9 +183,7 @@ func (s *Store) ListAnalyticsEventsScoped(ctx context.Context, since *time.Time,
 		if err != nil {
 			return nil, err
 		}
-		if repoAllowed(ev.RepoFullName, allowedRepos) {
-			out = append(out, ev)
-		}
+		out = append(out, ev)
 	}
 	return out, rows.Err()
 }
@@ -156,33 +193,25 @@ func (s *Store) FirstEventTime(ctx context.Context) (*time.Time, error) {
 	return s.FirstEventTimeScoped(ctx, nil)
 }
 
-// FirstEventTimeScoped returns the earliest queue event timestamp within allowedRepos.
+// FirstEventTimeScoped returns the earliest queue event timestamp within allowedRepos in SQL.
 func (s *Store) FirstEventTimeScoped(ctx context.Context, allowedRepos []string) (*time.Time, error) {
-	if len(allowedRepos) == 0 {
-		var raw sql.NullString
-		err := s.db.QueryRowContext(ctx, `SELECT MIN(created_at) FROM audit_events`).Scan(&raw)
-		if err != nil || !raw.Valid || raw.String == "" {
-			return nil, err
-		}
-		t := parseTime(raw.String)
-		return &t, nil
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT repo_full_name, created_at FROM audit_events ORDER BY created_at ASC`)
-	if err != nil {
+	unrestricted, scopeJSON := encodeAllowedReposPGParam(allowedRepos)
+	var raw sql.NullString
+	err := s.db.QueryRowContext(ctx, `
+		SELECT MIN(created_at)
+		FROM audit_events
+		WHERE ($1 OR EXISTS (
+			SELECT 1 FROM jsonb_array_elements_text($2::jsonb) AS pat
+			WHERE repo_full_name != '' AND lower(repo_full_name) ~ pat
+		))`, unrestricted, scopeJSON).Scan(&raw)
+	if err != nil || !raw.Valid || raw.String == "" {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var repo, createdStr string
-		if err := rows.Scan(&repo, &createdStr); err != nil {
-			return nil, err
-		}
-		if repoAllowed(repo, allowedRepos) {
-			t := parseTime(createdStr)
-			return &t, nil
-		}
+	t := parseTime(raw.String)
+	if t.IsZero() {
+		return nil, nil
 	}
-	return nil, rows.Err()
+	return &t, nil
 }
 
 // CountEventsSince counts queue events of kind created since timestamp.
@@ -190,24 +219,20 @@ func (s *Store) CountEventsSince(ctx context.Context, kind string, since time.Ti
 	return s.CountEventsSinceScoped(ctx, kind, since, nil)
 }
 
-// CountEventsSinceScoped counts queue events of kind since timestamp scoped to allowedRepos.
+// CountEventsSinceScoped counts queue events of kind since timestamp scoped to allowedRepos in SQL.
 func (s *Store) CountEventsSinceScoped(ctx context.Context, kind string, since time.Time, allowedRepos []string) (int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT repo_full_name FROM audit_events WHERE kind = $1 AND created_at >= $2`, kind, formatTime(since))
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = rows.Close() }()
-	cnt := 0
-	for rows.Next() {
-		var repo string
-		if err := rows.Scan(&repo); err != nil {
-			return 0, err
-		}
-		if repoAllowed(repo, allowedRepos) {
-			cnt++
-		}
-	}
-	return cnt, rows.Err()
+	unrestricted, scopeJSON := encodeAllowedReposPGParam(allowedRepos)
+	var cnt int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM audit_events
+		WHERE kind = $1
+		  AND created_at >= $2
+		  AND ($3 OR EXISTS (
+			SELECT 1 FROM jsonb_array_elements_text($4::jsonb) AS pat
+			WHERE repo_full_name != '' AND lower(repo_full_name) ~ pat
+		  ))`, kind, formatTime(since), unrestricted, scopeJSON).Scan(&cnt)
+	return cnt, err
 }
 
 // CountAllEventsByKind counts all retained queue events grouped by kind.
@@ -231,7 +256,12 @@ func (s *Store) CountAllEventsByKind(ctx context.Context) (map[string]int, error
 
 // CountRepoEventsByKind counts retained queue events grouped by (repo_full_name, kind).
 func (s *Store) CountRepoEventsByKind(ctx context.Context) ([]domain.RepoKindCount, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT repo_full_name, kind, COUNT(1) FROM audit_events GROUP BY repo_full_name, kind ORDER BY repo_full_name ASC, kind ASC`)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT repo_full_name, kind, COUNT(1)
+		FROM audit_events
+		WHERE kind IN ('merged', 'merge_reconciled', 'merged_externally', 'ejected', 'branch_updated', 'superseded_main_ci_cancelled', 'queued_pr_ci_cancelled', 'candidate_ci_cancelled', 'batch_merged')
+		GROUP BY repo_full_name, kind
+		ORDER BY repo_full_name ASC, kind ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -265,11 +295,21 @@ func (s *Store) AppendSecurityAudit(ctx context.Context, entry domain.SecurityAu
 	if entry.CreatedAt.IsZero() {
 		entry.CreatedAt = time.Now().UTC()
 	}
+	if entry.Result == "" {
+		entry.Result = domain.AuditResultSuccess
+	}
+	if entry.ActorType == "" {
+		if strings.TrimSpace(entry.ActorName) == "" {
+			entry.ActorType = domain.AuditActorSystem
+		} else {
+			entry.ActorType = domain.AuditActorUser
+		}
+	}
 	if strings.TrimSpace(entry.MetadataJSON) == "" {
 		entry.MetadataJSON = "{}"
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO security_audit_logs (id, category, action, result, actor_type, actor_id, actor_name, target_type, target_id, ip_address, request_id, summary, summary_key, summary_params_json, metadata_json, created_at)
+		INSERT INTO security_audit_logs (`+securityAuditCols+`)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
 		entry.ID, string(entry.Category), string(entry.Action), string(entry.Result), string(entry.ActorType),
 		entry.ActorID, entry.ActorName, entry.TargetType, entry.TargetID, entry.IPAddress, entry.RequestID,
@@ -277,49 +317,65 @@ func (s *Store) AppendSecurityAudit(ctx context.Context, entry domain.SecurityAu
 	return err
 }
 
-// ListSecurityAudits returns filtered, paginated security audit log entries.
+// ListSecurityAudits returns filtered, paginated security audit log entries using SQL COUNT(1),
+// WHERE pushdown, and keyset (created_at, id) or LIMIT/OFFSET pagination.
 func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAuditFilter) ([]domain.SecurityAuditLog, int, error) {
+	cat := strings.TrimSpace(filter.Category)
+	act := strings.TrimSpace(filter.Action)
+	res := strings.TrimSpace(filter.Result)
+	actor := strings.TrimSpace(filter.Actor)
+	targetType := strings.TrimSpace(filter.TargetType)
+	targetID := strings.TrimSpace(filter.TargetID)
+	q := strings.TrimSpace(filter.Query)
 	sinceStr := formatOptionalTimePtr(filter.Since)
 	untilStr := formatOptionalTimePtr(filter.Until)
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, category, action, result, actor_type, actor_id, actor_name, target_type, target_id, ip_address, request_id, summary, summary_key, summary_params_json, metadata_json, created_at
-		FROM security_audit_logs
-		WHERE ($1 = '' OR category = $2)
-		  AND ($3 = '' OR action = $4)
-		  AND ($5 = '' OR result = $6)
-		  AND ($7 = '' OR created_at >= $8)
-		  AND ($9 = '' OR created_at <= $10)
-		ORDER BY created_at DESC, id DESC`,
-		filter.Category, filter.Category,
-		filter.Action, filter.Action,
-		filter.Result, filter.Result,
-		sinceStr, sinceStr,
-		untilStr, untilStr,
-	)
+
+	var total int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(1) FROM security_audit_logs `+securityAuditsFilterWhereSQL,
+		cat, act, res, actor, targetType, targetID, q, sinceStr, untilStr,
+	).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	fetchLimit := normalizePageLimit(filter.Limit, 50, 200, filter.FetchExtra)
+	var rows *sql.Rows
+	var err error
+	if filter.CursorCreatedAt != "" && filter.CursorID != "" {
+		cursorTS := normalizeCursorTime(filter.CursorCreatedAt)
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT `+securityAuditCols+`
+			FROM security_audit_logs `+securityAuditsFilterWhereSQL+`
+			  AND (created_at < $10 OR (created_at = $10 AND id < $11))
+			ORDER BY created_at DESC, id DESC
+			LIMIT $12`,
+			cat, act, res, actor, targetType, targetID, q, sinceStr, untilStr,
+			cursorTS, filter.CursorID, fetchLimit,
+		)
+	} else {
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT `+securityAuditCols+`
+			FROM security_audit_logs `+securityAuditsFilterWhereSQL+`
+			ORDER BY created_at DESC, id DESC
+			LIMIT $10 OFFSET $11`,
+			cat, act, res, actor, targetType, targetID, q, sinceStr, untilStr,
+			fetchLimit, max(filter.Offset, 0),
+		)
+	}
 	if err != nil {
 		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
-	q := strings.ToLower(strings.TrimSpace(filter.Query))
-	actorQ := strings.ToLower(strings.TrimSpace(filter.Actor))
-	matched := make([]domain.SecurityAuditLog, 0)
+
+	out := make([]domain.SecurityAuditLog, 0)
 	for rows.Next() {
-		rec, err := scanSecurityAudit(rows)
-		if err != nil {
-			return nil, 0, err
+		rec, scanErr := scanSecurityAudit(rows)
+		if scanErr != nil {
+			return nil, 0, scanErr
 		}
-		if !matchesSecurityAuditFilter(rec, filter, actorQ, q) {
-			continue
-		}
-		matched = append(matched, rec)
+		out = append(out, rec)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
-	page := paginateByKeysetOrOffset(matched, filter.Limit, filter.Offset, filter.FetchExtra, filter.CursorCreatedAt, filter.CursorID, func(rec domain.SecurityAuditLog) (string, string) {
-		return formatTime(rec.CreatedAt), rec.ID
-	})
-	return page, len(matched), nil
+	return out, total, rows.Err()
 }
 
 func scanSecurityAudit(scanner interface{ Scan(...any) error }) (domain.SecurityAuditLog, error) {
@@ -339,22 +395,6 @@ func scanSecurityAudit(scanner interface{ Scan(...any) error }) (domain.Security
 	rec.SummaryParams = unmarshalStringMap(paramsRaw)
 	rec.CreatedAt = parseTime(createdStr)
 	return rec, nil
-}
-
-func matchesSecurityAuditFilter(rec domain.SecurityAuditLog, filter domain.SecurityAuditFilter, actorQ, q string) bool {
-	if actorQ != "" && !strings.Contains(strings.ToLower(rec.ActorName+" "+rec.ActorID), actorQ) {
-		return false
-	}
-	if filter.TargetType != "" && !strings.EqualFold(rec.TargetType, filter.TargetType) {
-		return false
-	}
-	if filter.TargetID != "" && !strings.EqualFold(rec.TargetID, filter.TargetID) {
-		return false
-	}
-	if q != "" && !strings.Contains(strings.ToLower(rec.Summary+" "+rec.ActorName+" "+rec.TargetID+" "+string(rec.Action)), q) {
-		return false
-	}
-	return true
 }
 
 // PruneSecurityAudits deletes security audit records older than before.

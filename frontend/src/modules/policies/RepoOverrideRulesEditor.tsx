@@ -1,5 +1,6 @@
-import { AppCheckbox, AppSelect, Button, Input, Label } from '@gewuyou/gkit-ui'
-import { Plus, Trash2 } from 'lucide-react'
+import { useRef } from 'react'
+import { AppCheckbox, AppSelect, Button, DomainCard, Input, Label } from '@gewuyou/gkit-ui'
+import { ArrowDown, ArrowUp, FlaskConical, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
 import type { PolicyRule } from '@/api/client'
 import type { getMessages } from '@/locales'
 import { CsvListInput } from './CsvListInput'
@@ -18,20 +19,38 @@ function fromTriValue(val: string): boolean | null {
   return null
 }
 
-export function RepoOverrideRulesEditor({
-  rules,
-  canWritePolicies,
-  t,
-  onChangeRules,
-}: {
+export interface PolicyRulesEditorProps {
   rules: PolicyRule[]
   canWritePolicies: boolean
   t: Messages
   onChangeRules: (next: PolicyRule[]) => void
-}) {
+  embedded?: boolean
+  onDryRunDraft?: () => void
+}
+
+export function PolicyRulesEditor({
+  rules,
+  canWritePolicies,
+  t,
+  onChangeRules,
+  embedded = true,
+  onDryRunDraft,
+}: PolicyRulesEditorProps) {
   const tr = t.p2.rules
+  const seqRef = useRef(0)
+  const rowIdsRef = useRef<string[]>([])
+
+  while (rowIdsRef.current.length < rules.length) {
+    seqRef.current += 1
+    rowIdsRef.current.push(`rule-row-${seqRef.current}`)
+  }
+  if (rowIdsRef.current.length > rules.length) {
+    rowIdsRef.current.length = rules.length
+  }
 
   function addRule() {
+    seqRef.current += 1
+    rowIdsRef.current.push(`rule-row-${seqRef.current}`)
     onChangeRules([
       ...rules,
       {
@@ -48,36 +67,62 @@ export function RepoOverrideRulesEditor({
   }
 
   function removeRule(idx: number) {
+    rowIdsRef.current.splice(idx, 1)
     onChangeRules(rules.filter((_, i) => i !== idx))
   }
 
-  return (
-    <div className="space-y-3 pt-4 border-t border-[var(--app-border)] min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)]">{tr.title}</h3>
-          <p className="text-xs text-[var(--app-fg-muted)] mt-0.5 m-0">{tr.desc}</p>
-        </div>
+  function moveRule(idx: number, delta: -1 | 1) {
+    const target = idx + delta
+    if (target < 0 || target >= rules.length) return
+    const nextIds = [...rowIdsRef.current]
+    const [movedId] = nextIds.splice(idx, 1)
+    if (movedId) nextIds.splice(target, 0, movedId)
+    rowIdsRef.current = nextIds
+    const nextRules = [...rules]
+    const [movedRule] = nextRules.splice(idx, 1)
+    if (movedRule) nextRules.splice(target, 0, movedRule)
+    onChangeRules(nextRules)
+  }
+
+  const actions = (
+    <div className="flex flex-wrap items-center gap-2">
+      {onDryRunDraft && (
         <Button
           type="button"
           size="sm"
           variant="outline"
-          disabled={!canWritePolicies}
-          data-testid="add-policy-rule-btn"
-          onClick={addRule}
+          disabled={rules.length === 0}
+          data-testid="dry-run-draft-rules-btn"
+          onClick={onDryRunDraft}
         >
-          <Plus className="h-3.5 w-3.5" />
-          <span>{tr.addRule}</span>
+          <FlaskConical className="h-3.5 w-3.5" />
+          <span>{tr.dryRunDraftBtn}</span>
         </Button>
-      </div>
+      )}
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={!canWritePolicies}
+        data-testid="add-policy-rule-btn"
+        onClick={addRule}
+      >
+        <Plus className="h-3.5 w-3.5" />
+        <span>{tr.addRule}</span>
+      </Button>
+    </div>
+  )
 
-      {rules.length === 0 ? (
-        <p className="text-xs text-[var(--app-fg-muted)] m-0">{tr.empty}</p>
-      ) : (
-        <div className="space-y-3">
-          {rules.map((rule, idx) => (
+  const content =
+    rules.length === 0 ? (
+      <p className="text-xs text-[var(--app-fg-muted)] m-0">{tr.empty}</p>
+    ) : (
+      <div className="space-y-3">
+        {rules.map((rule, idx) => {
+          const rowId = rowIdsRef.current[idx] ?? `rule-fallback-${idx}`
+          return (
             <div
-              key={idx}
+              key={rowId}
               data-testid={`policy-rule-row-${idx}`}
               className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/30 p-3 space-y-2.5"
             >
@@ -101,17 +146,39 @@ export function RepoOverrideRulesEditor({
                   />
                   <span>{tr.enabledLabel}</span>
                 </label>
-                <Button
-                  type="button"
-                  size="iconSm"
-                  variant="ghost"
-                  disabled={!canWritePolicies}
-                  aria-label={`${tr.removeRule} ${rule.name || idx + 1}`}
-                  className="text-[var(--app-danger)]"
-                  onClick={() => removeRule(idx)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
+                <div className="inline-flex items-center gap-1">
+                  <Button
+                    type="button"
+                    size="iconSm"
+                    variant="ghost"
+                    disabled={!canWritePolicies || idx === 0}
+                    aria-label={`${tr.moveUp} ${rule.name || idx + 1}`}
+                    onClick={() => moveRule(idx, -1)}
+                  >
+                    <ArrowUp className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="iconSm"
+                    variant="ghost"
+                    disabled={!canWritePolicies || idx === rules.length - 1}
+                    aria-label={`${tr.moveDown} ${rule.name || idx + 1}`}
+                    onClick={() => moveRule(idx, 1)}
+                  >
+                    <ArrowDown className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="iconSm"
+                    variant="ghost"
+                    disabled={!canWritePolicies}
+                    aria-label={`${tr.removeRule} ${rule.name || idx + 1}`}
+                    className="text-[var(--app-danger)]"
+                    onClick={() => removeRule(idx)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -144,6 +211,7 @@ export function RepoOverrideRulesEditor({
                     disabled={!canWritePolicies}
                     values={rule.match.labels ?? []}
                     placeholder={tr.labelsPlaceholder}
+                    className="font-mono text-xs"
                     onChangeValues={(labels) => updateRule(idx, { match: { ...rule.match, labels } })}
                   />
                 </div>
@@ -225,8 +293,9 @@ export function RepoOverrideRulesEditor({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label>{tr.freezeOverrideLabel}</Label>
+                  <Label htmlFor={`rule-freeze-${idx}`}>{tr.freezeOverrideLabel}</Label>
                   <AppSelect
+                    id={`rule-freeze-${idx}`}
                     layout="field"
                     disabled={!canWritePolicies}
                     value={toTriValue(rule.actions.freeze_override)}
@@ -270,9 +339,29 @@ export function RepoOverrideRulesEditor({
                 )}
               </div>
             </div>
-          ))}
+          )
+        })}
+      </div>
+    )
+
+  if (!embedded) {
+    return (
+      <DomainCard title={tr.title} description={tr.desc} icon={SlidersHorizontal} actions={actions}>
+        {content}
+      </DomainCard>
+    )
+  }
+
+  return (
+    <div className="space-y-3 pt-4 border-t border-[var(--app-border)] min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--app-fg-muted)]">{tr.title}</h3>
+          <p className="text-xs text-[var(--app-fg-muted)] mt-0.5 m-0">{tr.desc}</p>
         </div>
-      )}
+        {actions}
+      </div>
+      {content}
     </div>
   )
 }

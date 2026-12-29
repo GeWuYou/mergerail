@@ -13,7 +13,7 @@ import { RepoOverridesTab } from './RepoOverridesTab'
 import { RunnerPoolsTab } from './RunnerPoolsTab'
 
 export function PoliciesPage() {
-  const { locale } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const { can } = useAuthCapabilities()
   const { hasUnsavedChanges, confirmNavigation } = useUnsavedChanges()

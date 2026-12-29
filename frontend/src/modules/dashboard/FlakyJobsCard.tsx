@@ -78,15 +78,13 @@ export function FlakyJobsCard({ timeWindow, selectedRepo, refetchInterval }: Fla
                     <span className="font-mono text-xs font-semibold text-[var(--app-fg)] truncate max-w-full">
                       {job.job_name}
                     </span>
-                    <span className="font-mono text-[11px] text-[var(--app-fg-muted)] truncate">
-                      {job.repo_full_name}
-                    </span>
+                    <span className="font-mono text-xs text-[var(--app-fg-muted)] truncate">{job.repo_full_name}</span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                    <Badge variant="warning" className="tabular-nums text-[10px] px-1.5 py-0">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <Badge variant="warning" className="tabular-nums text-xs px-1.5 py-0">
                       {t.dashboard.flakyRetriesCount.replace('{count}', formatNumber(job.retry_count, locale))}
                     </Badge>
-                    <Badge variant="danger" className="tabular-nums text-[10px] px-1.5 py-0">
+                    <Badge variant="danger" className="tabular-nums text-xs px-1.5 py-0">
                       {t.dashboard.flakyFailedCount.replace('{count}', formatNumber(job.failed_count, locale))}
                     </Badge>
                     <span className="text-[var(--app-fg-faint)] tabular-nums">
@@ -95,7 +93,7 @@ export function FlakyJobsCard({ timeWindow, selectedRepo, refetchInterval }: Fla
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0 min-w-0">
-                  <code className="rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-1 font-mono text-[11px] text-[var(--app-fg)] min-w-0 flex-1 sm:flex-none sm:max-w-[160px] truncate">
+                  <code className="rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-1 font-mono text-xs text-[var(--app-fg)] min-w-0 flex-1 sm:flex-none sm:max-w-[160px] truncate">
                     {job.suggested_glob}
                   </code>
                   <Button

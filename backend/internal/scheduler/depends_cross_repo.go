@@ -175,79 +175,30 @@ func (e *Engine) persistCrossRepoDependencies(
 	return depsByPR
 }
 
-func (e *Engine) applyCrossRepoDepState(
+// allPRDepsMerged checks BOTH local and cross-repo Depends-On directives on pr,
+// persisting any parsed cross-repo dependencies and returning (localDeps, allMerged).
+func (e *Engine) allPRDepsMerged(
 	ctx context.Context,
 	owner, repo string,
-	eff domain.EffectivePolicy,
-	prNum int,
-	deps []domain.CrossRepoDependency,
-	prByNum map[int]forge.PullRequest,
-	itemByPR map[int]domain.QueueItem,
-	cycleReasons map[string]string,
-) {
-	it, ok := itemByPR[prNum]
-	if !ok || (it.State != domain.StateWaitingDep && it.State != domain.StateQueued) {
-		return
-	}
-	if reason, inCycle := cycleReasons[depNodeKey(owner+"/"+repo, prNum)]; inCycle {
-		e.eject(ctx, owner, repo, eff, it, domain.EjectOther, reason, "")
-		delete(itemByPR, prNum)
-		return
-	}
-	status, reason := e.evaluateCrossRepoDeps(ctx, deps)
-	switch status {
-	case depDeadlocked:
-		e.eject(ctx, owner, repo, eff, it, domain.EjectOther, reason, "")
-		delete(itemByPR, prNum)
-	case depWaiting:
-		if it.State == domain.StateQueued {
-			e.transitionLocalized(ctx, &it, domain.StateWaitingDep, domain.QueueEventDependenciesChanged,
-				"Waiting on cross-repo Depends-On pull requests", "event_msg.dependencies_changed", nil)
-			itemByPR[prNum] = it
-		}
-	case depAllMerged:
-		if it.State == domain.StateWaitingDep {
-			localStatus, _ := e.evaluateDependencies(ctx, owner, repo, it.DependsOn, prByNum)
-			if localStatus == depAllMerged {
-				clearItemLastError(&it)
-				e.transitionLocalized(ctx, &it, domain.StateQueued, domain.QueueEventDependenciesSatisfied,
-					"All Depends-On pull requests merged", "event_msg.dependencies_satisfied", nil)
-				itemByPR[prNum] = it
-			}
-		}
-	}
-}
-
-func (e *Engine) reconcileCrossRepoDependencies(
-	ctx context.Context,
-	owner, repo string,
-	eff domain.EffectivePolicy,
-	prByNum map[int]forge.PullRequest,
-	itemByPR map[int]domain.QueueItem,
-) {
+	pr forge.PullRequest,
+	openPRs map[int]forge.PullRequest,
+) ([]int, bool) {
 	fullName := owner + "/" + repo
-	depsByPR := e.persistCrossRepoDependencies(ctx, fullName, prByNum, itemByPR)
-	if len(depsByPR) == 0 {
-		return
+	localDeps := ParseDependsOn(pr.Body, pr.Number)
+	crossDeps := ParseCrossRepoDependsOn(pr.Body, fullName, pr.Number)
+	if len(crossDeps) > 0 {
+		_ = e.store.ReplaceCrossRepoDependencies(ctx, fullName, pr.Number, crossDeps)
 	}
-
-	allCrossDeps, err := e.store.ListAllCrossRepoDependencies(ctx)
-	if err != nil {
-		e.logger.Warn("list all cross-repo dependencies failed", "repo", fullName, "error", err)
-		return
+	if len(localDeps) > 0 && !e.allDepsMerged(ctx, owner, repo, localDeps, openPRs) {
+		return localDeps, false
 	}
-	allOpenItems, _ := e.store.ListOpenQueueItems(ctx)
-	cycleReasons := DetectCrossRepoDependencyCycles(allCrossDeps, allOpenItems)
-
-	prNums := make([]int, 0, len(depsByPR))
-	for prNum := range depsByPR {
-		prNums = append(prNums, prNum)
+	if len(crossDeps) > 0 {
+		status, _ := e.evaluateCrossRepoDeps(ctx, crossDeps)
+		if status != depAllMerged {
+			return localDeps, false
+		}
 	}
-	sort.Ints(prNums)
-
-	for _, prNum := range prNums {
-		e.applyCrossRepoDepState(ctx, owner, repo, eff, prNum, depsByPR[prNum], prByNum, itemByPR, cycleReasons)
-	}
+	return localDeps, true
 }
 
 func (e *Engine) evaluateCrossRepoDeps(ctx context.Context, deps []domain.CrossRepoDependency) (depEvalStatus, string) {

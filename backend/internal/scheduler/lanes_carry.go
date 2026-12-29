@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
@@ -67,9 +68,14 @@ func (e *Engine) tryCarryGreenBatchOnDisjointBase(
 		return false
 	}
 	now := e.now()
+	prevState := batch.State
 	batch.BaseSHA = newBaseSHA
 	batch.BatchHeadSHA = newHeadSHA
+	batch.State = domain.BatchWaitingCI
+	batch.StateEnteredAt = now
+	batch.CIObservation = domain.CIObservation{}
 	batch.UpdatedAt = now
+	clearBatchLastError(batch)
 	if err := e.store.UpdateBatch(ctx, *batch); err != nil {
 		e.logger.Warn("persist carried-forward batch failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return false
@@ -77,7 +83,12 @@ func (e *Engine) tryCarryGreenBatchOnDisjointBase(
 	for _, prNum := range batch.MemberPRs {
 		if it, ok := itemByPR[prNum]; ok {
 			it.BaseSHA = newBaseSHA
+			it.CIStartedAt = now
 			it.UpdatedAt = now
+			if it.State == domain.StateMerging {
+				it.State = domain.StateWaitingCI
+				it.StateEnteredAt = now
+			}
 			_ = e.store.UpdateQueueItem(ctx, it)
 			itemByPR[prNum] = it
 		}
@@ -86,11 +97,12 @@ func (e *Engine) tryCarryGreenBatchOnDisjointBase(
 		RepoFullName: batch.RepoFullName,
 		PRNumber:     batch.BatchPRNumber,
 		Kind:         string(domain.QueueEventBranchUpdated),
-		FromState:    string(batch.State),
+		FromState:    string(prevState),
 		ToState:      string(batch.State),
 		HeadSHA:      newHeadSHA,
-		Message:      fmt.Sprintf("Carried lane %q candidate %s forward onto disjoint %s (%s) preserving green verification", lane, domain.FormatCandidateRef(batch.ID), batch.BaseBranch, shortSHA(newBaseSHA)),
+		Message:      fmt.Sprintf("Carried lane %q candidate %s forward onto disjoint %s (%s); re-entering CI verification", lane, domain.FormatCandidateRef(batch.ID), batch.BaseBranch, shortSHA(newBaseSHA)),
 	})
+	e.scheduleDelayedWake(owner, repo, 3*time.Second)
 	return true
 }
 
@@ -148,10 +160,16 @@ func (e *Engine) tryCarryGreenSerialOnDisjointBase(
 		return false
 	}
 	now := e.now()
+	prevState := item.State
 	item.BaseSHA = newBaseSHA
 	item.HeadSHA = newHeadSHA
 	item.BotUpdatedSHA = newHeadSHA
+	item.State = domain.StateWaitingCI
+	item.StateEnteredAt = now
+	item.CIStartedAt = now
+	item.CIObservation = domain.CIObservation{}
 	item.UpdatedAt = now
+	clearItemLastError(item)
 	if err := e.store.UpdateQueueItem(ctx, *item); err != nil {
 		return false
 	}
@@ -159,10 +177,11 @@ func (e *Engine) tryCarryGreenSerialOnDisjointBase(
 		RepoFullName: item.RepoFullName,
 		PRNumber:     item.PRNumber,
 		Kind:         string(domain.QueueEventBranchUpdated),
-		FromState:    string(item.State),
+		FromState:    string(prevState),
 		ToState:      string(item.State),
 		HeadSHA:      newHeadSHA,
-		Message:      fmt.Sprintf("Carried lane %q PR #%d forward onto disjoint %s (%s) preserving green verification", lane, item.PRNumber, pr.BaseBranch, shortSHA(newBaseSHA)),
+		Message:      fmt.Sprintf("Carried lane %q PR #%d forward onto disjoint %s (%s); re-entering CI verification", lane, item.PRNumber, pr.BaseBranch, shortSHA(newBaseSHA)),
 	})
+	e.scheduleDelayedWake(owner, repo, 3*time.Second)
 	return true
 }

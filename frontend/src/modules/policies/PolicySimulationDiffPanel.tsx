@@ -74,7 +74,7 @@ export function PolicySimulationDiffPanel({
                 <ArrowRight className="h-3 w-3 text-[var(--app-fg-faint)]" aria-hidden="true" />
                 <span className="font-semibold text-[var(--app-primary-text)]">{diff.after}</span>
                 {diff.source === 'draft' && (
-                  <Badge variant="warning" className="text-[10px] px-1.5 py-0">
+                  <Badge variant="warning" className="text-xs px-1.5 py-0">
                     {t.policies.simulateSources.draft}
                   </Badge>
                 )}
@@ -115,7 +115,7 @@ export function PolicySimulationDiffPanel({
           ) : (
             <div className="flex flex-wrap gap-1">
               {baseline.batch_preview.map((b, i) => (
-                <Badge key={i} variant="neutral" className="font-mono text-[10px]">
+                <Badge key={i} variant="neutral" className="font-mono text-xs">
                   {b.candidate_kind}: {b.member_prs.map((n) => `#${n}`).join('+')}
                 </Badge>
               ))}
@@ -132,7 +132,7 @@ export function PolicySimulationDiffPanel({
           ) : (
             <div className="flex flex-wrap gap-1">
               {draft.batch_preview.map((b, i) => (
-                <Badge key={i} variant="primary" className="font-mono text-[10px]">
+                <Badge key={i} variant="primary" className="font-mono text-xs">
                   {b.candidate_kind}: {b.member_prs.map((n) => `#${n}`).join('+')}
                 </Badge>
               ))}

@@ -8,6 +8,7 @@ import {
   Button,
   EmptyState,
   PageHeader,
+  Skeleton,
   StickyFormSaveBar,
   useCopyWithFeedback,
   useRegisterUnsavedChanges,
@@ -58,7 +59,8 @@ function normalizeEvents(events: readonly NotifyEventType[]): NotifyEventType[] 
 }
 
 export function SettingsPage() {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
+  const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
   const qc = useQueryClient()
   const { auth, isAdmin } = useAuthCapabilities()
@@ -195,7 +197,10 @@ export function SettingsPage() {
     return (
       <div className="min-w-0 space-y-4 sm:space-y-6">
         <PageHeader title={t.settings.title} description={t.settings.subtitle} />
-        <div className="py-12 text-center text-sm text-[var(--app-fg-muted)]">{t.settings.loading}</div>
+        <div className="space-y-4" aria-label={t.settings.loading}>
+          <Skeleton className="h-32 w-full rounded-xl" />
+          <Skeleton className="h-44 w-full rounded-xl" />
+        </div>
       </div>
     )
   }
@@ -290,7 +295,10 @@ export function SettingsPage() {
       {isError && !data ? (
         <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={() => void refetch()} />
       ) : isLoading || !data || !form ? (
-        <div className="py-12 text-center text-sm text-[var(--app-fg-muted)]">{t.settings.loading}</div>
+        <div className="space-y-4" aria-label={t.settings.loading}>
+          <Skeleton className="h-36 w-full rounded-xl" />
+          <Skeleton className="h-48 w-full rounded-xl" />
+        </div>
       ) : (
         <>
           <div className="flex flex-col lg:flex-row gap-4 sm:gap-6 min-w-0 items-start">
@@ -353,6 +361,7 @@ export function SettingsPage() {
                 <SettingsMaintenanceSection
                   form={form}
                   locale={locale}
+                  storageDriver={data.storage_driver ?? 'sqlite'}
                   backupResult={backupResult}
                   backupPending={backupMut.isPending}
                   onChange={setForm}

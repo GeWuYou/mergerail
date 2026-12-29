@@ -192,10 +192,11 @@ func (e *Engine) advanceSingleBatch(
 		}
 	}
 	if batch.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, batch.BaseSHA) {
-		if !e.tryCarryGreenBatchOnDisjointBase(ctx, owner, repo, eff, &batch, baseBranch.CommitID, itemByPR) {
-			e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Base branch %s advanced externally to %s; rebuilding batch", batch.BaseBranch, shortSHA(baseBranch.CommitID)), false)
+		if e.tryCarryGreenBatchOnDisjointBase(ctx, owner, repo, eff, &batch, baseBranch.CommitID, itemByPR) {
 			return
 		}
+		e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Base branch %s advanced externally to %s; rebuilding batch", batch.BaseBranch, shortSHA(baseBranch.CommitID)), false)
+		return
 	}
 	if !e.verifyBatchMembersActive(ctx, owner, repo, eff, batch, prByNum, itemByPR) {
 		return
@@ -374,6 +375,10 @@ func (e *Engine) stepBatchWaitingCI(
 }
 
 func (e *Engine) evaluateBatchChecks(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, batch domain.QueueBatch, now time.Time) (CheckEvaluation, error) {
+	eff, err := e.applyBatchMemberRuleChecks(ctx, owner, repo, eff, batch)
+	if err != nil {
+		return CheckEvaluation{}, err
+	}
 	if batch.BatchPRNumber == 0 && e.usesTempBranchBatch() {
 		return evaluateTempBranchChecks(ctx, e.forge, owner, repo, batch, eff, now)
 	}

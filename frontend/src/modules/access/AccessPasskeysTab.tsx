@@ -181,7 +181,7 @@ export function AccessPasskeysTab({ passkeys, isLoading, isError, onRetry }: Acc
                         {pk.backup_state && <Badge variant="success">{t.access.passkeySynced}</Badge>}
                         {pk.clone_warning && <Badge variant="danger">{t.access.passkeyCloneWarning}</Badge>}
                         {pk.transports.map((tr) => (
-                          <Badge key={tr} variant="neutral" className="font-mono text-[10px]">
+                          <Badge key={tr} variant="neutral" className="font-mono text-xs">
                             {tr}
                           </Badge>
                         ))}

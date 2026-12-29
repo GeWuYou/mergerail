@@ -118,7 +118,7 @@ export function OnboardingWizardCard({
           >
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-1">
-                <span className="font-mono text-[11px] font-semibold text-[var(--app-fg-faint)]">0{idx + 1}</span>
+                <span className="font-mono text-xs font-semibold text-[var(--app-fg-faint)]">0{idx + 1}</span>
                 {step.done ? (
                   <CheckCircle2 className="h-4 w-4 text-[var(--app-success)]" aria-hidden="true" />
                 ) : (
@@ -126,7 +126,7 @@ export function OnboardingWizardCard({
                 )}
               </div>
               <div className="text-xs font-semibold text-[var(--app-fg)]">{step.title}</div>
-              <p className="text-[11px] text-[var(--app-fg-muted)] leading-relaxed m-0">{step.desc}</p>
+              <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed m-0">{step.desc}</p>
             </div>
             <Button
               size="sm"

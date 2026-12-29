@@ -45,6 +45,15 @@ func TestIsBlockedTargetAddrAndAllowlist(t *testing.T) {
 		"fc00::1",
 		"fd00:ec2::254",
 		"fd12:3456:789a::1",
+		"10.0.0.1",
+		"10.255.255.254",
+		"172.16.0.1",
+		"172.31.255.254",
+		"192.168.1.10",
+		"::ffff:10.0.0.1",
+		"100.64.0.1",
+		"100.127.255.254",
+		"::ffff:100.64.0.1",
 	}
 	for _, raw := range blocked {
 		ip := netip.MustParseAddr(raw)

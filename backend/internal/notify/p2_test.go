@@ -171,3 +171,35 @@ func TestDedupCooldownAndDigestDelivery(t *testing.T) {
 		t.Fatalf("expected 1 skipped delivery recorded for dedup suppression, got %d err=%v", len(deliveries), err)
 	}
 }
+
+func TestCooldownPerRepoAndDoesNotPoisonDedup(t *testing.T) {
+	ch := domain.NotificationChannel{
+		ID:     "ch-1",
+		Name:   "cooldown-ch",
+		Config: map[string]any{"dedup_window_sec": 300, "cooldown_sec": 60},
+	}
+	ctrl := newDeliveryController()
+	t0 := time.Date(2026, 4, 2, 10, 0, 0, 0, time.UTC)
+
+	pA1 := Payload{Event: domain.NotifyEventPREjected, Timestamp: t0, Details: map[string]any{"repo": "acme/a", "pr_number": 1}}
+	pB1 := Payload{Event: domain.NotifyEventPREjected, Timestamp: t0.Add(5 * time.Second), Details: map[string]any{"repo": "acme/b", "pr_number": 1}}
+	pA2 := Payload{Event: domain.NotifyEventPREjected, Timestamp: t0.Add(10 * time.Second), Details: map[string]any{"repo": "acme/a", "pr_number": 2}}
+
+	// First event for acme/a passes.
+	if allow, reason := ctrl.evaluateGate(ch, pA1, t0); !allow {
+		t.Fatalf("expected pA1 to pass, suppressed=%q", reason)
+	}
+	// Event for different repo acme/b within 60s MUST NOT be suppressed by acme/a's cooldown.
+	if allow, reason := ctrl.evaluateGate(ch, pB1, t0.Add(5*time.Second)); !allow {
+		t.Fatalf("expected different repo pB1 to bypass acme/a cooldown, suppressed=%q", reason)
+	}
+	// Second PR on acme/a within 60s IS suppressed by cooldown (not dedup).
+	if allow, reason := ctrl.evaluateGate(ch, pA2, t0.Add(10*time.Second)); allow || !strings.Contains(reason, "cooldown") {
+		t.Fatalf("expected pA2 cooldown suppression, got allow=%v reason=%q", allow, reason)
+	}
+	// After cooldown elapses (at t0+65s, still within 300s dedup window), pA2 MUST succeed
+	// because the earlier cooldown rejection must NOT have recorded pA2 in dedupSeen!
+	if allow, reason := ctrl.evaluateGate(ch, pA2, t0.Add(65*time.Second)); !allow {
+		t.Fatalf("expected pA2 to pass after cooldown elapsed (dedup must not be poisoned), got suppressed=%q", reason)
+	}
+}

@@ -97,7 +97,7 @@ export function RepoSummaryCards({
     <div className="grid grid-cols-3 gap-2 sm:gap-4">
       <Card className="h-full p-2.5 sm:p-4 flex items-start sm:items-center justify-between gap-2">
         <div className="min-w-0 flex flex-col justify-between h-full">
-          <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] leading-tight">{t.repos.summaryTotal}</div>
+          <div className="text-xs sm: text-[var(--app-fg-muted)] leading-tight">{t.repos.summaryTotal}</div>
           <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-fg)]">
             {hasData ? totalCount : '—'}
           </div>
@@ -108,9 +108,7 @@ export function RepoSummaryCards({
       </Card>
       <Card className="h-full p-2.5 sm:p-4 flex items-start sm:items-center justify-between gap-2">
         <div className="min-w-0 flex flex-col justify-between h-full">
-          <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] leading-tight">
-            {t.repos.summaryManaged}
-          </div>
+          <div className="text-xs sm: text-[var(--app-fg-muted)] leading-tight">{t.repos.summaryManaged}</div>
           <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-info)]">
             {hasData ? managedCount : '—'}
           </div>
@@ -121,9 +119,7 @@ export function RepoSummaryCards({
       </Card>
       <Card className="h-full p-2.5 sm:p-4 flex items-start sm:items-center justify-between gap-2">
         <div className="min-w-0 flex flex-col justify-between h-full">
-          <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] leading-tight">
-            {t.repos.summaryHealthy}
-          </div>
+          <div className="text-xs sm: text-[var(--app-fg-muted)] leading-tight">{t.repos.summaryHealthy}</div>
           <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-success)]">
             {hasData ? healthyCount : '—'}
           </div>
@@ -185,7 +181,7 @@ export function RepoMobileCard({
           <span className="font-mono">
             {r.default_branch} · {r.default_merge_style || 'merge'}
           </span>
-          <Badge variant="neutral" className="font-mono text-[10px] px-1.5 py-0">
+          <Badge variant="neutral" className="font-mono text-xs px-1.5 py-0">
             {r.pool_name || '—'}
           </Badge>
           <RepoEnrollmentBadges repo={r} locale={locale} />

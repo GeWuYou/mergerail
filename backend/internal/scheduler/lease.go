@@ -87,6 +87,14 @@ func (e *Engine) LeaderStatus() LeaderStatus {
 	}
 	e.lease.mu.RLock()
 	defer e.lease.mu.RUnlock()
+	if !e.lease.enabled {
+		return LeaderStatus{
+			InstanceID: e.lease.instanceID,
+			LeaseKey:   e.lease.leaseKey,
+			IsLeader:   true,
+			HolderID:   e.lease.instanceID,
+		}
+	}
 	return LeaderStatus{
 		InstanceID:   e.lease.instanceID,
 		LeaseKey:     e.lease.leaseKey,

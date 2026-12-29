@@ -126,14 +126,14 @@ export function EnginePulseCard({ overview, webhook, runtime, updateInfo }: Engi
             </span>
           </div>
           {webhook?.last_event && (
-            <div className="font-mono text-[11px] text-[var(--app-fg-faint)] truncate">
+            <div className="font-mono text-xs text-[var(--app-fg-faint)] truncate">
               {webhook.last_event}
               {webhook.last_repo ? ` · ${webhook.last_repo}` : ''}
               {webhook.last_outcome ? ` (${formatWebhookOutcome(webhook.last_outcome, t)})` : ''}
             </div>
           )}
           {(webhook?.invalid_sig_24h ?? 0) > 0 && (
-            <div className="text-[11px] font-medium text-[var(--app-danger)]">
+            <div className="text-xs font-medium text-[var(--app-danger)]">
               {t.dashboard.webhookSigErrors}: {webhook?.invalid_sig_24h}
             </div>
           )}

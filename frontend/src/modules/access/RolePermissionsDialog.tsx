@@ -206,12 +206,12 @@ export function RolePermissionsDialog({ open, onOpenChange, users = [] }: RolePe
                       >
                         <div className="flex flex-wrap items-center justify-center gap-1">
                           <Badge variant={getRoleBadgeVariant(role.slug)}>{roleName}</Badge>
-                          <Badge variant="neutral" className="text-[10px] px-1.5 py-0">
+                          <Badge variant="neutral" className="text-xs px-1.5 py-0">
                             {role.is_system ? t.access.roleSystemBadge : t.access.roleCustomBadge}
                           </Badge>
                         </div>
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[11px] text-[var(--app-fg-muted)] tabular-nums">
+                          <span className="text-xs text-[var(--app-fg-muted)] tabular-nums">
                             {t.access.roleMemberCount.replace('{count}', String(role.user_count))}
                           </span>
                           {canManageRoles && (
@@ -238,7 +238,7 @@ export function RolePermissionsDialog({ open, onOpenChange, users = [] }: RolePe
                   <Fragment key={group.domain}>
                     <div
                       role="row"
-                      className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--app-fg-faint)]"
+                      className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--app-fg-faint)]"
                     >
                       <span role="rowheader">{domainLabels[group.domain] ?? group.domain}</span>
                     </div>
@@ -258,12 +258,12 @@ export function RolePermissionsDialog({ open, onOpenChange, users = [] }: RolePe
                             <div className="flex flex-wrap items-center gap-1.5">
                               <code className="font-mono text-xs font-medium text-[var(--app-fg)]">{perm.key}</code>
                               {perm.is_destructive && (
-                                <Badge variant="warning" className="text-[10px] px-1.5 py-0">
+                                <Badge variant="warning" className="text-xs px-1.5 py-0">
                                   {t.access.rolePermDestructive}
                                 </Badge>
                               )}
                             </div>
-                            {desc && <p className="text-[11px] text-[var(--app-fg-muted)] leading-snug">{desc}</p>}
+                            {desc && <p className="text-xs text-[var(--app-fg-muted)] leading-snug">{desc}</p>}
                           </div>
                           {roles.map((role) => {
                             const granted = role.permissions.includes(perm.key)

@@ -149,7 +149,7 @@ export function ServiceTokensSection({
         <PopoverTrigger asChild>
           <button
             type="button"
-            className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2 py-0.5 text-[11px] font-medium text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:border-[var(--app-border-strong)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+            className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2 py-0.5 text-xs font-medium text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:border-[var(--app-border-strong)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
           >
             <span>{label}</span>
             <ChevronDown className="h-3 w-3 shrink-0" />
@@ -162,7 +162,7 @@ export function ServiceTokensSection({
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {tok.scopes.map((cap) => (
-                <Badge key={cap} variant="neutral" className="font-mono text-[11px]">
+                <Badge key={cap} variant="neutral" className="font-mono text-xs">
                   {cap}
                 </Badge>
               ))}
@@ -206,7 +206,7 @@ export function ServiceTokensSection({
               {renderStatusBadge(status)}
             </div>
             <div className="mt-1 pl-4">
-              <span className="inline-flex rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-1.5 py-0.5 font-mono text-[11px] text-[var(--app-fg-muted)]">
+              <span className="inline-flex rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-1.5 py-0.5 font-mono text-xs text-[var(--app-fg-muted)]">
                 {tok.token_prefix}…
               </span>
             </div>
@@ -227,7 +227,7 @@ export function ServiceTokensSection({
           {tok.allowed_repos && tok.allowed_repos.length > 0 && (
             <div className="flex flex-wrap items-center gap-1" data-testid={`token-allowed-repos-${tok.id}`}>
               {tok.allowed_repos.map((pat) => (
-                <Badge key={pat} variant="info" className="font-mono text-[10px] px-1.5 py-0">
+                <Badge key={pat} variant="info" className="font-mono text-xs px-1.5 py-0">
                   {pat}
                 </Badge>
               ))}

@@ -41,7 +41,8 @@ const DEFAULT_PAGE_SIZE = 50
 const getEventRowKey = (ev: AuditEvent) => ev.id
 
 export function AuditLogPage() {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
+  const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
   const [expandedKeys, setExpandedKeys] = useState<(string | number)[]>([])
   const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'time', direction: 'desc' })
@@ -182,7 +183,11 @@ export function AuditLogPage() {
         cellClassName: 'whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums',
         render: (ev) => (
           <Tooltip content={formatDateTime(ev.created_at, locale)} side="top">
-            <time dateTime={ev.created_at} className="cursor-default">
+            <time
+              tabIndex={0}
+              dateTime={ev.created_at}
+              className="cursor-default rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+            >
               {formatRelativeTime(ev.created_at, locale)}
             </time>
           </Tooltip>
@@ -341,14 +346,15 @@ export function AuditLogPage() {
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center flex-wrap gap-1.5 min-w-0">
                       <Badge variant={meta.tone}>{meta.label}</Badge>
-                      <Badge variant="neutral" className="font-mono text-[10px]">
+                      <Badge variant="neutral" className="font-mono text-xs">
                         {ev.actor ? `@${ev.actor}` : t.status.bot}
                       </Badge>
                     </div>
                     <Tooltip content={formatDateTime(ev.created_at, locale)} side="top">
                       <time
+                        tabIndex={0}
                         dateTime={ev.created_at}
-                        className="text-[11px] text-[var(--app-fg-faint)] tabular-nums shrink-0 cursor-default"
+                        className="text-xs text-[var(--app-fg-faint)] tabular-nums shrink-0 cursor-default rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
                       >
                         {formatRelativeTime(ev.created_at, locale)}
                       </time>
@@ -361,11 +367,11 @@ export function AuditLogPage() {
                         {ev.pr_number > 0 ? `#${ev.pr_number}` : ''}
                       </span>
                       {ev.head_sha && (
-                        <span className="text-[11px] text-[var(--app-fg-faint)] shrink-0">{shortSha(ev.head_sha)}</span>
+                        <span className="text-xs text-[var(--app-fg-faint)] shrink-0">{shortSha(ev.head_sha)}</span>
                       )}
                     </div>
                     {(ev.from_state || ev.to_state) && (
-                      <div className="text-[11px] text-[var(--app-fg-muted)]">
+                      <div className="text-xs text-[var(--app-fg-muted)]">
                         {ev.from_state || '·'} → {ev.to_state || '·'}
                       </div>
                     )}

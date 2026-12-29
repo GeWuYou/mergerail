@@ -69,16 +69,16 @@ export function RecentActivityCard({
                       {ev.repo_full_name}
                       {ev.pr_number > 0 ? `#${ev.pr_number}` : ''}
                     </span>
-                    <span className="text-[11px] text-[var(--app-fg-faint)] tabular-nums shrink-0">
+                    <span className="text-xs text-[var(--app-fg-faint)] tabular-nums shrink-0">
                       {formatRelativeTime(ev.created_at, locale)}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <Badge variant={meta.tone} className="text-[11px] px-2 py-0" title={ev.kind}>
+                    <Badge variant={meta.tone} className="text-xs px-2 py-0" title={ev.kind}>
                       {meta.label}
                     </Badge>
                     {ev.head_sha && (
-                      <span className="font-mono text-[11px] text-[var(--app-fg-faint)]">{shortSha(ev.head_sha)}</span>
+                      <span className="font-mono text-xs text-[var(--app-fg-faint)]">{shortSha(ev.head_sha)}</span>
                     )}
                   </div>
                   <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed break-words">

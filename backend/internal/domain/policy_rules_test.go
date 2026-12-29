@@ -31,6 +31,14 @@ docs/** @org/docs
 			t.Fatalf("owner[%d] = %q, want %q", i, got[i], want[i])
 		}
 	}
+
+	rootOnly := ParseCodeowners("/* @org/root-owners\n")
+	if got := ResolveCodeowners(rootOnly, []string{"README.md"}); len(got) != 1 || got[0] != "@org/root-owners" {
+		t.Fatalf("expected /* to match root file README.md, got %v", got)
+	}
+	if got := ResolveCodeowners(rootOnly, []string{"dir/file.go"}); len(got) != 0 {
+		t.Fatalf("expected /* NOT to match nested dir/file.go, got %v", got)
+	}
 }
 
 func TestEvaluatePolicyRulesAndValidation(t *testing.T) {

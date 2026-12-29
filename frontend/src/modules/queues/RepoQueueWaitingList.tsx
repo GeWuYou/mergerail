@@ -1,9 +1,46 @@
 import { Badge, Button } from '@gewuyou/gkit-ui'
 import { ArrowUp, Loader2, PanelRightOpen, XCircle } from 'lucide-react'
-import type { QueueItem } from '@/api/client'
+import type { QueueItem, RepoQueueView } from '@/api/client'
 import { formatDuration } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
+
+export function collectQueueInspectTargets(
+  queues: readonly RepoQueueView[],
+  getBatches: (q: RepoQueueView) => NonNullable<RepoQueueView['active_batches']>,
+): Array<{ repo: string; pr: number; item?: QueueItem }> {
+  const out: Array<{ repo: string; pr: number; item?: QueueItem }> = []
+  for (const q of queues) {
+    const seen = new Set<number>()
+    if (q.active_head) {
+      seen.add(q.active_head.pr_number)
+      out.push({ repo: q.repo_full_name, pr: q.active_head.pr_number, item: q.active_head })
+    }
+    for (const batch of getBatches(q)) {
+      for (const pr of batch.member_prs) {
+        if (!seen.has(pr)) {
+          seen.add(pr)
+          out.push({ repo: q.repo_full_name, pr })
+        }
+      }
+    }
+    for (const item of q.items) {
+      if (!seen.has(item.pr_number)) {
+        seen.add(item.pr_number)
+        out.push({ repo: q.repo_full_name, pr: item.pr_number, item })
+      }
+    }
+  }
+  return out
+}
+
+export function findLiveQueueItem(queues: readonly RepoQueueView[], repo: string, pr: number): QueueItem | undefined {
+  const repoLower = repo.toLowerCase()
+  const repoQueue = queues.find((q) => q.repo_full_name.toLowerCase() === repoLower)
+  if (!repoQueue) return undefined
+  if (repoQueue.active_head?.pr_number === pr) return repoQueue.active_head
+  return repoQueue.items.find((it) => it.pr_number === pr)
+}
 
 export function RepoQueueWaitingList({
   repoFullName,
@@ -51,14 +88,19 @@ export function RepoQueueWaitingList({
             >
               <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
                 <Badge variant={item.state === 'WAITING_DEP' ? 'warning' : 'neutral'}>#{item.pr_number}</Badge>
+                {item.held && (
+                  <Badge variant="warning" title={item.hold_reason} data-testid={`held-badge-${item.pr_number}`}>
+                    {t.queues.heldBadge}
+                  </Badge>
+                )}
                 <span
                   data-testid={`queue-pos-${item.pr_number}`}
-                  className="font-mono text-[11px] text-[var(--app-fg-faint)] tabular-nums"
+                  className="font-mono text-xs text-[var(--app-fg-faint)] tabular-nums"
                 >
                   {t.queues.queuePosition.replace('{pos}', String(queuePosition))}
                 </span>
                 {item.lane && (
-                  <Badge variant={item.lane === 'shared' ? 'warning' : 'neutral'} className="font-mono text-[10px]">
+                  <Badge variant={item.lane === 'shared' ? 'warning' : 'neutral'} className="font-mono text-xs">
                     {t.queues.laneBadge.replace('{lane}', item.lane)}
                   </Badge>
                 )}
@@ -85,7 +127,7 @@ export function RepoQueueWaitingList({
                 {etaSec !== null && (
                   <span
                     data-testid={`queue-eta-${item.pr_number}`}
-                    className="text-[11px] text-[var(--app-fg-faint)] tabular-nums"
+                    className="text-xs text-[var(--app-fg-faint)] tabular-nums"
                   >
                     · {t.queues.etaPrefix} ~{formatDuration(etaSec)}
                   </span>
@@ -95,7 +137,7 @@ export function RepoQueueWaitingList({
                 <span className="font-mono text-xs text-[var(--app-fg-faint)] mr-1">
                   {t.queues.weightPrefix.replace('{weight}', String(item.priority_weight))}
                 </span>
-                {onInspectItem && (
+                {onInspectItem ? (
                   <Button
                     type="button"
                     size="sm"
@@ -105,8 +147,9 @@ export function RepoQueueWaitingList({
                     <PanelRightOpen className="h-3.5 w-3.5" />
                     <span>{t.p1.queues.inspectBtn}</span>
                   </Button>
+                ) : (
+                  <QueueDiagnosticButton repo={repoFullName} pr={item.pr_number} />
                 )}
-                <QueueDiagnosticButton repo={repoFullName} pr={item.pr_number} />
                 {canOperate && (
                   <div className="flex items-center gap-1.5">
                     <Button

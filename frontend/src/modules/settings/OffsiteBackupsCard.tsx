@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Badge, Button, ConfirmDialog, DomainCard, EmptyState, Skeleton } from '@gewuyou/gkit-ui'
-import { CloudUpload, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react'
+import { AppErrorFeedback, Badge, Button, ConfirmDialog, DomainCard, EmptyState, Skeleton } from '@gewuyou/gkit-ui'
+import { AlertTriangle, CloudUpload, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react'
 import type { OffsiteBackupObject } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { p2Api } from '@/api/p2'
@@ -17,7 +17,7 @@ export function OffsiteBackupsCard({ locale }: { locale: Locale }) {
   const [restoreTarget, setRestoreTarget] = useState<OffsiteBackupObject | null>(null)
   const [verifyingKey, setVerifyingKey] = useState<string | null>(null)
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['offsite-backups'],
     queryFn: p2Api.listOffsiteBackups,
     refetchOnWindowFocus: false,
@@ -82,7 +82,9 @@ export function OffsiteBackupsCard({ locale }: { locale: Locale }) {
           </div>
         }
       >
-        {isLoading && !data ? (
+        {isError && !data ? (
+          <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={() => void refetch()} />
+        ) : isLoading && !data ? (
           <Skeleton className="h-14 w-full rounded-xl" />
         ) : !status?.enabled ? (
           <p className="text-xs text-[var(--app-fg-muted)] m-0">{to.notConfigured}</p>
@@ -92,6 +94,16 @@ export function OffsiteBackupsCard({ locale }: { locale: Locale }) {
               {status.provider && (
                 <Badge variant="info">{`${to.providerLabel}: ${status.provider.toUpperCase()}`}</Badge>
               )}
+              {status.bucket && (
+                <Badge variant="neutral" className="font-mono">
+                  {`${to.bucketLabel}: ${status.bucket}`}
+                </Badge>
+              )}
+              {status.prefix && (
+                <Badge variant="neutral" className="font-mono">
+                  {`${to.prefixLabel}: ${status.prefix}`}
+                </Badge>
+              )}
               {status.encrypted && <Badge variant="success">{to.encryptedBadge}</Badge>}
               {status.schedule && (
                 <Badge variant="neutral" className="font-mono">
@@ -100,6 +112,22 @@ export function OffsiteBackupsCard({ locale }: { locale: Locale }) {
               )}
               <Badge variant="neutral">{to.retentionCount.replace('{count}', String(status.retention_count))}</Badge>
             </div>
+
+            {status.last_error && (
+              <div
+                role="alert"
+                data-testid="offsite-backup-last-error"
+                className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)]/50 px-3 py-2 flex items-start gap-2 text-xs text-[var(--app-danger)]"
+              >
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="min-w-0">
+                  <span className="font-semibold">{to.lastErrorLabel}: </span>
+                  <span className="break-all">{status.last_error}</span>
+                </div>
+              </div>
+            )}
+
+            <p className="text-xs text-[var(--app-fg-muted)] m-0">{to.postRestoreHint}</p>
 
             {objects.length === 0 ? (
               <EmptyState icon={CloudUpload} title={to.empty} />
@@ -112,7 +140,7 @@ export function OffsiteBackupsCard({ locale }: { locale: Locale }) {
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="font-mono font-medium text-[var(--app-fg)] break-all">{obj.key}</div>
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--app-fg-muted)]">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--app-fg-muted)]">
                         <span className="tabular-nums">{formatBytes(obj.size_bytes, locale)}</span>
                         <span>{formatDateTime(obj.last_modified, locale)}</span>
                       </div>
@@ -147,7 +175,7 @@ export function OffsiteBackupsCard({ locale }: { locale: Locale }) {
           if (!next) setRestoreTarget(null)
         }}
         title={to.restoreConfirmTitle}
-        description={to.restoreConfirmDesc.replace('{key}', restoreTarget?.key ?? '')}
+        description={`${to.restoreConfirmDesc.replace('{key}', restoreTarget?.key ?? '')} ${to.postRestoreHint}`}
         confirmLabel={to.restoreBtn}
         cancelLabel={t.status.cancel}
         danger

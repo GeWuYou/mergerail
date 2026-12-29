@@ -177,14 +177,14 @@ export function NamingPolicySection({ form, canWritePolicies, t, locale, onChang
                           )}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-[11px] text-[var(--app-fg)]">{copy.label}</span>
+                            <span className="font-semibold text-xs text-[var(--app-fg)]">{copy.label}</span>
                             {active && (
-                              <Badge variant="primary" className="text-[10px] py-0 px-1.5">
+                              <Badge variant="primary" className="text-xs py-0 px-1.5">
                                 {t.policies.namingPresetActiveBadge}
                               </Badge>
                             )}
                           </div>
-                          <p className="text-[11px] text-[var(--app-fg-muted)] leading-snug m-0">{copy.summary}</p>
+                          <p className="text-xs text-[var(--app-fg-muted)] leading-snug m-0">{copy.summary}</p>
                         </li>
                       )
                     })}
@@ -268,7 +268,7 @@ export function NamingPolicySection({ form, canWritePolicies, t, locale, onChang
                       {getRegistryStatusLabel(r.status, locale)}
                     </Badge>
                   </div>
-                  <div className="text-[11px] text-[var(--app-fg-muted)] leading-snug">
+                  <div className="text-xs text-[var(--app-fg-muted)] leading-snug">
                     {getRefPrefixDesc(r.prefix, locale, r.description)}
                   </div>
                 </div>
@@ -292,7 +292,10 @@ export function NamingPolicySection({ form, canWritePolicies, t, locale, onChang
               <div className="flex flex-wrap gap-1.5">
                 {catalog.frozen_identifiers.map((f) => (
                   <Tooltip key={f.identifier} content={getFrozenIdentifierDesc(f.identifier, locale, f.description)}>
-                    <span className="inline-flex">
+                    <span
+                      tabIndex={0}
+                      className="inline-flex rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+                    >
                       <Badge variant="warning" className="font-mono">
                         {f.identifier} ({getFrozenIdentifierKindLabel(f.kind, locale)})
                       </Badge>

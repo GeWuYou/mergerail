@@ -46,7 +46,7 @@ export function AuthGate({
   onAuthenticated,
   onOAuthRedirect,
 }: AuthGateProps) {
-  const { locale } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const cardRef = useRef<HTMLDivElement | null>(null)
   const tokenToggleRef = useRef<HTMLButtonElement | null>(null)
@@ -204,7 +204,7 @@ export function AuthGate({
                           triggerStagePulse()
                           setShowTokenForm((v) => !v)
                         }}
-                        className="w-full flex items-center justify-center gap-1.5 text-xs text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] py-1 cursor-pointer transition-colors"
+                        className="w-full flex items-center justify-center gap-1.5 rounded-md text-xs text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] py-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
                       >
                         <span>{t.auth.tokenToggle}</span>
                         <ChevronDown

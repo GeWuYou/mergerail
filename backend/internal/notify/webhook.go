@@ -160,6 +160,18 @@ func (n *WebhookNotifier) getStore() store.Store {
 	return n.store
 }
 
+// NewHardenedHTTPClient constructs an SSRF-hardened *http.Client that blocks
+// loopback, RFC1918 private, CGNAT, link-local, and ULA destinations (unless permitted
+// by allowedHosts) and disables automatic HTTP redirects.
+func NewHardenedHTTPClient(timeout time.Duration, allowedHosts []string) *http.Client {
+	if timeout <= 0 {
+		timeout = defaultHTTPTimeout
+	}
+	cli := hardenHTTPClient(nil, parseHostAllowlist(allowedHosts))
+	cli.Timeout = timeout
+	return cli
+}
+
 func hardenHTTPClient(client *http.Client, allowlist *hostAllowlist) *http.Client {
 	noRedirect := func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse

@@ -1939,6 +1939,10 @@ export interface components {
             failed_jobs?: components["schemas"]["FailedJobSummary"][];
             evidence: components["schemas"]["QueueDiagnosticEvidence"][];
             next_action: components["schemas"]["QueueDiagnosticAction"];
+            /** @description True when this pull request or attempt is currently on hold or deferred for retry. */
+            held?: boolean;
+            /** @description Human-readable reason explaining why the pull request is held, when held is true. */
+            hold_reason?: string;
         };
         QueueItem: {
             id: components["schemas"]["ResourceID"];
@@ -1981,6 +1985,10 @@ export interface components {
             state_entered_at?: string;
             /** Format: date-time */
             updated_at: string;
+            /** @description True when this queue item is currently placed on hold or deferred for retry. */
+            held?: boolean;
+            /** @description Human-readable reason explaining why this queue item is held, when held is true. */
+            hold_reason?: string;
         };
         QueueHistoryItem: {
             id: components["schemas"]["ResourceID"];
@@ -2089,6 +2097,17 @@ export interface components {
             uptime_sec?: number;
             managed_repos?: number;
             webhook_received_24h?: number;
+            storage_driver?: components["schemas"]["StorageDriver"];
+            instance_id?: string;
+            is_leader?: boolean;
+            leader_id?: string;
+            /** Format: int64 */
+            fencing_token?: number;
+            /** Format: date-time */
+            lease_expires_at?: string;
+            otel_enabled?: boolean;
+            /** Format: double */
+            otel_sample_rate?: number;
             pools: components["schemas"]["PoolStatus"][];
         };
         AnalyticsSummary: {
@@ -2633,6 +2652,8 @@ export interface components {
             notify_webhook_secret?: string;
             notify_events: components["schemas"]["NotifyEventType"][];
         };
+        /** @enum {string} */
+        StorageDriver: "sqlite" | "postgres";
         SystemSettingsResponse: {
             version: number;
             /** Format: date-time */
@@ -2647,6 +2668,17 @@ export interface components {
             auth_mode: "disabled" | "admin_token" | "oauth" | "oauth_and_admin_token";
             sqlite_path: string;
             env_pr_status_repos: string[];
+            storage_driver?: components["schemas"]["StorageDriver"];
+            instance_id?: string;
+            is_leader?: boolean;
+            leader_id?: string;
+            /** Format: int64 */
+            fencing_token?: number;
+            /** Format: date-time */
+            lease_expires_at?: string;
+            otel_enabled?: boolean;
+            /** Format: double */
+            otel_sample_rate?: number;
         };
         SystemSettingsUpdateRequest: {
             expected_version: number;
@@ -4554,6 +4586,7 @@ export interface operations {
             query?: {
                 repo?: string;
                 state?: "MERGED" | "EJECTED" | "REMOVED";
+                eject_category?: components["schemas"]["EjectCategory"];
                 limit?: number;
                 offset?: number;
             };

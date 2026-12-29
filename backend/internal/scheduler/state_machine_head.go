@@ -94,7 +94,7 @@ func (e *Engine) validateActiveHeadPR(
 		return false
 	}
 	if item.MergeAttemptMethod == "" {
-		if deps := ParseDependsOn(pr.Body, pr.Number); len(deps) > 0 && !e.allDepsMerged(ctx, owner, repo, deps, nil) {
+		if deps, allMerged := e.allPRDepsMerged(ctx, owner, repo, pr, nil); !allMerged {
 			item.DependsOn = deps
 			e.transitionLocalized(ctx, item, domain.StateWaitingDep, domain.QueueEventDependenciesChanged,
 				"PR dependencies changed while active; waiting for Depends-On pull requests", "event_msg.dependencies_changed", nil)
@@ -361,7 +361,7 @@ func (e *Engine) handleWaitingCIDrift(
 	// Detect external advance on base branch while waiting for CI (only if not dry-run).
 	if !eff.DryRun && item.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
 		if e.tryCarryGreenSerialOnDisjointBase(ctx, owner, repo, eff, item, pr, baseBranch.CommitID) {
-			return true
+			return false
 		}
 		item.ConflictCheckCount = 0
 		e.transition(ctx, item, domain.StateUpdating, domain.QueueEventBaseDrifted,
@@ -381,7 +381,10 @@ func (e *Engine) evaluateSerialHeadChecks(
 	observedAt, now time.Time,
 ) (CheckEvaluation, error) {
 	if len(eff.Rules) > 0 {
-		ruleEval := e.evaluatePRPolicyRules(ctx, owner, repo, pr.BaseBranch, eff, pr)
+		ruleEval, err := e.evaluatePRPolicyRules(ctx, owner, repo, pr.BaseBranch, eff, pr)
+		if err != nil {
+			return CheckEvaluation{}, err
+		}
 		eff = applyRuleChecksToPolicy(eff, ruleEval.RequiredChecks)
 	}
 	if e.usesVerifiedFastForward(eff) && !eff.DryRun {

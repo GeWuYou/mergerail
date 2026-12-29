@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { DatabaseBackup, Download, FileJson, RefreshCw } from 'lucide-react'
-import { api, type SystemBackupItem, type SystemBackupResponse } from '@/api/client'
+import { api, type StorageDriver, type SystemBackupItem, type SystemBackupResponse } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import {
   AppErrorFeedback,
@@ -36,17 +36,20 @@ function triggerJsonDownload(filename: string, payload: unknown) {
 
 export function BackupsAndBundleSection({
   locale,
+  storageDriver = 'sqlite',
   backupResult,
   backupPending,
   onCreateBackup,
 }: {
   locale: Locale
+  storageDriver?: StorageDriver
   backupResult: SystemBackupResponse | null
   backupPending: boolean
   onCreateBackup: () => void
 }) {
   const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
+  const isPostgres = storageDriver === 'postgres'
   const [verifyIntegrity, setVerifyIntegrity] = useState(false)
   const [bundleWindow, setBundleWindow] = useState<BundleWindow>('7d')
   const [bundleRepo, setBundleRepo] = useState('')
@@ -60,6 +63,7 @@ export function BackupsAndBundleSection({
   } = useQuery({
     queryKey: ['system-backups', verifyIntegrity],
     queryFn: () => api.listSystemBackups(verifyIntegrity),
+    enabled: !isPostgres,
     refetchOnWindowFocus: false,
   })
 
@@ -96,106 +100,119 @@ export function BackupsAndBundleSection({
 
   return (
     <>
-      <DomainCard
-        title={t.settings.maintenance.backupTitle}
-        description={t.settings.maintenance.backupDesc}
-        icon={DatabaseBackup}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-2 text-xs text-[var(--app-fg-muted)] cursor-pointer">
-              <Switch
-                checked={verifyIntegrity}
-                aria-label={t.settings.maintenance.verifyIntegrity}
-                onCheckedChange={setVerifyIntegrity}
-              />
-              <span>{t.settings.maintenance.verifyIntegrity}</span>
-            </label>
-            <Button type="button" size="sm" variant="outline" onClick={() => void refetch()} disabled={fetchingBackups}>
-              <RefreshCw className={cn('h-3.5 w-3.5', fetchingBackups && 'animate-spin')} />
-              <span>{t.settings.maintenance.refreshBackups}</span>
-            </Button>
-            <Button type="button" size="sm" variant="outline" disabled={backupPending} onClick={onCreateBackup}>
-              <DatabaseBackup className="h-3.5 w-3.5" />
-              <span>{backupPending ? t.settings.maintenance.backingUp : t.settings.maintenance.backupBtn}</span>
-            </Button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          {backupResult && (
-            <div
-              data-testid="sqlite-backup-result"
-              className="rounded-xl border border-[var(--app-success-border)] bg-[var(--app-success-soft)]/50 p-3.5 flex flex-wrap items-center gap-3 text-xs"
-            >
-              <span className="font-mono font-medium text-[var(--app-fg)] break-all">
-                {t.settings.maintenance.backupResultFile.replace('{filename}', backupResult.filename)}
-              </span>
-              <Badge variant="neutral">
-                {t.settings.maintenance.backupResultSize.replace(
-                  '{size}',
-                  formatBytes(backupResult.size_bytes, locale),
-                )}
-              </Badge>
-              <span className="text-[var(--app-fg-muted)]">
-                {t.settings.maintenance.backupResultTime.replace(
-                  '{time}',
-                  formatDateTime(backupResult.created_at, locale),
-                )}
-              </span>
-            </div>
-          )}
+      {isPostgres ? (
+        <DomainCard title={t.settings.maintenance.backupTitle} icon={DatabaseBackup}>
+          <p className="text-xs text-[var(--app-fg-muted)] m-0" data-testid="postgres-backup-notice">
+            {t.settings.diagnostics.postgresBackupNotice}
+          </p>
+        </DomainCard>
+      ) : (
+        <>
+          <DomainCard
+            title={t.settings.maintenance.backupTitle}
+            description={t.settings.maintenance.backupDesc}
+            icon={DatabaseBackup}
+            actions={
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-2 text-xs text-[var(--app-fg-muted)] cursor-pointer">
+                  <Switch
+                    checked={verifyIntegrity}
+                    aria-label={t.settings.maintenance.verifyIntegrity}
+                    onCheckedChange={setVerifyIntegrity}
+                  />
+                  <span>{t.settings.maintenance.verifyIntegrity}</span>
+                </label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void refetch()}
+                  disabled={fetchingBackups}
+                >
+                  <RefreshCw className={cn('h-3.5 w-3.5', fetchingBackups && 'animate-spin')} />
+                  <span>{t.settings.maintenance.refreshBackups}</span>
+                </Button>
+                <Button type="button" size="sm" variant="outline" disabled={backupPending} onClick={onCreateBackup}>
+                  <DatabaseBackup className="h-3.5 w-3.5" />
+                  <span>{backupPending ? t.settings.maintenance.backingUp : t.settings.maintenance.backupBtn}</span>
+                </Button>
+              </div>
+            }
+          >
+            <div className="space-y-4">
+              {backupResult && (
+                <div
+                  data-testid="sqlite-backup-result"
+                  className="rounded-xl border border-[var(--app-success-border)] bg-[var(--app-success-soft)]/50 p-3.5 flex flex-wrap items-center gap-3 text-xs"
+                >
+                  <span className="font-mono font-medium text-[var(--app-fg)] break-all">
+                    {t.settings.maintenance.backupResultFile.replace('{filename}', backupResult.filename)}
+                  </span>
+                  <Badge variant="neutral">
+                    {t.settings.maintenance.backupResultSize.replace(
+                      '{size}',
+                      formatBytes(backupResult.size_bytes, locale),
+                    )}
+                  </Badge>
+                  <span className="text-[var(--app-fg-muted)]">
+                    {t.settings.maintenance.backupResultTime.replace(
+                      '{time}',
+                      formatDateTime(backupResult.created_at, locale),
+                    )}
+                  </span>
+                </div>
+              )}
 
-          {backupsError && !backupsData ? (
-            <AppErrorFeedback
-              message={t.status.loadFailed}
-              retryLabel={t.status.retry}
-              onRetry={() => void refetch()}
-            />
-          ) : loadingBackups && !backupsData ? (
-            <div className="space-y-2">
-              <Skeleton className="h-12 w-full rounded-xl" />
-              <Skeleton className="h-12 w-full rounded-xl" />
+              {backupsError && !backupsData ? (
+                <AppErrorFeedback
+                  message={t.status.loadFailed}
+                  retryLabel={t.status.retry}
+                  onRetry={() => void refetch()}
+                />
+              ) : loadingBackups && !backupsData ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-12 w-full rounded-xl" />
+                  <Skeleton className="h-12 w-full rounded-xl" />
+                </div>
+              ) : backups.length === 0 ? (
+                <EmptyState icon={DatabaseBackup} title={t.settings.maintenance.backupsEmpty} />
+              ) : (
+                <ul data-testid="system-backups-list" className="space-y-2">
+                  {backups.map((item) => {
+                    const check = quickCheckMeta(item.quick_check)
+                    return (
+                      <li
+                        key={item.name}
+                        className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="font-mono font-medium text-[var(--app-fg)] break-all">{item.name}</div>
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--app-fg-muted)]">
+                            <Badge variant="neutral">{kindLabel(item.kind)}</Badge>
+                            <span className="tabular-nums">{formatBytes(item.size_bytes, locale)}</span>
+                            <span className="tabular-nums">
+                              {t.settings.maintenance.backupAge.replace('{age}', formatDuration(item.age_sec))}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <Badge variant={check.variant} dot>
+                            {check.label}
+                          </Badge>
+                          {item.check_detail && (
+                            <span className="text-xs text-[var(--app-danger)] break-all">{item.check_detail}</span>
+                          )}
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
             </div>
-          ) : backups.length === 0 ? (
-            <EmptyState icon={DatabaseBackup} title={t.settings.maintenance.backupsEmpty} />
-          ) : (
-            <ul data-testid="system-backups-list" className="space-y-2">
-              {backups.map((item) => {
-                const check = quickCheckMeta(item.quick_check)
-                return (
-                  <li
-                    key={item.name}
-                    className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="font-mono font-medium text-[var(--app-fg)] break-all">{item.name}</div>
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--app-fg-muted)]">
-                        <Badge variant="neutral" className="text-[10px]">
-                          {kindLabel(item.kind)}
-                        </Badge>
-                        <span className="tabular-nums">{formatBytes(item.size_bytes, locale)}</span>
-                        <span className="tabular-nums">
-                          {t.settings.maintenance.backupAge.replace('{age}', formatDuration(item.age_sec))}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      <Badge variant={check.variant} dot>
-                        {check.label}
-                      </Badge>
-                      {item.check_detail && (
-                        <span className="text-[11px] text-[var(--app-danger)] break-all">{item.check_detail}</span>
-                      )}
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </div>
-      </DomainCard>
-
-      <OffsiteBackupsCard locale={locale} />
+          </DomainCard>
+          <OffsiteBackupsCard locale={locale} />
+        </>
+      )}
 
       <DomainCard
         title={t.settings.maintenance.bundleTitle}

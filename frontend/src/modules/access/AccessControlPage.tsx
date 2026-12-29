@@ -17,7 +17,7 @@ import { RolePermissionsDialog } from './RolePermissionsDialog'
 type AccessTab = 'users' | 'sessions' | 'passkeys' | 'tokens'
 
 export function AccessControlPage() {
-  const { locale } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const { isAdmin, can } = useAuthCapabilities()
   const [searchParams, setSearchParams] = useSearchParams()

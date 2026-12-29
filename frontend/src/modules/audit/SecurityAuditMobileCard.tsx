@@ -26,7 +26,7 @@ export function AuditActorCell({ record: rec, locale }: { record: SecurityAuditL
       <span className="font-mono text-xs font-medium text-[var(--app-fg)]">
         {rec.actor_name ? `@${rec.actor_name}` : typeLabel}
       </span>
-      <Badge variant="neutral" className="text-[10px]">
+      <Badge variant="neutral" className="text-xs">
         {typeLabel}
       </Badge>
     </div>
@@ -75,7 +75,7 @@ export function SecurityAuditMobileCard({
         </div>
         <time
           dateTime={rec.created_at}
-          className="text-[11px] text-[var(--app-fg-faint)] tabular-nums shrink-0"
+          className="text-xs text-[var(--app-fg-faint)] tabular-nums shrink-0"
           title={formatDateTime(rec.created_at, locale)}
         >
           {formatRelativeTime(rec.created_at, locale)}

@@ -43,6 +43,11 @@ func (s *Server) GetQueueItemDiagnostics(ctx context.Context, request generated.
 		pool = nil
 	}
 	out := s.explainQueueItem(*snapshot, eff, pool, pools)
+	held, holdReason := s.resolveQueueItemHoldDiagnostics(requestContext(ctx), snapshot.Item)
+	out.Held = boolPtr(held)
+	if held {
+		out.HoldReason = strPtrOrNil(holdReason)
+	}
 	return generated.GetQueueItemDiagnostics200JSONResponse(out), nil
 }
 

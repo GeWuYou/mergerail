@@ -29,6 +29,7 @@ import { useUIStore } from '@/stores/uiStore'
 import { QueueHistoryTable } from './QueueHistoryTable'
 import { QueueItemDrawer, type QueueInspectTarget } from './QueueItemDrawer'
 import { getActiveBatches, isRepoQueueActive, RepoQueueCard } from './RepoQueueCard'
+import { collectQueueInspectTargets, findLiveQueueItem } from './RepoQueueWaitingList'
 
 type QueueStatusFilter = 'all' | 'active' | 'paused'
 
@@ -38,7 +39,8 @@ function parseQueueStatusFilter(raw: string | null): QueueStatusFilter {
 }
 
 export function QueuesPage() {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
+  const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
   const qc = useQueryClient()
   const { can } = useAuthCapabilities()
@@ -47,19 +49,32 @@ export function QueuesPage() {
 
   const activeTab = searchParams.get('tab') === 'history' ? 'history' : 'live'
   const statusFilter = parseQueueStatusFilter(searchParams.get('status'))
-  const initialRepo = searchParams.get('repo') ?? ''
-  const initialState = searchParams.get('state') ?? ''
-  const initialCategory = searchParams.get('category') ?? ''
+  const urlRepo = searchParams.get('repo') ?? ''
+  const urlInspectRepo = searchParams.get('inspect_repo') ?? urlRepo
+  const urlState = searchParams.get('state') ?? ''
+  const urlCategory = searchParams.get('category') ?? ''
+  const urlPr = Number.parseInt(searchParams.get('pr') ?? '', 10)
 
-  const [query, setQuery] = useState(initialRepo)
+  const [query, setQuery] = useState(urlRepo)
   const [showDag, setShowDag] = useState(false)
-  const [inspectTarget, setInspectTarget] = useState<QueueInspectTarget | null>(() => {
-    const prNum = Number.parseInt(searchParams.get('pr') ?? '', 10)
-    return initialRepo && Number.isFinite(prNum) && prNum > 0 ? { repo: initialRepo, pr: prNum } : null
-  })
+  const [inspectRef, setInspectRef] = useState<{ repo: string; pr: number } | null>(() =>
+    urlInspectRepo && Number.isFinite(urlPr) && urlPr > 0 ? { repo: urlInspectRepo, pr: urlPr } : null,
+  )
   const [ejectTarget, setEjectTarget] = useState<{ full: string; pr: number } | null>(null)
   const [abortBatchTarget, setAbortBatchTarget] = useState<string | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
+
+  useEffect(() => {
+    setQuery(urlRepo)
+  }, [urlRepo])
+
+  useEffect(() => {
+    if (urlInspectRepo && Number.isFinite(urlPr) && urlPr > 0) {
+      setInspectRef((prev) =>
+        prev && prev.repo === urlInspectRepo && prev.pr === urlPr ? prev : { repo: urlInspectRepo, pr: urlPr },
+      )
+    } else setInspectRef(null)
+  }, [urlInspectRepo, urlPr])
 
   const queuesPollMs = useAdaptiveRefetchInterval(5000)
   const {
@@ -121,31 +136,49 @@ export function QueuesPage() {
     return searchMatchedQueues
   }, [searchMatchedQueues, statusFilter])
 
-  const allInspectTargets = useMemo<QueueInspectTarget[]>(() => {
-    const out: QueueInspectTarget[] = []
-    for (const q of filteredQueues) {
-      const seen = new Set<number>()
-      if (q.active_head) {
-        seen.add(q.active_head.pr_number)
-        out.push({ repo: q.repo_full_name, pr: q.active_head.pr_number, item: q.active_head })
-      }
-      for (const batch of getActiveBatches(q)) {
-        for (const pr of batch.member_prs) {
-          if (!seen.has(pr)) {
-            seen.add(pr)
-            out.push({ repo: q.repo_full_name, pr })
-          }
+  const allInspectTargets = useMemo<QueueInspectTarget[]>(
+    () => collectQueueInspectTargets(filteredQueues, getActiveBatches),
+    [filteredQueues],
+  )
+
+  const resolvedInspectTarget = useMemo<QueueInspectTarget | null>(
+    () =>
+      inspectRef
+        ? { repo: inspectRef.repo, pr: inspectRef.pr, item: findLiveQueueItem(queues, inspectRef.repo, inspectRef.pr) }
+        : null,
+    [inspectRef, queues],
+  )
+
+  const handleSelectInspectTarget = (next: QueueInspectTarget | null) => {
+    setInspectRef(next ? { repo: next.repo, pr: next.pr } : null)
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev)
+        if (next) {
+          params.set('inspect_repo', next.repo)
+          params.set('pr', String(next.pr))
+        } else {
+          params.delete('inspect_repo')
+          params.delete('pr')
         }
-      }
-      for (const item of q.items) {
-        if (!seen.has(item.pr_number)) {
-          seen.add(item.pr_number)
-          out.push({ repo: q.repo_full_name, pr: item.pr_number, item })
-        }
-      }
-    }
-    return out
-  }, [filteredQueues])
+        return params
+      },
+      { replace: true },
+    )
+  }
+
+  const handleQueryChange = (val: string) => {
+    setQuery(val)
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev)
+        if (val.trim()) params.set('repo', val.trim())
+        else params.delete('repo')
+        return params
+      },
+      { replace: true },
+    )
+  }
 
   const refreshAll = () => {
     void qc.invalidateQueries({ queryKey: ['queues'] })
@@ -273,7 +306,7 @@ export function QueuesPage() {
               <Search className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
               <Input
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => handleQueryChange(e.target.value)}
                 placeholder={t.queues.searchRepo}
                 aria-label={t.queues.searchRepo}
                 className="pl-9"
@@ -323,7 +356,7 @@ export function QueuesPage() {
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                      setQuery('')
+                      handleQueryChange('')
                       handleStatusFilterChange('all')
                     }}
                   >
@@ -358,7 +391,7 @@ export function QueuesPage() {
                     pausePending={pauseToggleMut.isPending && pauseToggleMut.variables?.full === q.repo_full_name}
                     pendingKey={activePendingKey}
                     showDag={showDag}
-                    onInspectItem={(repo, pr, item) => setInspectTarget({ repo, pr, item })}
+                    onInspectItem={(repo, pr, item) => handleSelectInspectTarget({ repo, pr, item })}
                     onReconcile={(full) => reconcileMut.mutate(full)}
                     onTogglePause={(full, paused) => pauseToggleMut.mutate({ full, paused })}
                     onPromote={(full, pr) => promoteMut.mutate({ full, pr })}
@@ -372,14 +405,14 @@ export function QueuesPage() {
         </TabsContent>
 
         <TabsContent value="history">
-          <QueueHistoryTable initialRepo={initialRepo} initialState={initialState} initialCategory={initialCategory} />
+          <QueueHistoryTable initialRepo={urlRepo} initialState={urlState} initialCategory={urlCategory} />
         </TabsContent>
       </Tabs>
 
       <QueueItemDrawer
-        target={inspectTarget}
+        target={resolvedInspectTarget}
         allTargets={allInspectTargets}
-        onSelectTarget={setInspectTarget}
+        onSelectTarget={handleSelectInspectTarget}
         onEject={setEjectTarget}
         onRefresh={refreshAll}
       />

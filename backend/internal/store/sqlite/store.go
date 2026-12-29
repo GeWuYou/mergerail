@@ -358,14 +358,28 @@ func marshalInts(v []int) string {
 	return string(b)
 }
 
+const fixedRFC3339NanoUTC = "2006-01-02T15:04:05.000000000Z"
+
 func formatTime(t time.Time) string {
-	return t.UTC().Format(time.RFC3339Nano)
+	return t.UTC().Format(fixedRFC3339NanoUTC)
 }
 
 func parseTime(s string) time.Time {
-	t, err := time.Parse(time.RFC3339Nano, s)
+	trimmed := strings.TrimSpace(s)
+	t, err := time.Parse(time.RFC3339Nano, trimmed)
 	if err != nil {
-		t, _ = time.Parse(time.RFC3339, s)
+		t, _ = time.Parse(time.RFC3339, trimmed)
 	}
 	return t
+}
+
+func normalizeCursorTime(s string) string {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return ""
+	}
+	if t := parseTime(trimmed); !t.IsZero() {
+		return formatTime(t)
+	}
+	return trimmed
 }

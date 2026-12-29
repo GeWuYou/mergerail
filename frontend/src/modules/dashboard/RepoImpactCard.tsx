@@ -87,28 +87,28 @@ export function RepoImpactCard({
               </div>
               <div className="flex items-center flex-wrap gap-1.5">
                 {r.pool_name && (
-                  <Badge variant="neutral" className="text-[10px] px-1.5 py-0 font-mono">
+                  <Badge variant="neutral" className="text-xs px-1.5 py-0 font-mono">
                     {r.pool_name}
                   </Badge>
                 )}
                 <Badge
                   variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}
-                  className="text-[10px] px-1.5 py-0"
+                  className="text-xs px-1.5 py-0"
                 >
                   {r.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel}
                 </Badge>
                 {hookOk && (
-                  <Badge variant="success" className="text-[10px] px-1.5 py-0">
+                  <Badge variant="success" className="text-xs px-1.5 py-0">
                     {t.p1.dashboard.webhookHealthOk}
                   </Badge>
                 )}
                 {hookBad && (
-                  <Badge variant="danger" className="text-[10px] px-1.5 py-0">
+                  <Badge variant="danger" className="text-xs px-1.5 py-0">
                     {t.p1.dashboard.webhookHealthWarn}
                   </Badge>
                 )}
                 {r.paused && (
-                  <Badge variant="warning" className="text-[10px] px-1.5 py-0">
+                  <Badge variant="warning" className="text-xs px-1.5 py-0">
                     {t.status.paused}
                   </Badge>
                 )}
@@ -131,7 +131,7 @@ export function RepoImpactCard({
           return (
             <Badge
               variant={healthBadgeVariant(r.health_score.grade)}
-              className="font-mono tabular-nums text-[11px]"
+              className="font-mono tabular-nums text-xs"
               title={tip}
               data-testid="repo-health-badge"
             >
@@ -281,7 +281,7 @@ export function RepoImpactCard({
                     {r.repo_full_name}
                   </span>
                   {r.pool_name && (
-                    <Badge variant="neutral" className="text-[10px] px-1.5 py-0 font-mono">
+                    <Badge variant="neutral" className="text-xs px-1.5 py-0 font-mono">
                       {r.pool_name}
                     </Badge>
                   )}
@@ -290,7 +290,7 @@ export function RepoImpactCard({
                   {r.health_score && (
                     <Badge
                       variant={healthBadgeVariant(r.health_score.grade)}
-                      className="font-mono tabular-nums text-[10px] px-1.5 py-0"
+                      className="font-mono tabular-nums text-xs px-1.5 py-0"
                       title={formatHealthTooltip(r.health_score, t.dashboard.repoHealthPerfect)}
                     >
                       {r.health_score.grade} · {r.health_score.score}
@@ -298,12 +298,12 @@ export function RepoImpactCard({
                   )}
                   <Badge
                     variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}
-                    className="text-[10px] px-1.5 py-0"
+                    className="text-xs px-1.5 py-0"
                   >
                     {r.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel}
                   </Badge>
                   {r.paused && (
-                    <Badge variant="warning" className="text-[10px] px-1.5 py-0">
+                    <Badge variant="warning" className="text-xs px-1.5 py-0">
                       {t.status.paused}
                     </Badge>
                   )}
@@ -312,19 +312,19 @@ export function RepoImpactCard({
 
               <div className="grid grid-cols-4 gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] p-2 text-center">
                 <div>
-                  <div className="text-[10px] text-[var(--app-fg-faint)] truncate">{t.dashboard.repoColMerged}</div>
+                  <div className="text-xs text-[var(--app-fg-faint)] truncate">{t.dashboard.repoColMerged}</div>
                   <div className="text-sm font-bold tabular-nums text-[var(--app-success)]">
                     {formatNumber(r.merged_by_queue, locale)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[var(--app-fg-faint)] truncate">{t.dashboard.repoColUpdates}</div>
+                  <div className="text-xs text-[var(--app-fg-faint)] truncate">{t.dashboard.repoColUpdates}</div>
                   <div className="text-sm font-semibold tabular-nums text-[var(--app-chart-updates)]">
                     {formatNumber(r.branch_updates, locale)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[var(--app-fg-faint)] truncate">{t.dashboard.repoColEjected}</div>
+                  <div className="text-xs text-[var(--app-fg-faint)] truncate">{t.dashboard.repoColEjected}</div>
                   <div
                     className={cn(
                       'text-sm font-semibold tabular-nums',
@@ -335,7 +335,7 @@ export function RepoImpactCard({
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[var(--app-fg-faint)] truncate">{t.dashboard.repoColSavedCI}</div>
+                  <div className="text-xs text-[var(--app-fg-faint)] truncate">{t.dashboard.repoColSavedCI}</div>
                   <div className="text-sm font-semibold tabular-nums text-[var(--app-warning)]">
                     {formatNumber(r.cancelled_main_ci, locale)}
                   </div>
@@ -344,7 +344,7 @@ export function RepoImpactCard({
 
               <div className="flex items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2 flex-1 min-w-0">
-                  <span className="text-[11px] text-[var(--app-fg-faint)] shrink-0">{t.dashboard.repoColPassRate}</span>
+                  <span className="text-xs text-[var(--app-fg-faint)] shrink-0">{t.dashboard.repoColPassRate}</span>
                   {passPct === null ? (
                     <span className="text-[var(--app-fg-faint)]">—</span>
                   ) : (
@@ -368,7 +368,7 @@ export function RepoImpactCard({
                     </>
                   )}
                 </div>
-                <span className="text-[11px] tabular-nums text-[var(--app-fg-muted)] shrink-0">
+                <span className="text-xs tabular-nums text-[var(--app-fg-muted)] shrink-0">
                   {t.dashboard.repoColAvgLead}:{' '}
                   <strong className="text-[var(--app-fg)]">{formatDuration(r.avg_lead_time_sec)}</strong>
                 </span>

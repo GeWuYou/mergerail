@@ -135,6 +135,11 @@ func (c *Client) MergePull(ctx context.Context, owner, repo string, number int, 
 		return "", classifyMergeError(status, msg, err)
 	}
 	if resp.Merged && strings.TrimSpace(resp.SHA) != "" {
+		if opts.DeleteBranchAfterMerge {
+			if mergedPR, prErr := c.GetPull(ctx, owner, repo, number); prErr == nil {
+				c.deleteMergedHeadBranch(ctx, owner, repo, mergedPR)
+			}
+		}
 		return strings.TrimSpace(resp.SHA), nil
 	}
 	pr, err := c.GetPull(ctx, owner, repo, number)
@@ -144,7 +149,21 @@ func (c *Client) MergePull(ctx context.Context, owner, repo string, number int, 
 	if !pr.Merged {
 		return "", fmt.Errorf("%w: merge API accepted PR #%d but it is not yet marked merged", domain.ErrMergeOutcomeUnknown, number)
 	}
+	if opts.DeleteBranchAfterMerge {
+		c.deleteMergedHeadBranch(ctx, owner, repo, pr)
+	}
 	return pr.MergeCommitSHA, nil
+}
+
+func (c *Client) deleteMergedHeadBranch(ctx context.Context, owner, repo string, pr forge.PullRequest) {
+	head := strings.TrimSpace(pr.HeadBranch)
+	if head == "" || strings.EqualFold(head, strings.TrimSpace(pr.BaseBranch)) {
+		return
+	}
+	if headRepo := strings.TrimSpace(pr.HeadRepoFullName); headRepo != "" && !strings.EqualFold(headRepo, owner+"/"+repo) {
+		return
+	}
+	_ = c.DeleteBranch(ctx, owner, repo, head)
 }
 
 func mapGitHubMergeMethod(method string) string {

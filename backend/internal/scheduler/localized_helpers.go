@@ -117,6 +117,7 @@ func (e *Engine) transitionLocalizedWithDetails(
 		if next == domain.StateMerged {
 			e.invalidateETACache(item.RepoFullName)
 		}
+		_ = e.store.ReplaceCrossRepoDependencies(ctx, item.RepoFullName, item.PRNumber, nil)
 	}
 	if err := e.store.UpdateQueueItem(ctx, *item); err != nil {
 		e.logger.Error("update queue item transition failed", "repo", item.RepoFullName, "pr", item.PRNumber, "next", next, "error", err)

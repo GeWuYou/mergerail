@@ -1,10 +1,110 @@
-import { AppSelect, Badge, ConfirmDialog, Switch } from '@gewuyou/gkit-ui'
+import { AppSelect, Badge, Button, ConfirmDialog, Switch, type DataTableColumn } from '@gewuyou/gkit-ui'
+import { Trash2 } from 'lucide-react'
 import type { RoleRecord, UserProfile } from '@/api/client'
 import { exportRowsAsCsv, exportRowsAsJson } from '@/lib/tableExport'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { formatUserSource } from '@/locales/runtimeMessages'
 import { getRoleBadgeVariant, getRoleDescription, getRoleDisplayName } from './rbacCatalog'
+
+export function buildAccessUserColumns({
+  locale,
+  roleOptions,
+  onPendingChange,
+  onDeleteUser,
+}: {
+  locale: Locale
+  roleOptions: readonly RoleOption[]
+  onPendingChange: (change: PendingUserChange) => void
+  onDeleteUser: (user: UserProfile) => void
+}): DataTableColumn<UserProfile>[] {
+  const t = getMessages(locale)
+  return [
+    {
+      key: 'user',
+      label: t.access.colUser,
+      pinned: true,
+      sortable: true,
+      render: (u) => (
+        <>
+          <div className="font-mono font-semibold text-[var(--app-fg)]">{u.username}</div>
+          <div className="text-xs text-[var(--app-fg-muted)]">{u.display_name}</div>
+        </>
+      ),
+    },
+    {
+      key: 'source',
+      label: t.access.colSource,
+      sortable: true,
+      render: (u) => <Badge variant="neutral">{formatUserSource(u.source, t)}</Badge>,
+    },
+    {
+      key: 'role',
+      label: t.access.colRole,
+      sortable: true,
+      cellClassName: 'w-48',
+      render: (u) => (
+        <AppSelect
+          layout="inline"
+          value={u.role}
+          ariaLabel={`${t.access.colRole}: ${u.username}`}
+          onValueChange={(nextRole) => {
+            if (nextRole !== u.role) {
+              onPendingChange({ user: u, nextRole, nextDisabled: u.disabled, kind: 'role' })
+            }
+          }}
+          options={[...roleOptions]}
+          className="h-9 text-xs"
+        />
+      ),
+    },
+    {
+      key: 'status',
+      label: t.access.colStatus,
+      sortable: true,
+      render: (u) => (
+        <label className="inline-flex items-center gap-2 text-xs text-[var(--app-fg-muted)] cursor-pointer">
+          <Switch
+            checked={!u.disabled}
+            aria-label={`${t.access.colStatus}: ${u.username}`}
+            onCheckedChange={(enabled) => {
+              const nextDisabled = !enabled
+              if (nextDisabled !== u.disabled) {
+                onPendingChange({ user: u, nextRole: u.role, nextDisabled, kind: 'status' })
+              }
+            }}
+          />
+          <span>{u.disabled ? t.access.disabled : t.access.enabled}</span>
+        </label>
+      ),
+    },
+    {
+      key: 'last_login',
+      label: t.access.colLastLogin,
+      sortable: true,
+      cellClassName: 'text-xs text-[var(--app-fg-muted)] tabular-nums whitespace-nowrap',
+      render: (u) => (u.last_login_at ? formatRelativeTime(u.last_login_at, locale) : '—'),
+    },
+    {
+      key: 'actions',
+      label: t.access.tokensColActions,
+      pinned: true,
+      align: 'right',
+      render: (u) => (
+        <Button
+          type="button"
+          size="iconSm"
+          variant="ghost"
+          data-testid={`delete-user-${u.username}`}
+          aria-label={`${t.access.deleteUserBtn} ${u.username}`}
+          onClick={() => onDeleteUser(u)}
+        >
+          <Trash2 className="h-4 w-4 text-[var(--app-danger)]" />
+        </Button>
+      ),
+    },
+  ]
+}
 
 export function exportUsersRows(format: 'csv' | 'json', rows: readonly UserProfile[]): void {
   if (format === 'json') {
@@ -45,6 +145,10 @@ export function AccessUserConfirmDialogs({
   onCloseChange,
   onConfirmChange,
   updatingSingle,
+  pendingDeleteUser,
+  onCloseDeleteUser,
+  onConfirmDeleteUser,
+  deletingUser,
   pendingBulkStatus,
   onCloseBulkStatus,
   onConfirmBulkStatus,
@@ -56,6 +160,10 @@ export function AccessUserConfirmDialogs({
   onCloseChange: () => void
   onConfirmChange: (change: PendingUserChange) => void
   updatingSingle: boolean
+  pendingDeleteUser?: UserProfile | null
+  onCloseDeleteUser?: () => void
+  onConfirmDeleteUser?: (user: UserProfile) => void
+  deletingUser?: boolean
   pendingBulkStatus: PendingBulkUserStatus | null
   onCloseBulkStatus: () => void
   onConfirmBulkStatus: (bulk: PendingBulkUserStatus) => void
@@ -118,6 +226,22 @@ export function AccessUserConfirmDialogs({
         cancelLabel={t.status.cancel}
         onConfirm={() => pendingBulkStatus && onConfirmBulkStatus(pendingBulkStatus)}
       />
+
+      {onCloseDeleteUser && onConfirmDeleteUser && (
+        <ConfirmDialog
+          open={Boolean(pendingDeleteUser)}
+          onOpenChange={(open) => !open && onCloseDeleteUser()}
+          danger
+          loading={Boolean(deletingUser)}
+          title={t.access.deleteUserConfirmTitle}
+          description={
+            pendingDeleteUser ? t.access.deleteUserConfirmDesc.replace('{user}', pendingDeleteUser.username) : ''
+          }
+          confirmLabel={t.access.deleteUserBtn}
+          cancelLabel={t.status.cancel}
+          onConfirm={() => pendingDeleteUser && onConfirmDeleteUser(pendingDeleteUser)}
+        />
+      )}
     </>
   )
 }
@@ -158,14 +282,14 @@ export function AccessRoleFilterGrid({
               <div className="flex flex-wrap items-center gap-1.5">
                 <Badge variant={getRoleBadgeVariant(role.slug)}>{label}</Badge>
                 {!role.is_system && (
-                  <Badge variant="neutral" className="text-[10px] px-1.5 py-0">
+                  <Badge variant="neutral" className="text-xs px-1.5 py-0">
                     {t.access.roleCustomBadge}
                   </Badge>
                 )}
               </div>
               <div className="flex items-center gap-1.5">
                 {active && (
-                  <Badge variant="primary" className="text-[10px] px-1.5 py-0">
+                  <Badge variant="primary" className="text-xs px-1.5 py-0">
                     {t.access.roleFilterActive}
                   </Badge>
                 )}
@@ -188,12 +312,14 @@ export function AccessUserMobileCard({
   roleOptions,
   onChangeRole,
   onToggleStatus,
+  onDeleteUser,
 }: {
   user: UserProfile
   locale: Locale
   roleOptions: readonly RoleOption[]
   onChangeRole: (user: UserProfile, nextRole: string) => void
   onToggleStatus: (user: UserProfile, nextDisabled: boolean) => void
+  onDeleteUser?: (user: UserProfile) => void
 }) {
   const t = getMessages(locale)
   return (
@@ -203,7 +329,20 @@ export function AccessUserMobileCard({
           <div className="font-mono text-sm font-semibold text-[var(--app-fg)] truncate">{u.username}</div>
           <div className="text-xs text-[var(--app-fg-muted)] truncate">{u.display_name}</div>
         </div>
-        <Badge variant="neutral">{formatUserSource(u.source, t)}</Badge>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <Badge variant="neutral">{formatUserSource(u.source, t)}</Badge>
+          {onDeleteUser && (
+            <Button
+              type="button"
+              size="iconSm"
+              variant="ghost"
+              aria-label={`${t.access.deleteUserBtn} ${u.username}`}
+              onClick={() => onDeleteUser(u)}
+            >
+              <Trash2 className="h-4 w-4 text-[var(--app-danger)]" />
+            </Button>
+          )}
+        </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <AppSelect
@@ -223,7 +362,7 @@ export function AccessUserMobileCard({
           <span>{u.disabled ? t.access.disabled : t.access.enabled}</span>
         </label>
       </div>
-      <div className="text-[11px] text-[var(--app-fg-faint)] tabular-nums">
+      <div className="text-xs text-[var(--app-fg-faint)] tabular-nums">
         {t.access.colLastLogin}: {u.last_login_at ? formatRelativeTime(u.last_login_at, locale) : '—'}
       </div>
     </article>

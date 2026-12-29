@@ -76,7 +76,7 @@ function isInteractiveClickTarget(target: EventTarget | null): boolean {
 
 export default function AuthParticleStage({ cardRef, pulseNonce = 0 }: AuthParticleStageProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
-  const theme = useUIStore((s) => s.theme)
+  const resolvedTheme = useUIStore((s) => s.resolvedTheme)
   const accent = useUIStore((s) => s.accent)
   const [webglUnavailable, setWebglUnavailable] = useState(false)
 
@@ -86,8 +86,8 @@ export default function AuthParticleStage({ cardRef, pulseNonce = 0 }: AuthParti
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return
     const { colorA, colorB, colorC, dust } = readThemeColors()
-    targetColorsRef.current = { a: colorA, b: colorB, c: colorC, dust, isDark: theme === 'dark' }
-  }, [theme, accent])
+    targetColorsRef.current = { a: colorA, b: colorB, c: colorC, dust, isDark: resolvedTheme === 'dark' }
+  }, [resolvedTheme, accent])
 
   useEffect(() => {
     if (pulseNonce > 0) pulseTriggerRef.current?.()
@@ -149,7 +149,7 @@ export default function AuthParticleStage({ cardRef, pulseNonce = 0 }: AuthParti
     geometry.instanceCount = built.count
 
     const initialColors = readThemeColors()
-    const isInitiallyDark = useUIStore.getState().theme === 'dark'
+    const isInitiallyDark = useUIStore.getState().resolvedTheme === 'dark'
     targetColorsRef.current = {
       a: initialColors.colorA.clone(),
       b: initialColors.colorB.clone(),

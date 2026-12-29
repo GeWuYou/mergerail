@@ -152,6 +152,20 @@ jobs:
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: mergerail
+          POSTGRES_PASSWORD: mergerail_test_password
+          POSTGRES_DB: mergerail_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mergerail -d mergerail_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -189,6 +203,8 @@ jobs:
         run: go run ./cmd/sql-check
       - name: Run go vet and race tests
         working-directory: backend
+        env:
+          MERGERAIL_TEST_POSTGRES_DSN: postgres://mergerail:mergerail_test_password@127.0.0.1:5432/mergerail_test?sslmode=disable
         run: |
           go vet ./...
           go test -race -count=1 -cover ./...

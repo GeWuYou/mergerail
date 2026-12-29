@@ -221,6 +221,15 @@ export function RepoQueueCard({
               <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
                 <Badge variant="primary">#{q.active_head.pr_number}</Badge>
                 <LaneBadge lane={q.active_head.lane} template={t.queues.laneBadge} />
+                {q.active_head.held && (
+                  <Badge
+                    variant="warning"
+                    title={q.active_head.hold_reason}
+                    data-testid={`held-badge-${q.active_head.pr_number}`}
+                  >
+                    {t.queues.heldBadge}
+                  </Badge>
+                )}
                 {q.active_head.html_url ? (
                   <a
                     href={q.active_head.html_url}
@@ -244,7 +253,7 @@ export function RepoQueueCard({
                 )}
               </div>
               <div className="flex flex-wrap gap-2">
-                {onInspectItem && (
+                {onInspectItem ? (
                   <Button
                     type="button"
                     size="sm"
@@ -254,8 +263,9 @@ export function RepoQueueCard({
                     <PanelRightOpen className="h-3.5 w-3.5" />
                     <span>{t.p1.queues.inspectBtn}</span>
                   </Button>
+                ) : (
+                  <QueueDiagnosticButton repo={q.repo_full_name} pr={q.active_head.pr_number} />
                 )}
-                <QueueDiagnosticButton repo={q.repo_full_name} pr={q.active_head.pr_number} />
                 {canOperate && (
                   <Button
                     size="sm"
@@ -342,9 +352,22 @@ export function RepoQueueCard({
 
             <div className="flex items-center flex-wrap gap-1.5 text-xs">
               <span className="text-[var(--app-fg-muted)]">{t.queues.batchMembers}:</span>
-              {batch.member_prs.map((n) => (
-                <QueueDiagnosticButton key={n} repo={q.repo_full_name} pr={n} compact />
-              ))}
+              {batch.member_prs.map((n) =>
+                onInspectItem ? (
+                  <Button
+                    key={n}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 font-mono text-xs"
+                    onClick={() => onInspectItem(q.repo_full_name, n)}
+                  >
+                    #{n}
+                  </Button>
+                ) : (
+                  <QueueDiagnosticButton key={n} repo={q.repo_full_name} pr={n} compact />
+                ),
+              )}
             </div>
 
             <StateStepper state={batch.state} variant="batch" />

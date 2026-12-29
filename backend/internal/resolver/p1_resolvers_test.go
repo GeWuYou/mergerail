@@ -118,3 +118,64 @@ func TestExternalWebhookResolverHMACAndChainResolver(t *testing.T) {
 		t.Fatalf("expected external webhook resolution success with valid HMAC, got res=%+v err=%v verified=%v", res, err, sigVerified)
 	}
 }
+
+func TestExternalWebhookResolverSSRFAndRedirectHardening(t *testing.T) {
+	ctx := context.Background()
+	targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"resolved": true, "new_head": "sha-final"})
+	}))
+	defer targetSrv.Close()
+
+	redirSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, targetSrv.URL, http.StatusFound)
+	}))
+	defer redirSrv.Close()
+
+	req := Request{RepoFullName: "acme/app", PRNumber: 21, BaseBranch: "main", HeadBranch: "feat/y", BaseSHA: "b1", HeadSHA: "h1"}
+
+	// Default resolver blocks loopback/private targets without AllowedHosts.
+	extBlocked := NewExternalWebhookResolver(ExternalWebhookConfig{
+		EndpointURL: targetSrv.URL,
+		Secret:      "sec-test",
+		Timeout:     3 * time.Second,
+	})
+	if ok, reason := extBlocked.CanResolve(ctx, req); ok || !strings.Contains(strings.ToLower(reason), "blocked") {
+		t.Fatalf("expected SSRF block on loopback target in CanResolve, got ok=%v reason=%q", ok, reason)
+	}
+	if res, err := extBlocked.Resolve(ctx, req); err != nil || res.Resolved || !strings.Contains(strings.ToLower(res.Summary), "blocked") {
+		t.Fatalf("expected SSRF block on loopback target in Resolve, got res=%+v err=%v", res, err)
+	}
+
+	// Private RFC1918 endpoint is also blocked.
+	extPrivate := NewExternalWebhookResolver(ExternalWebhookConfig{
+		EndpointURL: "http://10.0.0.10:8080/resolve",
+		Secret:      "sec-test",
+		Timeout:     3 * time.Second,
+	})
+	if ok, reason := extPrivate.CanResolve(ctx, req); ok || !strings.Contains(strings.ToLower(reason), "blocked") {
+		t.Fatalf("expected SSRF block on RFC1918 target, got ok=%v reason=%q", ok, reason)
+	}
+
+	// Redirects are rejected even when loopback is allowlisted.
+	extRedir := NewExternalWebhookResolver(ExternalWebhookConfig{
+		EndpointURL:  redirSrv.URL,
+		Secret:       "sec-test",
+		Timeout:      3 * time.Second,
+		AllowedHosts: []string{"127.0.0.1"},
+	})
+	if _, err := extRedir.Resolve(ctx, req); err == nil || !strings.Contains(strings.ToLower(err.Error()), "redirect") {
+		t.Fatalf("expected redirect rejection, got err=%v", err)
+	}
+
+	// Allowlisted direct loopback succeeds cleanly.
+	extAllowed := NewExternalWebhookResolver(ExternalWebhookConfig{
+		EndpointURL:  targetSrv.URL,
+		Secret:       "sec-test",
+		Timeout:      3 * time.Second,
+		AllowedHosts: []string{"127.0.0.1"},
+	})
+	res, err := extAllowed.Resolve(ctx, req)
+	if err != nil || !res.Resolved || res.NewHead != "sha-final" {
+		t.Fatalf("expected allowlisted loopback resolve to succeed, got res=%+v err=%v", res, err)
+	}
+}

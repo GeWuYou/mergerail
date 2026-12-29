@@ -201,6 +201,7 @@ export function normalizeGlobalBaseline(syncedGlobal: GlobalPolicy) {
     require_approvals_before_enqueue: Boolean(syncedGlobal.require_approvals_before_enqueue),
     preempt_on_urgent: Boolean(syncedGlobal.preempt_on_urgent),
     freeze_windows: syncedGlobal.freeze_windows ?? [],
+    rules: syncedGlobal.rules ?? [],
     naming: normalizeNamingTemplates(syncedGlobal.naming),
     hold_labels: syncedGlobal.hold_labels ?? [],
     explicit_required_checks: syncedGlobal.explicit_required_checks ?? [],

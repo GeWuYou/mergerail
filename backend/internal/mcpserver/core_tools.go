@@ -81,14 +81,24 @@ func diagnosticsAndQueueToolDefinitions() []toolDefinition {
 				},
 			},
 		},
+	}
+}
+
+func queueHistoryAndEventsToolDefinitions() []toolDefinition {
+	return []toolDefinition{
 		{
 			Name:        "mq_list_queue_history",
 			Description: "List recently completed (MERGED, EJECTED, REMOVED) pull requests processed by the merge queue.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"repo":   map[string]any{"type": "string"},
-					"state":  map[string]any{"type": "string", "enum": []string{"MERGED", "EJECTED", "REMOVED"}},
+					"repo":  map[string]any{"type": "string"},
+					"state": map[string]any{"type": "string", "enum": []string{"MERGED", "EJECTED", "REMOVED"}},
+					"eject_category": map[string]any{
+						"type":        "string",
+						"enum":        []string{"ci_failed", "conflict", "ci_timeout", "ci_missing", "active_push", "manual", "update_failed", "merge_rejected", "other"},
+						"description": "Optional ejection failure category filter",
+					},
 					"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
 					"offset": map[string]any{"type": "integer", "minimum": 0},
 				},
@@ -260,15 +270,16 @@ func clampMCPWaitTimeoutSec(sec int) int {
 
 func (s *Server) callListQueueHistory(ctx context.Context, rawArgs json.RawMessage) (any, error) {
 	var a struct {
-		Repo   string `json:"repo"`
-		State  string `json:"state"`
-		Limit  int    `json:"limit"`
-		Offset int    `json:"offset"`
+		Repo          string `json:"repo"`
+		State         string `json:"state"`
+		EjectCategory string `json:"eject_category"`
+		Limit         int    `json:"limit"`
+		Offset        int    `json:"offset"`
 	}
 	if err := json.Unmarshal(rawArgs, &a); err != nil {
 		return nil, err
 	}
-	return s.client.ListQueueHistory(ctx, a.Repo, a.State, a.Limit, a.Offset)
+	return s.client.ListQueueHistory(ctx, a.Repo, a.State, a.EjectCategory, a.Limit, a.Offset)
 }
 
 func (s *Server) callListEvents(ctx context.Context, rawArgs json.RawMessage) (any, error) {

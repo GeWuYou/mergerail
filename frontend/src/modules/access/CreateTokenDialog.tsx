@@ -261,7 +261,7 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
             {scopePreset === 'custom' ? (
               <div className="space-y-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/30 p-3">
                 <div className="text-xs font-semibold text-[var(--app-fg)]">{t.p1.access.customCapsTitle}</div>
-                <p className="text-[11px] text-[var(--app-fg-muted)] m-0">{t.p1.access.customCapsHint}</p>
+                <p className="text-xs text-[var(--app-fg-muted)] m-0">{t.p1.access.customCapsHint}</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
                   {allCapabilities.map((code) => (
                     <label
@@ -278,7 +278,7 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
                   ))}
                 </div>
                 {customCaps.length === 0 && (
-                  <p className="text-[11px] text-[var(--app-warning)] m-0">{t.p1.access.customCapsEmpty}</p>
+                  <p className="text-xs text-[var(--app-warning)] m-0">{t.p1.access.customCapsEmpty}</p>
                 )}
               </div>
             ) : (
@@ -289,7 +289,7 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
                     <Badge variant="neutral">{t.access.scopeAllRole}</Badge>
                   ) : (
                     resolvedScopes.map((cap) => (
-                      <Badge key={cap} variant="neutral" className="font-mono text-[11px]">
+                      <Badge key={cap} variant="neutral" className="font-mono text-xs">
                         {cap}
                       </Badge>
                     ))

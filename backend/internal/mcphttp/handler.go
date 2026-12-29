@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/auth"
@@ -27,13 +28,14 @@ const (
 
 // Handler serves MCP Streamable HTTP (/mcp) and OAuth 2.1 discovery/registration/authorization/token endpoints.
 type Handler struct {
-	mcpSrv   *mcpserver.Server
-	authSvc  *auth.Service
-	broker   *realtime.Broker
-	logger   *slog.Logger
-	sessions *sessionStore
-	sseHub   *sseHub
-	now      func() time.Time
+	mcpSrv       *mcpserver.Server
+	authSvc      *auth.Service
+	broker       *realtime.Broker
+	logger       *slog.Logger
+	sessions     *sessionStore
+	sseHub       *sseHub
+	sseHeartbeat time.Duration
+	now          func() time.Time
 }
 
 // NewHandler constructs an HTTP transport handler for remote MCP and OAuth 2.1.
@@ -128,12 +130,15 @@ func (h *Handler) handleMCPPost(c *gin.Context) {
 	}
 
 	// Unwrap *gin.Context to immutable http.Request.Context and attach the verified Actor + progress notification sink.
+	var progressMu sync.Mutex
 	var progressEvents [][]byte
 	wantSSE := prefersSSE(c.GetHeader("Accept"))
 	reqCtx := auth.WithActor(c.Request.Context(), actor)
 	reqCtx = mcpserver.WithNotificationSink(reqCtx, func(notifJSON []byte) {
 		if wantSSE {
+			progressMu.Lock()
 			progressEvents = append(progressEvents, append([]byte(nil), notifJSON...))
+			progressMu.Unlock()
 		}
 		if hasActiveSession {
 			h.sseHub.publish(activeSession.id, notifJSON)
@@ -149,7 +154,10 @@ func (h *Handler) handleMCPPost(c *gin.Context) {
 	if !h.applyMCPSessionHeaders(c, actor, method, negotiatedVersion, activeSession, hasActiveSession, now) {
 		return
 	}
-	writeMCPPostResponse(c, respJSON, progressEvents, isNotification)
+	progressMu.Lock()
+	eventsSnapshot := append([][]byte(nil), progressEvents...)
+	progressMu.Unlock()
+	writeMCPPostResponse(c, respJSON, eventsSnapshot, isNotification)
 }
 
 func (h *Handler) authorizeMCPPost(c *gin.Context) (*auth.Actor, bool) {

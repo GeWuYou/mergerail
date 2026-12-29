@@ -1,13 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
-import { Badge, DomainCard, Skeleton } from '@gewuyou/gkit-ui'
-import { MessageSquareCode } from 'lucide-react'
+import { AppErrorFeedback, Badge, Button, DomainCard, Skeleton, useCopyWithFeedback } from '@gewuyou/gkit-ui'
+import { Check, Copy, MessageSquareCode } from 'lucide-react'
 import { p2Api } from '@/api/p2'
 import { getMessages, type Locale } from '@/locales'
+import { useUIStore } from '@/stores/uiStore'
 
 export function ChatOpsStatusCard({ locale }: { locale: Locale }) {
+  const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
   const tp = t.p2.chatops
-  const { data, isLoading } = useQuery({
+  const { copiedKey, copy: copyText } = useCopyWithFeedback({
+    onSuccess: () => showToast('success', t.status.copied),
+    onError: () => showToast('error', t.status.clipboardUnavailable),
+  })
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['chatops-status'],
     queryFn: p2Api.getChatOpsStatus,
     refetchOnWindowFocus: false,
@@ -15,7 +21,9 @@ export function ChatOpsStatusCard({ locale }: { locale: Locale }) {
 
   return (
     <DomainCard title={tp.statusTitle} description={tp.statusDesc} icon={MessageSquareCode}>
-      {isLoading && !data ? (
+      {isError && !data ? (
+        <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={() => void refetch()} />
+      ) : isLoading && !data ? (
         <Skeleton className="h-14 w-full rounded-xl" />
       ) : data ? (
         <div className="space-y-3 text-xs" data-testid="chatops-status-card">
@@ -27,8 +35,19 @@ export function ChatOpsStatusCard({ locale }: { locale: Locale }) {
                   {data.slack_enabled ? tp.configured : tp.unconfigured}
                 </Badge>
               </div>
-              <div className="font-mono text-[11px] text-[var(--app-fg-muted)] break-all">
-                {data.slack_callback_url}
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <span className="font-mono text-xs text-[var(--app-fg-muted)] break-all">
+                  {data.slack_callback_url}
+                </span>
+                <Button
+                  type="button"
+                  size="iconSm"
+                  variant="ghost"
+                  aria-label={`${tp.copyCallbackUrl}: ${tp.slackLabel}`}
+                  onClick={() => void copyText('slack', data.slack_callback_url)}
+                >
+                  {copiedKey === 'slack' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                </Button>
               </div>
             </div>
             <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/30 p-3 space-y-1.5">
@@ -38,8 +57,19 @@ export function ChatOpsStatusCard({ locale }: { locale: Locale }) {
                   {data.feishu_enabled ? tp.configured : tp.unconfigured}
                 </Badge>
               </div>
-              <div className="font-mono text-[11px] text-[var(--app-fg-muted)] break-all">
-                {data.feishu_callback_url}
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <span className="font-mono text-xs text-[var(--app-fg-muted)] break-all">
+                  {data.feishu_callback_url}
+                </span>
+                <Button
+                  type="button"
+                  size="iconSm"
+                  variant="ghost"
+                  aria-label={`${tp.copyCallbackUrl}: ${tp.feishuLabel}`}
+                  onClick={() => void copyText('feishu', data.feishu_callback_url)}
+                >
+                  {copiedKey === 'feishu' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                </Button>
               </div>
             </div>
           </div>

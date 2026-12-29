@@ -54,8 +54,16 @@ func (c *codeownersCache) clock() time.Time {
 }
 
 func (c *codeownersCache) Fetch(ctx context.Context, client forge.Client, owner, repo, ref string) ([]domain.CodeownersEntry, string) {
+	entries, source, _ := c.FetchStrict(ctx, client, owner, repo, ref)
+	return entries, source
+}
+
+// FetchStrict fetches and caches parsed CODEOWNERS rules, returning an error when
+// Forge file retrieval fails (instead of silently returning empty entries) so callers
+// enforcing security/policy rules can fail closed.
+func (c *codeownersCache) FetchStrict(ctx context.Context, client forge.Client, owner, repo, ref string) ([]domain.CodeownersEntry, string, error) {
 	if client == nil {
-		return nil, ""
+		return nil, "", nil
 	}
 	if strings.TrimSpace(ref) == "" {
 		ref = "main"
@@ -67,20 +75,17 @@ func (c *codeownersCache) Fetch(ctx context.Context, client forge.Client, owner,
 	ent, hasCached := c.entries[key]
 	c.mu.RUnlock()
 	if hasCached && now.Before(ent.expiresAt) {
-		return ent.entries, ent.source
+		return ent.entries, ent.source, nil
 	}
 
 	for _, candidate := range codeownersFilePaths {
 		raw, ok, err := client.GetFileContent(ctx, owner, repo, candidate, ref)
 		if err != nil {
 			if c.logger != nil {
-				c.logger.Warn("fetch CODEOWNERS failed; preserving stale cache if available",
+				c.logger.Warn("fetch CODEOWNERS failed",
 					"repo", owner+"/"+repo, "path", candidate, "ref", ref, "error", err)
 			}
-			if hasCached {
-				return ent.entries, ent.source
-			}
-			return nil, ""
+			return nil, "", err
 		}
 		if ok {
 			parsed := domain.ParseCodeowners(string(raw))
@@ -89,12 +94,12 @@ func (c *codeownersCache) Fetch(ctx context.Context, client forge.Client, owner,
 				source:    candidate,
 				expiresAt: now.Add(c.ttl),
 			})
-			return parsed, candidate
+			return parsed, candidate, nil
 		}
 	}
 
 	c.store(key, cachedCodeowners{entries: nil, source: "", expiresAt: now.Add(c.ttl)})
-	return nil, ""
+	return nil, "", nil
 }
 
 func (c *codeownersCache) store(key string, ent cachedCodeowners) {
@@ -120,4 +125,12 @@ func (m *Manager) Codeowners(ctx context.Context, owner, repo, ref string) ([]do
 		return nil, ""
 	}
 	return m.codeownersCache.Fetch(ctx, m.forge, owner, repo, ref)
+}
+
+// CodeownersStrict fetches and caches parsed CODEOWNERS rules, returning an error on Forge failure.
+func (m *Manager) CodeownersStrict(ctx context.Context, owner, repo, ref string) ([]domain.CodeownersEntry, string, error) {
+	if m == nil || m.codeownersCache == nil {
+		return nil, "", nil
+	}
+	return m.codeownersCache.FetchStrict(ctx, m.forge, owner, repo, ref)
 }

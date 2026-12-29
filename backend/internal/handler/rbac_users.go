@@ -15,7 +15,7 @@ import (
 // GetUser fetches one console user by UUIDv7 ID.
 func (s *Server) GetUser(ctx context.Context, request generated.GetUserRequestObject) (generated.GetUserResponseObject, error) {
 	ctx = requestContext(ctx)
-	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
+	if _, err := s.authorizeGlobal(ctx, auth.CapUsersManage); err != nil {
 		return nil, err
 	}
 	if !businessid.Valid(request.ID) {

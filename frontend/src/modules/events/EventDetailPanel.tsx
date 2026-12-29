@@ -59,10 +59,7 @@ export function EventDetailPanel({ resolvedMessage, conflictDetails, locale }: E
           <AppScrollArea className="max-h-44 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)]">
             <ul className="m-0 list-none divide-y divide-[var(--app-border)]/60 p-0">
               {conflictFiles.map((filePath) => (
-                <li
-                  key={filePath}
-                  className="px-3 py-1.5 font-mono text-[11px] text-[var(--app-fg)] break-all select-all"
-                >
+                <li key={filePath} className="px-3 py-1.5 font-mono text-xs text-[var(--app-fg)] break-all select-all">
                   {filePath}
                 </li>
               ))}

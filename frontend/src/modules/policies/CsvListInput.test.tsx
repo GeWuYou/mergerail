@@ -6,7 +6,7 @@ import type { PolicyRule, QueueLane } from '@/api/client'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { RepoOverrideLanesEditor } from './RepoOverrideLanesEditor'
-import { RepoOverrideRulesEditor } from './RepoOverrideRulesEditor'
+import { PolicyRulesEditor } from './RepoOverrideRulesEditor'
 
 function RulesHarness({ onSubmitRules }: { onSubmitRules: (rules: PolicyRule[]) => void }) {
   const [rules, setRules] = useState<PolicyRule[]>([
@@ -26,7 +26,7 @@ function RulesHarness({ onSubmitRules }: { onSubmitRules: (rules: PolicyRule[]) 
           onSubmitRules(rules)
         }}
       >
-        <RepoOverrideRulesEditor rules={rules} canWritePolicies t={getMessages('en')} onChangeRules={setRules} />
+        <PolicyRulesEditor rules={rules} canWritePolicies t={getMessages('en')} onChangeRules={setRules} />
         <button type="submit">Save</button>
       </form>
     </TooltipProvider>

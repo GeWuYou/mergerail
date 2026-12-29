@@ -132,13 +132,16 @@ func (c *Client) QueueItemDiagnostics(ctx context.Context, owner, repo string, p
 }
 
 // ListQueueHistory lists historical terminal merge queue attempts.
-func (c *Client) ListQueueHistory(ctx context.Context, repo, state string, limit, offset int) (generated.QueueHistoryResponse, error) {
+func (c *Client) ListQueueHistory(ctx context.Context, repo, state, ejectCategory string, limit, offset int) (generated.QueueHistoryResponse, error) {
 	q := url.Values{}
 	if strings.TrimSpace(repo) != "" {
 		q.Set("repo", strings.TrimSpace(repo))
 	}
 	if strings.TrimSpace(state) != "" {
 		q.Set("state", strings.TrimSpace(state))
+	}
+	if strings.TrimSpace(ejectCategory) != "" {
+		q.Set("eject_category", strings.TrimSpace(ejectCategory))
 	}
 	if limit > 0 {
 		q.Set("limit", strconv.Itoa(limit))

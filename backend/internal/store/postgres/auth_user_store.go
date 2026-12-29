@@ -182,15 +182,35 @@ func (s *Store) EnsureBreakGlassUser(ctx context.Context) (domain.User, error) {
 		}
 		return *u, nil
 	}
-	return s.CreateUser(ctx, domain.User{
-		Username:    "admin-token",
-		DisplayName: "Admin Token",
-		Source:      "break_glass",
-		ExternalID:  "break-glass-admin",
-		Role:        string(domain.UserRoleAdmin),
-		RoleID:      roleID,
-		LastLoginAt: now,
-	})
+	newID, idErr := businessid.New()
+	if idErr != nil {
+		return domain.User{}, idErr
+	}
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO users (id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at)
+		VALUES ($1,'admin-token','Admin Token','','','break_glass','break-glass-admin','admin',$2,FALSE,$3,$4,$5)`,
+		newID, roleID, formatTime(now), formatTime(now), formatTime(now)); err != nil {
+		return domain.User{}, err
+	}
+	u, uErr := s.GetUserByID(ctx, newID)
+	if uErr != nil || u == nil {
+		if uErr != nil {
+			return domain.User{}, uErr
+		}
+		return domain.User{
+			ID:          newID,
+			Username:    "admin-token",
+			DisplayName: "Admin Token",
+			Source:      "break_glass",
+			ExternalID:  "break-glass-admin",
+			Role:        string(domain.UserRoleAdmin),
+			RoleID:      roleID,
+			CreatedAt:   now,
+			UpdatedAt:   now,
+			LastLoginAt: now,
+		}, nil
+	}
+	return *u, nil
 }
 
 // GetUserByID fetches a user by UUIDv7 ID.
@@ -224,44 +244,131 @@ func (s *Store) ListUsers(ctx context.Context) ([]domain.User, error) {
 	return out, rows.Err()
 }
 
-// CreateUser inserts a new user row.
+// CreateUser inserts a pre-provisioned user account bound to an existing role, enforcing case-insensitive unique usernames.
 func (s *Store) CreateUser(ctx context.Context, u domain.User) (domain.User, error) {
+	username := strings.TrimSpace(u.Username)
+	if username == "" {
+		return domain.User{}, domain.ErrInvalidPolicy
+	}
+	displayName := strings.TrimSpace(u.DisplayName)
+	if displayName == "" {
+		displayName = username
+	}
+	source := strings.TrimSpace(u.Source)
+	if source == "" {
+		source = "manual"
+	}
+	roleSlug := domain.NormalizeRoleSlug(u.Role)
+	if roleSlug == "" {
+		roleSlug = "viewer"
+	}
 	now := time.Now().UTC()
-	if strings.TrimSpace(u.ID) == "" {
+	newID := strings.TrimSpace(u.ID)
+	if newID == "" {
 		id, err := businessid.New()
 		if err != nil {
 			return domain.User{}, err
 		}
-		u.ID = id
+		newID = id
 	}
-	if u.CreatedAt.IsZero() {
-		u.CreatedAt = now
-	}
-	if u.UpdatedAt.IsZero() {
-		u.UpdatedAt = now
-	}
-	if u.RoleID == "" && u.Role != "" {
-		_ = s.db.QueryRowContext(ctx, `SELECT id FROM roles WHERE lower(slug) = lower($1)`, u.Role).Scan(&u.RoleID)
-	}
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO users (id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-		u.ID, u.Username, u.DisplayName, u.AvatarURL, u.Email, u.Source, u.ExternalID, u.Role, u.RoleID, u.Disabled,
-		formatTime(u.CreatedAt), formatTime(u.UpdatedAt), formatOptionalTime(u.LastLoginAt))
-	return u, err
-}
 
-// UpdateUserRoleAndStatus updates a user's role slug, role_id, and disabled flag.
-func (s *Store) UpdateUserRoleAndStatus(ctx context.Context, id, role string, disabled bool) (domain.User, error) {
-	var roleID string
-	_ = s.db.QueryRowContext(ctx, `SELECT id FROM roles WHERE lower(slug) = lower($1)`, role).Scan(&roleID)
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET role=$1, role_id=$2, disabled=$3, updated_at=$4 WHERE id=$5`,
-		role, roleID, disabled, formatTime(time.Now().UTC()), id)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.User{}, err
 	}
-	if aff, _ := res.RowsAffected(); aff == 0 {
-		return domain.User{}, domain.ErrUserNotFound
+	defer func() { _ = tx.Rollback() }()
+
+	roleID, canonicalSlug, err := resolveRoleBySlug(ctx, tx, roleSlug)
+	if err != nil {
+		return domain.User{}, err
+	}
+	var dup int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM users WHERE lower(username) = lower($1)`, username).Scan(&dup); err != nil {
+		return domain.User{}, err
+	}
+	if dup > 0 {
+		return domain.User{}, domain.ErrUserAlreadyExists
+	}
+
+	nowStr := formatTime(now)
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO users (id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		newID, username, displayName, strings.TrimSpace(u.AvatarURL), strings.TrimSpace(u.Email),
+		source, strings.TrimSpace(u.ExternalID), canonicalSlug, roleID, u.Disabled,
+		nowStr, nowStr, formatOptionalTime(u.LastLoginAt)); err != nil {
+		return domain.User{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.User{}, err
+	}
+	got, err := s.GetUserByID(ctx, newID)
+	if err != nil {
+		return domain.User{}, err
+	}
+	if got == nil {
+		return domain.User{}, domain.ErrNotFound
+	}
+	return *got, nil
+}
+
+func ensureOtherActiveAdminTx(ctx context.Context, tx *sql.Tx, excludeUserID string) error {
+	otherAdmins, err := countOtherActiveAdminsTx(ctx, tx, excludeUserID)
+	if err != nil {
+		return err
+	}
+	if otherAdmins == 0 {
+		return domain.ErrLastAdmin
+	}
+	return nil
+}
+
+// UpdateUserRoleAndStatus updates a user's role slug, role_id, and disabled flag while preventing
+// demotion/disabling of the last active admin and revoking active sessions when disabled.
+func (s *Store) UpdateUserRoleAndStatus(ctx context.Context, id, role string, disabled bool) (domain.User, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.User{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var curRole, curRoleID string
+	var curDisabled bool
+	if err := tx.QueryRowContext(ctx, `SELECT role, role_id, disabled FROM users WHERE id = $1`, id).Scan(&curRole, &curRoleID, &curDisabled); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.User{}, domain.ErrUserNotFound
+		}
+		return domain.User{}, err
+	}
+	targetRoleID, canonicalRole, err := resolveRoleBySlug(ctx, tx, role)
+	if err != nil {
+		return domain.User{}, err
+	}
+	curIsAdmin, err := roleHasUsersManageTx(ctx, tx, curRoleID, curRole)
+	if err != nil {
+		return domain.User{}, err
+	}
+	nextIsAdmin, err := roleHasUsersManageTx(ctx, tx, targetRoleID, canonicalRole)
+	if err != nil {
+		return domain.User{}, err
+	}
+	if curIsAdmin && !curDisabled && (!nextIsAdmin || disabled) {
+		if err := ensureOtherActiveAdminTx(ctx, tx, id); err != nil {
+			return domain.User{}, err
+		}
+	}
+	nowStr := formatTime(time.Now().UTC())
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET role=$1, role_id=$2, disabled=$3, updated_at=$4 WHERE id=$5`,
+		canonicalRole, targetRoleID, disabled, nowStr, id); err != nil {
+		return domain.User{}, err
+	}
+	if disabled {
+		if _, err := tx.ExecContext(ctx, `UPDATE auth_sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at = ''`, nowStr, id); err != nil {
+			return domain.User{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.User{}, err
 	}
 	u, err := s.GetUserByID(ctx, id)
 	if err != nil || u == nil {
@@ -270,16 +377,39 @@ func (s *Store) UpdateUserRoleAndStatus(ctx context.Context, id, role string, di
 	return *u, nil
 }
 
-// DeleteUser removes a user by ID.
+// DeleteUser removes a user by ID while preventing deletion of the last active administrator.
 func (s *Store) DeleteUser(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE id = $1`, id)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if aff, _ := res.RowsAffected(); aff == 0 {
+	defer func() { _ = tx.Rollback() }()
+
+	var curRole, curRoleID string
+	var curDisabled bool
+	err = tx.QueryRowContext(ctx, `SELECT role, role_id, disabled FROM users WHERE id = $1`, id).Scan(&curRole, &curRoleID, &curDisabled)
+	if errors.Is(err, sql.ErrNoRows) {
 		return domain.ErrUserNotFound
 	}
-	return nil
+	if err != nil {
+		return err
+	}
+	curIsAdmin, err := roleHasUsersManageTx(ctx, tx, curRoleID, curRole)
+	if err != nil {
+		return err
+	}
+	if curIsAdmin && !curDisabled {
+		if err := ensureOtherActiveAdminTx(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE cli_auth_requests SET approved_user_id = '' WHERE approved_user_id = $1`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = $1`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SaveUserGiteaOAuthToken persists encrypted upstream OAuth tokens for userID.
@@ -303,187 +433,5 @@ func (s *Store) GetUserGiteaOAuthToken(ctx context.Context, userID string) (stri
 // TouchUserLastLogin updates a user's last_login_at timestamp.
 func (s *Store) TouchUserLastLogin(ctx context.Context, userID string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE users SET last_login_at=$1 WHERE id=$2`, formatTime(at), userID)
-	return err
-}
-
-// CreateAuthSession inserts one refresh-token session row.
-func (s *Store) CreateAuthSession(ctx context.Context, sess domain.AuthSession) (domain.AuthSession, error) {
-	now := time.Now().UTC()
-	if strings.TrimSpace(sess.ID) == "" {
-		id, err := businessid.New()
-		if err != nil {
-			return domain.AuthSession{}, err
-		}
-		sess.ID = id
-	}
-	if sess.CreatedAt.IsZero() {
-		sess.CreatedAt = now
-	}
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO auth_sessions (id, family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at, expires_at, user_agent, ip, created_at, session_kind, client_name, role_cap, scopes_json, allowed_repos_json)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-		sess.ID, sess.FamilyID, sess.UserID, sess.TokenHash, sess.RotatedFromID,
-		formatOptionalTime(sess.ConsumedAt), formatOptionalTime(sess.RevokedAt), formatTime(sess.ExpiresAt),
-		sess.UserAgent, sess.IP, formatTime(sess.CreatedAt), sess.SessionKind, sess.ClientName, sess.RoleCap,
-		marshalJSONString(sess.Scopes, "[]"), marshalJSONString(sess.AllowedRepos, "[]"))
-	return sess, err
-}
-
-func scanAuthSession(scanner interface{ Scan(...any) error }) (domain.AuthSession, error) {
-	var sess domain.AuthSession
-	var consumed, revoked, expires, created, scopesRaw, reposRaw string
-	err := scanner.Scan(
-		&sess.ID, &sess.FamilyID, &sess.UserID, &sess.TokenHash, &sess.RotatedFromID,
-		&consumed, &revoked, &expires, &sess.UserAgent, &sess.IP, &created,
-		&sess.SessionKind, &sess.ClientName, &sess.RoleCap, &scopesRaw, &reposRaw,
-	)
-	if err != nil {
-		return domain.AuthSession{}, err
-	}
-	sess.ConsumedAt = parseOptionalTime(consumed)
-	sess.RevokedAt = parseOptionalTime(revoked)
-	sess.ExpiresAt = parseTime(expires)
-	sess.CreatedAt = parseTime(created)
-	sess.Scopes = unmarshalStringSlice(scopesRaw)
-	sess.AllowedRepos = unmarshalStringSlice(reposRaw)
-	return sess, nil
-}
-
-// FindAuthSessionByTokenHash fetches a session by SHA-256 token hash.
-func (s *Store) FindAuthSessionByTokenHash(ctx context.Context, tokenHash string) (*domain.AuthSession, error) {
-	row := s.db.QueryRowContext(ctx, `
-		SELECT id, family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at, expires_at, user_agent, ip, created_at, session_kind, client_name, role_cap, scopes_json, allowed_repos_json
-		FROM auth_sessions WHERE token_hash = $1`, tokenHash)
-	sess, err := scanAuthSession(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &sess, nil
-}
-
-// GetAuthSessionFamilyStatus inspects whether familyID has an active non-revoked session.
-func (s *Store) GetAuthSessionFamilyStatus(ctx context.Context, familyID string) (*domain.AuthSessionFamilyStatus, error) {
-	row := s.db.QueryRowContext(ctx, `
-		SELECT id, family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at, expires_at, user_agent, ip, created_at, session_kind, client_name, role_cap, scopes_json, allowed_repos_json
-		FROM auth_sessions WHERE family_id = $1 ORDER BY created_at DESC LIMIT 1`, familyID)
-	sess, err := scanAuthSession(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	now := time.Now().UTC()
-	return &domain.AuthSessionFamilyStatus{
-		FamilyID:     sess.FamilyID,
-		UserID:       sess.UserID,
-		Active:       sess.RevokedAt.IsZero() && sess.ExpiresAt.After(now),
-		SessionKind:  sess.SessionKind,
-		ClientName:   sess.ClientName,
-		RoleCap:      sess.RoleCap,
-		Scopes:       sess.Scopes,
-		AllowedRepos: sess.AllowedRepos,
-	}, nil
-}
-
-// RotateAuthSession atomically rotates a refresh session token with reuse detection.
-func (s *Store) RotateAuthSession(ctx context.Context, oldTokenHash, newTokenHash string, newExpiresAt time.Time, userAgent, ip string) (domain.AuthSession, string, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return domain.AuthSession{}, "", err
-	}
-	defer func() { _ = tx.Rollback() }()
-	row := tx.QueryRowContext(ctx, `
-		SELECT id, family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at, expires_at, user_agent, ip, created_at, session_kind, client_name, role_cap, scopes_json, allowed_repos_json
-		FROM auth_sessions WHERE token_hash = $1 FOR UPDATE`, oldTokenHash)
-	cur, err := scanAuthSession(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.AuthSession{}, "", domain.ErrUnauthorized
-	}
-	if err != nil {
-		return domain.AuthSession{}, "", err
-	}
-	now := time.Now().UTC()
-	if !cur.ConsumedAt.IsZero() || !cur.RevokedAt.IsZero() {
-		_, _ = tx.ExecContext(ctx, `UPDATE auth_sessions SET revoked_at = $1 WHERE family_id = $2 AND revoked_at = ''`, formatTime(now), cur.FamilyID)
-		_ = tx.Commit()
-		return domain.AuthSession{}, cur.FamilyID, domain.ErrTokenReused
-	}
-	if !cur.ExpiresAt.After(now) {
-		return domain.AuthSession{}, "", domain.ErrUnauthorized
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE auth_sessions SET consumed_at = $1 WHERE id = $2`, formatTime(now), cur.ID); err != nil {
-		return domain.AuthSession{}, "", err
-	}
-	newID, err := businessid.New()
-	if err != nil {
-		return domain.AuthSession{}, "", err
-	}
-	next := domain.AuthSession{
-		ID:            newID,
-		FamilyID:      cur.FamilyID,
-		UserID:        cur.UserID,
-		TokenHash:     newTokenHash,
-		RotatedFromID: cur.ID,
-		ExpiresAt:     newExpiresAt,
-		UserAgent:     userAgent,
-		IP:            ip,
-		CreatedAt:     now,
-		SessionKind:   cur.SessionKind,
-		ClientName:    cur.ClientName,
-		RoleCap:       cur.RoleCap,
-		Scopes:        cur.Scopes,
-		AllowedRepos:  cur.AllowedRepos,
-	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO auth_sessions (id, family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at, expires_at, user_agent, ip, created_at, session_kind, client_name, role_cap, scopes_json, allowed_repos_json)
-		VALUES ($1,$2,$3,$4,$5,'','',$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-		next.ID, next.FamilyID, next.UserID, next.TokenHash, next.RotatedFromID,
-		formatTime(next.ExpiresAt), next.UserAgent, next.IP, formatTime(next.CreatedAt),
-		next.SessionKind, next.ClientName, next.RoleCap, marshalJSONString(next.Scopes, "[]"), marshalJSONString(next.AllowedRepos, "[]")); err != nil {
-		return domain.AuthSession{}, "", err
-	}
-	if err := tx.Commit(); err != nil {
-		return domain.AuthSession{}, "", err
-	}
-	return next, "", nil
-}
-
-// RevokeAuthSessionFamily revokes all sessions belonging to familyID.
-func (s *Store) RevokeAuthSessionFamily(ctx context.Context, familyID string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE auth_sessions SET revoked_at = $1 WHERE family_id = $2 AND revoked_at = ''`, formatTime(time.Now().UTC()), familyID)
-	return err
-}
-
-// ListActiveAuthSessions lists non-consumed, non-revoked, unexpired sessions.
-func (s *Store) ListActiveAuthSessions(ctx context.Context, userID string) ([]domain.AuthSession, error) {
-	nowStr := formatTime(time.Now().UTC())
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at, expires_at, user_agent, ip, created_at, session_kind, client_name, role_cap, scopes_json, allowed_repos_json
-		FROM auth_sessions
-		WHERE consumed_at = '' AND revoked_at = '' AND expires_at > $1
-		  AND ($2 = '' OR user_id = $3)
-		ORDER BY created_at DESC`, nowStr, userID, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	out := make([]domain.AuthSession, 0)
-	for rows.Next() {
-		sess, err := scanAuthSession(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, sess)
-	}
-	return out, rows.Err()
-}
-
-// DeleteExpiredAuthSessions prunes expired auth sessions.
-func (s *Store) DeleteExpiredAuthSessions(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM auth_sessions WHERE expires_at < $1`, formatTime(before))
 	return err
 }

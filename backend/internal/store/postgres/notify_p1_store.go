@@ -76,36 +76,83 @@ func (s *Store) CreateNotificationChannel(ctx context.Context, ch domain.Notific
 		}
 		norm.ID = id
 	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.NotificationChannel{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM notification_channels WHERE lower(name) = lower($1)`, norm.Name).Scan(&exists); err != nil {
+		return domain.NotificationChannel{}, err
+	}
+	if exists > 0 {
+		return domain.NotificationChannel{}, domain.ErrNotificationChannelAlreadyExists
+	}
+
 	norm.CreatedAt = now
 	norm.UpdatedAt = now
-	_, err := s.db.ExecContext(ctx, `
+	norm.HasSecret = norm.Secret != ""
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO notification_channels (id, name, kind, enabled, target_url, secret, config_json, events_json, repo_patterns_json, created_at, updated_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
 		norm.ID, norm.Name, string(norm.Kind), norm.Enabled, norm.TargetURL, norm.Secret,
 		marshalJSONString(norm.Config, "{}"), marshalJSONString(norm.Events, "[]"), marshalJSONString(norm.RepoPatterns, "[]"),
-		formatTime(norm.CreatedAt), formatTime(norm.UpdatedAt))
-	return norm, err
+		formatTime(norm.CreatedAt), formatTime(norm.UpdatedAt)); err != nil {
+		return domain.NotificationChannel{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.NotificationChannel{}, err
+	}
+	return norm, nil
 }
 
 // UpdateNotificationChannel validates and updates an existing notification channel.
 func (s *Store) UpdateNotificationChannel(ctx context.Context, ch domain.NotificationChannel) (domain.NotificationChannel, error) {
 	norm := ch.Normalized()
+	if norm.ID == "" {
+		return domain.NotificationChannel{}, domain.ErrNotFound
+	}
 	if err := domain.ValidateNotificationChannel(norm); err != nil {
 		return domain.NotificationChannel{}, err
 	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.NotificationChannel{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var createdAtStr string
+	err = tx.QueryRowContext(ctx, `SELECT created_at FROM notification_channels WHERE id = $1`, norm.ID).Scan(&createdAtStr)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.NotificationChannel{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.NotificationChannel{}, err
+	}
+
+	var dup int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM notification_channels WHERE lower(name) = lower($1) AND id != $2`, norm.Name, norm.ID).Scan(&dup); err != nil {
+		return domain.NotificationChannel{}, err
+	}
+	if dup > 0 {
+		return domain.NotificationChannel{}, domain.ErrNotificationChannelAlreadyExists
+	}
+
+	norm.CreatedAt = parseTime(createdAtStr)
 	norm.UpdatedAt = time.Now().UTC()
-	res, err := s.db.ExecContext(ctx, `
+	norm.HasSecret = norm.Secret != ""
+	if _, err := tx.ExecContext(ctx, `
 		UPDATE notification_channels
 		SET name=$1, kind=$2, enabled=$3, target_url=$4, secret=$5, config_json=$6, events_json=$7, repo_patterns_json=$8, updated_at=$9
 		WHERE id=$10`,
 		norm.Name, string(norm.Kind), norm.Enabled, norm.TargetURL, norm.Secret,
 		marshalJSONString(norm.Config, "{}"), marshalJSONString(norm.Events, "[]"), marshalJSONString(norm.RepoPatterns, "[]"),
-		formatTime(norm.UpdatedAt), norm.ID)
-	if err != nil {
+		formatTime(norm.UpdatedAt), norm.ID); err != nil {
 		return domain.NotificationChannel{}, err
 	}
-	if aff, _ := res.RowsAffected(); aff == 0 {
-		return domain.NotificationChannel{}, domain.ErrNotFound
+	if err := tx.Commit(); err != nil {
+		return domain.NotificationChannel{}, err
 	}
 	return norm, nil
 }
@@ -135,32 +182,46 @@ func (s *Store) AppendNotificationDelivery(ctx context.Context, d domain.Notific
 	return err
 }
 
-// ListNotificationDeliveries returns filtered, paginated outbound delivery records.
+const notifyDeliveriesWhereSQL = `
+	WHERE ($1 = '' OR channel_id = $1)
+	  AND ($2 = '' OR lower(event) = lower($2))
+	  AND ($3 = '' OR lower(status) = lower($3))
+	  AND ($4 = '' OR ($5 AND lower(repo_full_name) = lower($4)) OR (NOT $5 AND strpos(lower(repo_full_name), lower($4)) > 0))
+	  AND ($6 = '' OR created_at >= $6)
+	  AND ($7 = '' OR created_at <= $7)`
+
+// ListNotificationDeliveries returns filtered, paginated outbound delivery records using SQL COUNT(1) and LIMIT/OFFSET.
 func (s *Store) ListNotificationDeliveries(ctx context.Context, filter domain.NotificationDeliveryFilter) ([]domain.NotificationDelivery, int, error) {
+	chID := strings.TrimSpace(filter.ChannelID)
+	ev := strings.ToLower(strings.TrimSpace(filter.Event))
+	st := strings.ToLower(strings.TrimSpace(filter.Status))
+	repo := strings.TrimSpace(filter.RepoFullName)
+	repoExact := strings.Contains(repo, "/")
 	sinceStr := formatOptionalTimePtr(filter.Since)
 	untilStr := formatOptionalTimePtr(filter.Until)
+
+	var total int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(1) FROM notification_deliveries `+notifyDeliveriesWhereSQL,
+		chID, ev, st, repo, repoExact, sinceStr, untilStr,
+	).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := normalizePageLimit(filter.Limit, 50, 200, false)
+	offset := max(filter.Offset, 0)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, channel_id, channel_name, channel_kind, event, repo_full_name, status, http_status, attempts, error_message, created_at
-		FROM notification_deliveries
-		WHERE ($1 = '' OR channel_id = $2)
-		  AND ($3 = '' OR event = $4)
-		  AND ($5 = '' OR status = $6)
-		  AND ($7 = '' OR lower(repo_full_name) = lower($8))
-		  AND ($9 = '' OR created_at >= $10)
-		  AND ($11 = '' OR created_at <= $12)
-		ORDER BY created_at DESC, id DESC`,
-		filter.ChannelID, filter.ChannelID,
-		filter.Event, filter.Event,
-		filter.Status, filter.Status,
-		filter.RepoFullName, filter.RepoFullName,
-		sinceStr, sinceStr,
-		untilStr, untilStr,
+		FROM notification_deliveries `+notifyDeliveriesWhereSQL+`
+		ORDER BY created_at DESC, id DESC
+		LIMIT $8 OFFSET $9`,
+		chID, ev, st, repo, repoExact, sinceStr, untilStr, limit, offset,
 	)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
-	all := make([]domain.NotificationDelivery, 0)
+	out := make([]domain.NotificationDelivery, 0)
 	for rows.Next() {
 		var d domain.NotificationDelivery
 		var kindStr, statusStr, createdStr string
@@ -170,19 +231,9 @@ func (s *Store) ListNotificationDeliveries(ctx context.Context, filter domain.No
 		d.ChannelKind = domain.NotificationChannelKind(kindStr)
 		d.Status = domain.NotificationDeliveryStatus(statusStr)
 		d.CreatedAt = parseTime(createdStr)
-		all = append(all, d)
+		out = append(out, d)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
-	total := len(all)
-	limit := filter.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	start := min(max(filter.Offset, 0), total)
-	end := min(start+limit, total)
-	return all[start:end], total, nil
+	return out, total, rows.Err()
 }
 
 // PruneNotificationDeliveries deletes notification deliveries older than before.

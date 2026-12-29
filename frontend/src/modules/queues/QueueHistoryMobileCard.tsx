@@ -138,7 +138,7 @@ export function QueueHistoryMobileCard({
             className="text-sm font-semibold text-[var(--app-fg)] line-clamp-2 min-w-0"
           />
         </div>
-        <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-[var(--app-fg-faint)] font-mono">
+        <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs text-[var(--app-fg-faint)] font-mono">
           <span className="break-all">{item.repo_full_name}</span>
           <span>· {shortSha(item.head_sha)}</span>
           {item.author && <span>· @{item.author}</span>}
@@ -155,21 +155,21 @@ export function QueueHistoryMobileCard({
 
       <div className="grid grid-cols-3 gap-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-2 text-xs">
         <div>
-          <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColDuration}</div>
+          <div className="text-xs text-[var(--app-fg-faint)]">{t.queues.historyColDuration}</div>
           <div className="font-semibold tabular-nums text-[var(--app-fg)]">{formatDuration(item.lead_time_sec)}</div>
           {(item.wait_time_sec != null || item.ci_time_sec != null) && (
-            <div className="text-[10px] text-[var(--app-fg-faint)] tabular-nums truncate">
+            <div className="text-xs text-[var(--app-fg-faint)] tabular-nums truncate">
               {t.queues.stageWaitShort} {formatDuration(item.wait_time_sec)} · {t.queues.stageCIShort}{' '}
               {formatDuration(item.ci_time_sec)}
             </div>
           )}
         </div>
         <div>
-          <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColUpdates}</div>
+          <div className="text-xs text-[var(--app-fg-faint)]">{t.queues.historyColUpdates}</div>
           <div className="font-semibold tabular-nums text-[var(--app-fg)]">{item.branch_update_count}</div>
         </div>
         <div>
-          <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColCompleted}</div>
+          <div className="text-xs text-[var(--app-fg-faint)]">{t.queues.historyColCompleted}</div>
           <time
             dateTime={item.completed_at}
             title={formatDateTime(item.completed_at, locale)}

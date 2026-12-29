@@ -216,7 +216,11 @@ func (e *Engine) tryStartSpeculativeSlotForBranch(
 	serialHead *domain.QueueItem,
 ) bool {
 	depth := eff.EffectiveSpeculativeDepth()
-	parent, ok := resolveSpeculativeTrainParent(branchBatches, serialHead, depth)
+	prRefFmt := forge.CapabilitiesOf(e.forge, e.forgeType).PRRefFormat
+	if strings.TrimSpace(prRefFmt) == "" {
+		prRefFmt = "refs/pull/%d/head"
+	}
+	parent, ok := resolveSpeculativeTrainParent(branchBatches, serialHead, depth, prRefFmt)
 	if !ok {
 		return false
 	}
@@ -276,7 +280,7 @@ func indexActiveSerialHeadsBySlot(items []domain.QueueItem) map[string]*domain.Q
 	return heads
 }
 
-func resolveSpeculativeTrainParent(branchBatches []domain.QueueBatch, serialHead *domain.QueueItem, depth int) (trainParentSpec, bool) {
+func resolveSpeculativeTrainParent(branchBatches []domain.QueueBatch, serialHead *domain.QueueItem, depth int, prRefFmt string) (trainParentSpec, bool) {
 	for _, b := range branchBatches {
 		if b.CandidateKind == domain.CandidateKindBisect {
 			return trainParentSpec{}, false
@@ -310,9 +314,12 @@ func resolveSpeculativeTrainParent(branchBatches []domain.QueueBatch, serialHead
 	if serialHead == nil || (serialHead.State != domain.StateWaitingCI && serialHead.State != domain.StateMerging) || serialHead.HeadSHA == "" || 1 >= depth {
 		return trainParentSpec{}, false
 	}
+	if strings.TrimSpace(prRefFmt) == "" {
+		prRefFmt = "refs/pull/%d/head"
+	}
 	return trainParentSpec{
 		parentSHA: serialHead.HeadSHA,
-		parentRef: fmt.Sprintf("refs/pull/%d/head", serialHead.PRNumber),
+		parentRef: fmt.Sprintf(prRefFmt, serialHead.PRNumber),
 		nextPos:   1,
 	}, true
 }

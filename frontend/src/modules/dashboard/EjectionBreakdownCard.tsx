@@ -152,7 +152,7 @@ export function EjectionBreakdownCard({
                   type="button"
                   data-action-layout="tile"
                   onClick={() => drillToCategory(item.category)}
-                  className="w-full text-left rounded-lg px-2.5 py-2 hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer space-y-1.5"
+                  className="w-full text-left rounded-lg px-2.5 py-2 hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer space-y-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
                 >
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="flex items-center gap-2 min-w-0 font-medium text-[var(--app-fg)]">

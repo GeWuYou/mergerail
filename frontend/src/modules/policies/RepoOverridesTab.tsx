@@ -6,29 +6,33 @@ import {
   AppListFilterToolbar,
   AppListPanel,
   AppTableColumnSettings,
-  Badge,
   Button,
   EmptyState,
   type AppDataTableSort,
-  type DataTableColumn,
 } from '@gewuyou/gkit-ui'
-import { FolderCog, Pencil, Plus, Trash2 } from 'lucide-react'
+import { FolderCog, Plus } from 'lucide-react'
 import { api, type RepoOverride } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
 import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
 import { exportRowsAsCsv, exportRowsAsJson, sortRowsByAccessor } from '@/lib/tableExport'
-import { formatRelativeTime, splitRepoPath } from '@/lib/utils'
+import { splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { PolicySimulatorDialog } from './PolicySimulatorDialog'
 import { RepoOverrideDrawer } from './RepoOverrideDrawer'
-import { RepoOverrideRow, RepoOverridesConfirmDialogs, type PendingBulkPauseOverrides } from './RepoOverrideRow'
+import {
+  buildRepoOverrideColumns,
+  RepoOverrideRow,
+  RepoOverridesConfirmDialogs,
+  type PendingBulkPauseOverrides,
+} from './RepoOverrideRow'
 import { useRepoOverrideForm } from './useRepoOverrideForm'
 
 export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boolean }) {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
+  const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
   const qc = useQueryClient()
   const {
@@ -101,6 +105,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
       })
       if (result.succeeded > 0) {
         setSelectedKeys([])
+        setSelectedRows([])
         invalidateAll()
       }
     },
@@ -187,105 +192,15 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
     [showToast, t.p1.exportedToast],
   )
 
-  const columns = useMemo<DataTableColumn<RepoOverride>[]>(
-    () => [
-      {
-        key: 'repo',
-        label: t.p1.policies.overrideColRepo,
-        pinned: true,
-        sortable: true,
-        cellClassName: 'font-mono text-xs font-semibold text-[var(--app-fg)]',
-        render: (ov) => ov.repo_full_name,
-      },
-      {
-        key: 'status',
-        label: t.p1.policies.overrideColStatus,
-        sortable: true,
-        render: (ov) => (
-          <div className="flex flex-wrap gap-1.5">
-            {ov.paused ? (
-              <Badge variant="warning" dot>
-                {t.status.paused}
-              </Badge>
-            ) : (
-              <Badge variant="success" dot>
-                {t.status.live}
-              </Badge>
-            )}
-            {ov.dry_run === true && <Badge variant="warning">{t.status.dryRun}</Badge>}
-            {ov.batch_enabled === true && <Badge variant="primary">{t.queues.batchBadge}</Badge>}
-          </div>
-        ),
-      },
-      {
-        key: 'summary',
-        label: t.p1.policies.overrideColSummary,
-        render: (ov) => (
-          <div className="flex flex-wrap gap-1 text-xs">
-            {ov.enrollment_mode && <Badge variant="info">{ov.enrollment_mode}</Badge>}
-            {ov.merge_method && <Badge variant="neutral">{ov.merge_method}</Badge>}
-            {ov.ci_timeout_min != null && <Badge variant="neutral">{ov.ci_timeout_min}m</Badge>}
-          </div>
-        ),
-      },
-      {
-        key: 'lanes',
-        label: t.p1.policies.overrideColLanes,
-        sortable: true,
-        render: (ov) => (
-          <div className="flex flex-wrap gap-1 text-xs">
-            {(ov.lanes?.length ?? 0) > 0 && (
-              <Badge variant="info" className="font-mono">
-                {ov.lanes!.length} lane(s)
-              </Badge>
-            )}
-            {(ov.freeze_windows?.length ?? 0) > 0 && (
-              <Badge variant="warning" className="font-mono">
-                {ov.freeze_windows!.length} freeze(s)
-              </Badge>
-            )}
-            {!(ov.lanes?.length || ov.freeze_windows?.length) && <span className="text-[var(--app-fg-faint)]">—</span>}
-          </div>
-        ),
-      },
-      {
-        key: 'updated',
-        label: t.p1.policies.overrideColUpdated,
-        sortable: true,
-        cellClassName: 'whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums',
-        render: (ov) => (ov.updated_at ? formatRelativeTime(ov.updated_at, locale) : '—'),
-      },
-      {
-        key: 'actions',
-        label: t.p1.policies.overrideColActions,
-        pinned: true,
-        align: 'right',
-        render: (ov) =>
-          canWritePolicies ? (
-            <div className="inline-flex items-center gap-1.5">
-              <Button type="button" size="sm" variant="outline" onClick={() => openEditDrawer(ov)}>
-                <Pencil className="h-3.5 w-3.5" />
-                <span>{t.policies.edit}</span>
-              </Button>
-              <Button
-                type="button"
-                size="iconSm"
-                variant="ghost"
-                aria-label={`${t.policies.delete} ${ov.repo_full_name}`}
-                onClick={() => {
-                  const parsed = splitRepoPath(ov.repo_full_name)
-                  if (parsed) setDeleteOvTarget(parsed)
-                }}
-              >
-                <Trash2 className="h-4 w-4 text-[var(--app-danger)]" />
-              </Button>
-            </div>
-          ) : (
-            <span className="text-xs text-[var(--app-fg-faint)]">—</span>
-          ),
-      },
-    ],
-    [canWritePolicies, locale, openEditDrawer, t],
+  const columns = useMemo(
+    () =>
+      buildRepoOverrideColumns({
+        locale,
+        canWritePolicies,
+        onEdit: openEditDrawer,
+        onDelete: setDeleteOvTarget,
+      }),
+    [canWritePolicies, locale, openEditDrawer],
   )
 
   const columnSettings = useTableColumnSettings('policy-repo-overrides', columns)
@@ -383,7 +298,10 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
       <AppFloatingBatchBar
         visible={canWritePolicies && selectedKeys.length > 0}
         selectionLabel={t.p1.bulkSelected.replace('{count}', String(selectedKeys.length))}
-        onClear={() => setSelectedKeys([])}
+        onClear={() => {
+          setSelectedKeys([])
+          setSelectedRows([])
+        }}
         clearLabel={t.p1.bulkClear}
         primaryAction={{
           label: t.p1.bulkPauseOverrides,

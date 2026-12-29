@@ -190,9 +190,17 @@ func TestPostgresStoreParityTokenAndWebhookDeliveries(t *testing.T) {
 				return []string{"id", "name", "user_id", "username", "role", "scopes_json", "allowed_repos_json", "token_prefix", "token_hash", "last_used_at", "expires_at", "revoked_at", "created_at"},
 					[][]driver.Value{{"tok-1", "ci", "u-1", "alice", "operator", `["queues.read"]`, `["org/a"]`, "mrk_1234", "h", "", "", "", nowStr}}, nil
 			case strings.Contains(query, "FROM webhook_deliveries"):
+				if strings.Contains(query, "SELECT COUNT(1)") {
+					return []string{"count"}, [][]driver.Value{{int64(1)}}, nil
+				}
+				if strings.Contains(query, "WHERE id = $1") {
+					return []string{"id", "delivery_id", "event", "event_type", "action", "repo_full_name", "outcome", "http_status", "duration_ms", "message", "payload_json", "replayed_at", "replayed_by", "created_at"},
+						[][]driver.Value{
+							{int64(2), "d2", "pull_request", "pull_request", "opened", "org/b", "accepted", int64(200), int64(5), "ok", `{}`, "", "", nowStr},
+						}, nil
+				}
 				return []string{"id", "delivery_id", "event", "event_type", "action", "repo_full_name", "outcome", "http_status", "duration_ms", "message", "payload_json", "replayed_at", "replayed_by", "created_at"},
 					[][]driver.Value{
-						{int64(2), "d2", "pull_request", "pull_request", "opened", "org/b", "accepted", int64(200), int64(5), "ok", `{}`, "", "", nowStr},
 						{int64(1), "d1", "pull_request", "pull_request", "opened", "org/a", "accepted", int64(200), int64(4), "ok", `{}`, "", "", nowStr},
 					}, nil
 			default:

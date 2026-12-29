@@ -139,3 +139,55 @@ func TestUpdatePullBranchAndMergePull422Distinction(t *testing.T) {
 		t.Fatalf("expected non-conflict error for benign 422 on merge endpoint, got %v", err)
 	}
 }
+
+func TestMergePullDeletesHeadBranchWhenRequestedForNonForkOnly(t *testing.T) {
+	var deletedRefs []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /repos/acme/app/pulls/10/merge", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"merged": true, "sha": "merged-sha-10"})
+	})
+	mux.HandleFunc("GET /repos/acme/app/pulls/10", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"number": 10, "state": "closed", "merged": true,
+			"base": map[string]any{"ref": "main", "sha": "base-sha", "repo": map[string]any{"full_name": "acme/app"}},
+			"head": map[string]any{"ref": "feat/clean-me", "sha": "head-sha", "repo": map[string]any{"full_name": "acme/app"}},
+		})
+	})
+	mux.HandleFunc("PUT /repos/acme/app/pulls/11/merge", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"merged": true, "sha": "merged-sha-11"})
+	})
+	mux.HandleFunc("GET /repos/acme/app/pulls/11", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"number": 11, "state": "closed", "merged": true,
+			"base": map[string]any{"ref": "main", "sha": "base-sha", "repo": map[string]any{"full_name": "acme/app"}},
+			"head": map[string]any{"ref": "feat/fork-branch", "sha": "head-sha", "repo": map[string]any{"full_name": "contrib/app"}},
+		})
+	})
+	mux.HandleFunc("DELETE /repos/acme/app/git/refs/{ref...}", func(w http.ResponseWriter, r *http.Request) {
+		deletedRefs = append(deletedRefs, r.URL.Path)
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	ctx := context.Background()
+	cli := NewClient(server.URL, "gh-tok", server.Client())
+
+	sha, err := cli.MergePull(ctx, "acme", "app", 10, forge.MergeOptions{Method: "merge", DeleteBranchAfterMerge: true})
+	if err != nil || sha != "merged-sha-10" {
+		t.Fatalf("MergePull #10 failed: sha=%q err=%v", sha, err)
+	}
+	if len(deletedRefs) != 1 || deletedRefs[0] != "/repos/acme/app/git/refs/heads/feat/clean-me" {
+		t.Fatalf("expected head branch deletion for same-repo PR #10, got %v", deletedRefs)
+	}
+
+	// Fork PR must NOT delete head branch in base repo.
+	sha, err = cli.MergePull(ctx, "acme", "app", 11, forge.MergeOptions{Method: "merge", DeleteBranchAfterMerge: true})
+	if err != nil || sha != "merged-sha-11" {
+		t.Fatalf("MergePull #11 failed: sha=%q err=%v", sha, err)
+	}
+	if len(deletedRefs) != 1 {
+		t.Fatalf("expected fork PR #11 not to delete branch, got %v", deletedRefs)
+	}
+}

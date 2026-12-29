@@ -93,7 +93,7 @@ func (s *Service) RotateAPIToken(ctx context.Context, actor Actor, id string) (d
 		return domain.APIToken{}, "", fmt.Errorf("%w: api token %s", domain.ErrNotFound, id)
 	}
 
-	canManageAny := Authorize(&actor, CapUsersManage) == nil
+	canManageAny := len(actor.AllowedRepos) == 0 && Authorize(&actor, CapUsersManage) == nil
 	if !canManageAny && existing.UserID != actor.UserID {
 		return domain.APIToken{}, "", fmt.Errorf("%w: cannot rotate another user's API token", domain.ErrForbidden)
 	}

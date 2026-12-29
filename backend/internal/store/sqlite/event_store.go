@@ -94,8 +94,9 @@ func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]dom
 	var rows *sql.Rows
 	var err error
 	if filter.CursorCreatedAt != "" && filter.CursorID != "" {
+		cursorTS := normalizeCursorTime(filter.CursorCreatedAt)
 		pageConds = append(pageConds, "(created_at < ? OR (created_at = ? AND id < ?))")
-		pageArgs = append(pageArgs, filter.CursorCreatedAt, filter.CursorCreatedAt, filter.CursorID, fetchLimit)
+		pageArgs = append(pageArgs, cursorTS, cursorTS, filter.CursorID, fetchLimit)
 		//nolint:gosec // G202: WHERE clause composed strictly from static parameterized predicates
 		rows, err = s.readDB.QueryContext(ctx, `
 			SELECT id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, message_key, message_params_json, details_json, created_at

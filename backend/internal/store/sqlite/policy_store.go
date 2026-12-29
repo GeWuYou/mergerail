@@ -245,15 +245,28 @@ func (s *Store) UpsertRepoOverride(ctx context.Context, override domain.RepoOver
 	if override.Paused {
 		pausedInt = 1
 	}
-	_, err = s.writeDB.ExecContext(ctx, `
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.RepoOverride{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM repo_overrides WHERE lower(repo_full_name) = lower(?) AND repo_full_name != ?`, override.RepoFullName, override.RepoFullName); err != nil {
+		return domain.RepoOverride{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO repo_overrides (repo_full_name, paused, override_json, updated_at)
 		VALUES (?, ?, ?, ?)
 		ON CONFLICT(repo_full_name) DO UPDATE SET
 			paused = excluded.paused,
 			override_json = excluded.override_json,
 			updated_at = excluded.updated_at`,
-		override.RepoFullName, pausedInt, string(raw), formatTime(now))
-	return override, err
+		override.RepoFullName, pausedInt, string(raw), formatTime(now)); err != nil {
+		return domain.RepoOverride{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.RepoOverride{}, err
+	}
+	return override, nil
 }
 
 // DeleteRepoOverride removes a per-repository policy override by full name.

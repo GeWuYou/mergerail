@@ -34,7 +34,8 @@ import { RepoOnboardingDialog } from './RepoOnboardingDialog'
 type RepoStatusFilter = 'all' | 'managed' | 'unprotected' | 'batch_pending'
 
 export function ReposPage() {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
+  const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -125,6 +126,7 @@ export function ReposPage() {
     },
     onSuccess: ({ mode, count }) => {
       setSelectedKeys([])
+      setSelectedRows([])
       const msg = mode === 'sync' ? t.p1.bulkSyncLabelsDone : t.p1.bulkEnableBatchDone
       showToast('success', msg.replace('{count}', String(count)))
       void qc.invalidateQueries({ queryKey: ['repos'] })
@@ -171,7 +173,6 @@ export function ReposPage() {
       }),
     [statusFiltered, sort],
   )
-
   const statusChips = useMemo(
     () => [
       { id: 'all', label: t.repos.filterAll.replace('{count}', String(filterCounts.all)) },
@@ -181,15 +182,12 @@ export function ReposPage() {
     ],
     [filterCounts, t.repos],
   )
-
   const managedCount = repos.filter((r) => r.managed).length
   const healthyCount = repos.filter((r) => !isRepoUnprotected(r)).length
-
   const openOnboarding = useCallback((fullName: string, trigger: HTMLButtonElement) => {
     onboardingTrigger.current = trigger
     setOnboardingTarget(fullName)
   }, [])
-
   const exportRepos = useCallback(
     (format: 'csv' | 'json', subset: readonly RepoDiagnostic[]) => {
       if (subset.length === 0) return
@@ -198,7 +196,6 @@ export function ReposPage() {
     },
     [showToast, t.p1.exportedToast],
   )
-
   const filterFields = useMemo<AdaptiveFilterField[]>(
     () =>
       poolFilterOptions.length > 1
@@ -382,7 +379,10 @@ export function ReposPage() {
       <AppFloatingBatchBar
         visible={selectedKeys.length > 0}
         selectionLabel={t.p1.bulkSelected.replace('{count}', String(selectedKeys.length))}
-        onClear={() => setSelectedKeys([])}
+        onClear={() => {
+          setSelectedKeys([])
+          setSelectedRows([])
+        }}
         clearLabel={t.p1.bulkClear}
         primaryAction={
           canWriteRepos

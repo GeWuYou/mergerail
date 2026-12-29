@@ -230,7 +230,7 @@ func (e *Engine) advanceParallelBisectBatch(
 		e.logger.Warn("fetch base branch for bisect batch failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return
 	}
-	if batch.State == domain.BatchMerging {
+	if batch.State == domain.BatchMerging && batch.BatchPRNumber > 0 {
 		if !e.reconcileMergingBatchPR(ctx, owner, repo, repoInfo, eff, batch, baseBranch, itemByPR) {
 			return
 		}

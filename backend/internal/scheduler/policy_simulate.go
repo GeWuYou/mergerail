@@ -132,7 +132,7 @@ func (e *Engine) evaluateSimulatedPulls(
 
 	for _, pr := range filteredPRs {
 		weight, prioLabel := eff.ResolvePriorityForPR(pr.LabelNames(), pr.Author)
-		ruleEval := e.evaluatePRPolicyRules(ctx, owner, repo, defaultBranch, eff, pr)
+		ruleEval, ruleErr := e.evaluatePRPolicyRules(ctx, owner, repo, defaultBranch, eff, pr)
 		if ruleEval.PriorityWeight != nil {
 			weight = *ruleEval.PriorityWeight
 		}
@@ -144,7 +144,14 @@ func (e *Engine) evaluateSimulatedPulls(
 		deps := depsByPR[pr.Number]
 		cycleReason, hasCycle := cycleReasons[pr.Number]
 
-		eligible, reason := e.simulatePREligibility(ctx, owner, repo, defaultBranch, eff, pr, ruleEval, &runsCache)
+		var eligible bool
+		var reason string
+		if ruleErr != nil {
+			eligible = false
+			reason = fmt.Sprintf("Held for retry: policy rule evaluation failed (%v)", ruleErr)
+		} else {
+			eligible, reason = e.simulatePREligibility(ctx, owner, repo, defaultBranch, eff, pr, ruleEval, &runsCache)
+		}
 		if hasCycle {
 			eligible = false
 			reason = cycleReason

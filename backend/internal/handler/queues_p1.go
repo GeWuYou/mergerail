@@ -11,6 +11,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/store"
 )
 
 // HoldQueueItem places a PR on hold and removes it from active queue scheduling.
@@ -154,4 +155,112 @@ func fromQuarantinedChecksDTO(src *[]generated.QuarantinedCheck) []domain.Quaran
 		out = append(out, item)
 	}
 	return out
+}
+
+func deriveQueueItemHoldState(it domain.QueueItem) (bool, string) {
+	msg := strings.TrimSpace(it.LastError)
+	if msg == "" {
+		return false, ""
+	}
+	lower := strings.ToLower(msg)
+	switch {
+	case strings.HasPrefix(lower, "placed on hold"),
+		strings.HasPrefix(lower, "held for retry"),
+		strings.HasPrefix(lower, "held:"):
+		return true, msg
+	default:
+		return false, ""
+	}
+}
+
+func (s *Server) resolveQueueItemHoldDiagnostics(ctx context.Context, item domain.QueueItem) (bool, string) {
+	held, reason := deriveQueueItemHoldState(item)
+	if s.store == nil {
+		return held, reason
+	}
+	events, _, err := s.store.ListEvents(ctx, store.EventFilter{
+		RepoFullName: item.RepoFullName,
+		PRNumber:     item.PRNumber,
+		Kind:         string(domain.QueueEventPRCommand),
+		Limit:        10,
+	})
+	if err != nil {
+		return held, reason
+	}
+	refTime := item.UpdatedAt
+	if !item.CompletedAt.IsZero() && item.CompletedAt.After(refTime) {
+		refTime = item.CompletedAt
+	}
+	for _, ev := range events {
+		if !refTime.IsZero() && ev.CreatedAt.Before(refTime) {
+			break
+		}
+		switch ev.MessageKey {
+		case "event_msg.pr_command_unhold":
+			return false, ""
+		case "event_msg.pr_command_hold":
+			if strings.TrimSpace(ev.Message) != "" {
+				return true, strings.TrimSpace(ev.Message)
+			}
+			return true, reason
+		}
+	}
+	return held, reason
+}
+
+func (s *Server) toQueueItemDTO(it domain.QueueItem, ciTimeoutMin int) generated.QueueItem {
+	deps := append([]int(nil), it.DependsOn...)
+	if deps == nil {
+		deps = []int{}
+	}
+	entered := it.StateEnteredAt
+	var ejectCat *generated.EjectCategory
+	if it.EjectCategory != "" {
+		c := generated.EjectCategory(it.EjectCategory)
+		ejectCat = &c
+	}
+	var autoResolveCount *int
+	if it.AutoResolveCount > 0 {
+		autoResolveCount = intPtr(it.AutoResolveCount)
+	}
+	held, holdReason := deriveQueueItemHoldState(it)
+	return generated.QueueItem{
+		ID:                  it.ID,
+		RepoFullName:        it.RepoFullName,
+		PrNumber:            it.PRNumber,
+		BaseBranch:          it.BaseBranch,
+		Lane:                strPtrOrNil(it.Lane),
+		HeadBranch:          it.HeadBranch,
+		HeadSha:             it.HeadSHA,
+		BaseSha:             strPtrOrNil(it.BaseSHA),
+		Title:               it.Title,
+		Author:              strPtrOrNil(it.Author),
+		HTMLURL:             strPtrOrNil(s.rewritePublicURL(it.HTMLURL)),
+		State:               generated.QueueState(it.State),
+		PriorityWeight:      it.PriorityWeight,
+		PriorityLabel:       strPtrOrNil(it.PriorityLabel),
+		DependsOn:           &deps,
+		AuthorPushCount:     intPtr(it.AuthorPushCount),
+		ConflictCheckCount:  intPtr(it.ConflictCheckCount),
+		AutoResolveCount:    autoResolveCount,
+		BranchUpdateCount:   intPtr(it.BranchUpdateCount),
+		BatchID:             strPtrOrNil(it.BatchID),
+		ForceSerial:         boolPtr(it.ForceSerial),
+		EjectCategory:       ejectCat,
+		CiTimeoutMin:        intPtr(ciTimeoutMin),
+		LastError:           strPtrOrNil(it.LastError),
+		LastErrorKey:        strPtrOrNil(it.LastErrorKey),
+		LastErrorParams:     localizedParamsPtr(it.LastErrorParams),
+		LastCiSummary:       strPtrOrNil(it.LastCISummary),
+		LastCiSummaryKey:    strPtrOrNil(it.LastCISummaryKey),
+		LastCiSummaryParams: localizedParamsPtr(it.LastCISummaryParams),
+		LastCiURL:           strPtrOrNil(s.rewritePublicURL(it.LastCIURL)),
+		EnqueuedAt:          it.EnqueuedAt,
+		PromotedAt:          timePtrOrNil(it.PromotedAt),
+		CiStartedAt:         timePtrOrNil(it.CIStartedAt),
+		StateEnteredAt:      &entered,
+		UpdatedAt:           it.UpdatedAt,
+		Held:                boolPtr(held),
+		HoldReason:          strPtrOrNil(holdReason),
+	}
 }
