@@ -1,7 +1,9 @@
 package auth
 
 import (
+	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -26,6 +28,9 @@ const (
 	defaultWebAuthnRPName   = "MergeRail"
 	defaultPasskeyLabelName = "Passkey"
 )
+
+// ErrPasskeyChallengeExpired reports that a passkey login ceremony challenge was missing, already consumed, or expired.
+var ErrPasskeyChallengeExpired = fmt.Errorf("%w: passkey login challenge expired", domain.ErrUnauthorized)
 
 type passkeyChallengeEntry struct {
 	kind      string
@@ -108,13 +113,52 @@ func (s *Service) PasskeyAvailable(ctx context.Context) bool {
 type webauthnUser struct {
 	user        domain.User
 	credentials []webauthn.Credential
+	userHandle  []byte
 }
 
 func passkeyUserHandle(userID string) []byte {
 	return []byte("mr:uid:" + userID)
 }
 
+func isLegacyNumericPasskeyUserHandle(raw []byte) bool {
+	const prefix = "mr:uid:"
+	if !bytes.HasPrefix(raw, []byte(prefix)) {
+		return false
+	}
+	suffix := raw[len(prefix):]
+	if len(suffix) == 0 || len(suffix) > 20 || suffix[0] < '1' || suffix[0] > '9' {
+		return false
+	}
+	for _, b := range suffix[1:] {
+		if b < '0' || b > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func resolveVerifiedPasskeyUserHandle(pk domain.PasskeyCredential, incoming []byte) ([]byte, bool) {
+	if strings.TrimSpace(pk.UserHandle) != "" {
+		expected := []byte(pk.UserHandle)
+		if len(incoming) == 0 || subtle.ConstantTimeCompare(incoming, expected) == 1 {
+			return expected, true
+		}
+		return nil, false
+	}
+	current := passkeyUserHandle(pk.UserID)
+	if len(incoming) == 0 || subtle.ConstantTimeCompare(incoming, current) == 1 {
+		return current, true
+	}
+	if isLegacyNumericPasskeyUserHandle(incoming) {
+		return append([]byte(nil), incoming...), true
+	}
+	return nil, false
+}
+
 func (u webauthnUser) WebAuthnID() []byte {
+	if len(u.userHandle) > 0 {
+		return u.userHandle
+	}
 	return passkeyUserHandle(u.user.ID)
 }
 

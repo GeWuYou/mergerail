@@ -271,13 +271,16 @@ func TestPasskeyCRUDAndOwnershipIsolation(t *testing.T) {
 		t.Fatalf("RenamePasskey: %+v err=%v", renamed, err)
 	}
 
-	// Usage update records sign_count and last_used_at.
+	// Usage update records sign_count, last_used_at, and write-once user_handle.
 	usedAt := time.Now().UTC().Truncate(time.Second)
-	if err := st.UpdatePasskeyUsage(ctx, pk.ID, 7, true, true, false, `{"updated":true}`, usedAt); err != nil {
+	if err := st.UpdatePasskeyUsage(ctx, pk.ID, 7, true, true, false, `{"updated":true}`, "mr:uid:1", usedAt); err != nil {
 		t.Fatalf("UpdatePasskeyUsage: %v", err)
 	}
+	if err := st.UpdatePasskeyUsage(ctx, pk.ID, 8, true, true, false, `{"updated":true}`, "mr:uid:999", usedAt); err != nil {
+		t.Fatalf("UpdatePasskeyUsage second: %v", err)
+	}
 	all, err := st.ListPasskeys(ctx, "")
-	if err != nil || len(all) != 1 || all[0].SignCount != 7 || all[0].LastUsedAt == nil {
+	if err != nil || len(all) != 1 || all[0].SignCount != 8 || all[0].LastUsedAt == nil || all[0].UserHandle != "mr:uid:1" {
 		t.Fatalf("ListPasskeys after usage update: %+v err=%v", all, err)
 	}
 

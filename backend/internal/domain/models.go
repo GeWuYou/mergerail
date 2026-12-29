@@ -447,6 +447,7 @@ type APIToken struct {
 type PasskeyCredential struct {
 	ID              string     `json:"id"`
 	UserID          string     `json:"user_id"`
+	UserHandle      string     `json:"-"`
 	Username        string     `json:"username,omitempty"`
 	Name            string     `json:"name"`
 	CredentialID    string     `json:"credential_id"`

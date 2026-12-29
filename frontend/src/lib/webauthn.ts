@@ -1,3 +1,5 @@
+import { ApiError, resolveApiErrorMessage } from '@/api/clientError'
+
 export type WebAuthnJSON = Record<string, unknown>
 
 export function isPasskeySupported(): boolean {
@@ -156,7 +158,11 @@ export interface PasskeyErrorLabels {
   passkeyFailed: string
 }
 
-export function formatWebAuthnError(err: unknown, labels: PasskeyErrorLabels): string {
+export function formatWebAuthnError(
+  err: unknown,
+  labels: PasskeyErrorLabels,
+  apiErrors?: Readonly<Record<string, string>>,
+): string {
   if (err && typeof err === 'object' && 'name' in err) {
     const name = String((err as { name?: unknown }).name)
     if (name === 'NotAllowedError' || name === 'AbortError') {
@@ -168,6 +174,15 @@ export function formatWebAuthnError(err: unknown, labels: PasskeyErrorLabels): s
     if (name === 'SecurityError') {
       return labels.passkeyInsecureContext
     }
+  }
+  if (err instanceof ApiError) {
+    if (err.code === 'unauthorized') {
+      return labels.passkeyFailed
+    }
+    if (apiErrors) {
+      return resolveApiErrorMessage(err, apiErrors)
+    }
+    return labels.passkeyFailed
   }
   if (err instanceof Error && err.message) {
     return err.message

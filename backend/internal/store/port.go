@@ -204,7 +204,7 @@ type Store interface {
 	GetPasskeyByCredentialID(ctx context.Context, credentialID string) (*domain.PasskeyCredential, error)
 	ListPasskeys(ctx context.Context, userID string) ([]domain.PasskeyCredential, error)
 	CountPasskeys(ctx context.Context) (int, error)
-	UpdatePasskeyUsage(ctx context.Context, id string, signCount uint32, backupEligible, backupState, cloneWarning bool, credentialJSON string, usedAt time.Time) error
+	UpdatePasskeyUsage(ctx context.Context, id string, signCount uint32, backupEligible, backupState, cloneWarning bool, credentialJSON, userHandle string, usedAt time.Time) error
 	RenamePasskey(ctx context.Context, id string, ownerUserID string, allowAny bool, name string) (domain.PasskeyCredential, error)
 	DeletePasskey(ctx context.Context, id string, ownerUserID string, allowAny bool) error
 

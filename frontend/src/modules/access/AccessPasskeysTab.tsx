@@ -49,7 +49,7 @@ export function AccessPasskeysTab({ passkeys, isLoading, isError, onRetry }: Acc
       void qc.invalidateQueries({ queryKey: ['access-passkeys'] })
       void qc.invalidateQueries({ queryKey: ['auth'] })
     },
-    onError: (e: unknown) => showToast('error', formatWebAuthnError(e, t.auth)),
+    onError: (e: unknown) => showToast('error', formatWebAuthnError(e, t.auth, t.apiErrors)),
   })
 
   const renamePasskeyMut = useMutation({
