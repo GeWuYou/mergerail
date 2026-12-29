@@ -59,16 +59,24 @@ export function WorkspaceTabBar({ allowedRouteIds, liveQueueCount }: WorkspaceTa
 
   const handleCloseOthers = useCallback(
     (id: string) => {
-      closeOtherTabs(id as ConsoleRouteId)
+      const remaining = closeOtherTabs(id as ConsoleRouteId)
+      if (activeRouteId && !remaining.some((tab) => tab.id === activeRouteId)) {
+        const target = remaining.find((tab) => tab.id === id) ?? remaining[0]
+        if (target) navigate(tabUrl(target))
+      }
     },
-    [closeOtherTabs],
+    [closeOtherTabs, activeRouteId, navigate],
   )
 
   const handleCloseRight = useCallback(
     (id: string) => {
-      closeRightTabs(id as ConsoleRouteId)
+      const remaining = closeRightTabs(id as ConsoleRouteId)
+      if (activeRouteId && !remaining.some((tab) => tab.id === activeRouteId)) {
+        const target = remaining.find((tab) => tab.id === id) ?? remaining[remaining.length - 1]
+        if (target) navigate(tabUrl(target))
+      }
     },
-    [closeRightTabs],
+    [closeRightTabs, activeRouteId, navigate],
   )
 
   const handleCloseAll = useCallback(() => {

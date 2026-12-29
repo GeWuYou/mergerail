@@ -16,11 +16,18 @@ import (
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
-func deliverSMTP(ctx context.Context, ch domain.NotificationChannel, payload Payload, retryBaseDelay time.Duration) channelDeliveryResult {
+func deliverSMTP(
+	ctx context.Context,
+	ch domain.NotificationChannel,
+	payload Payload,
+	retryBaseDelay time.Duration,
+	allowlist *hostAllowlist,
+	tlsBaseCfg *tls.Config,
+) channelDeliveryResult {
 	start := time.Now()
 	norm := ch.Normalized()
 
-	host, _, err := net.SplitHostPort(norm.TargetURL)
+	host, port, err := net.SplitHostPort(norm.TargetURL)
 	if err != nil || strings.TrimSpace(host) == "" {
 		return channelDeliveryResult{
 			OK:        false,
@@ -30,8 +37,8 @@ func deliverSMTP(ctx context.Context, ch domain.NotificationChannel, payload Pay
 			Err:       fmt.Errorf("%w: smtp target_url must be host:port", domain.ErrInvalidPolicy),
 		}
 	}
-	if ip, parseErr := netip.ParseAddr(host); parseErr == nil && isBlockedTargetAddr(ip) {
-		blocked := fmt.Errorf("%w: link-local or metadata IP %s", errBlockedWebhookTarget, ip)
+	if ip, parseErr := netip.ParseAddr(host); parseErr == nil && isBlockedTarget(host, ip, allowlist) {
+		blocked := fmt.Errorf("%w: blocked target IP %s", errBlockedWebhookTarget, ip)
 		return channelDeliveryResult{
 			OK:        false,
 			Attempts:  1,
@@ -86,7 +93,7 @@ func deliverSMTP(ctx context.Context, ch domain.NotificationChannel, payload Pay
 
 	var last channelDeliveryResult
 	for attempt := range defaultMaxAttempts {
-		res, retryable := deliverSMTPAttempt(ctx, norm, host, fromAddr.Address, rcptAddrs, msg, start, attempt+1)
+		res, retryable := deliverSMTPAttempt(ctx, norm, host, port, fromAddr.Address, rcptAddrs, msg, start, attempt+1, allowlist, tlsBaseCfg)
 		if res.OK || !retryable || attempt == defaultMaxAttempts-1 || ctx.Err() != nil {
 			return res
 		}
@@ -108,20 +115,20 @@ func deliverSMTPAttempt(
 	ctx context.Context,
 	ch domain.NotificationChannel,
 	host string,
+	port string,
 	fromAddr string,
 	rcptAddrs []string,
 	msg []byte,
 	start time.Time,
 	attemptNum int,
+	allowlist *hostAllowlist,
+	tlsBaseCfg *tls.Config,
 ) (channelDeliveryResult, bool) {
 	reqCtx, cancel := context.WithTimeout(ctx, defaultHTTPTimeout)
 	defer cancel()
 
-	dialer := &net.Dialer{
-		Timeout:   3 * time.Second,
-		KeepAlive: 30 * time.Second,
-	}
-	conn, err := safeDialContext(dialer)(reqCtx, "tcp", ch.TargetURL)
+	implicitTLS := shouldUseImplicitTLS(port, ch.Config)
+	conn, err := dialSMTPConn(reqCtx, host, port, implicitTLS, allowlist, tlsBaseCfg)
 	if err != nil {
 		retryable := !errors.Is(err, errBlockedWebhookTarget) && ctx.Err() == nil
 		return channelDeliveryResult{
@@ -143,8 +150,10 @@ func deliverSMTPAttempt(
 	}
 	defer func() { _ = client.Close() }()
 
-	if err := negotiateSMTPStartTLS(client, ch.Config, host); err != nil {
-		return smtpErrorResult(ctx, err, start, attemptNum)
+	if !implicitTLS {
+		if err := negotiateSMTPStartTLS(client, ch.Config, host, tlsBaseCfg); err != nil {
+			return smtpErrorResult(ctx, err, start, attemptNum)
+		}
 	}
 	if err := authenticateSMTP(client, ch, host); err != nil {
 		return smtpErrorResult(ctx, err, start, attemptNum)
@@ -161,7 +170,84 @@ func deliverSMTPAttempt(
 	}, false
 }
 
-func negotiateSMTPStartTLS(client *smtp.Client, cfg map[string]any, host string) error {
+func shouldUseImplicitTLS(port string, cfg map[string]any) bool {
+	if mode := strings.ToLower(extractStringConfig(cfg, "tls_mode")); mode != "" {
+		switch mode {
+		case "implicit", "smtps", "tls":
+			return true
+		case "starttls", "none", "plain":
+			return false
+		}
+	}
+	if cfg != nil {
+		for _, key := range []string{"implicit_tls", "tls"} {
+			if raw, ok := cfg[key]; ok {
+				if b, isBool := raw.(bool); isBool {
+					return b
+				}
+			}
+		}
+	}
+	return strings.TrimSpace(port) == "465"
+}
+
+func buildSMTPTLSConfig(host string, base *tls.Config) *tls.Config {
+	var cfg *tls.Config
+	if base != nil {
+		cfg = base.Clone()
+	} else {
+		cfg = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+	if cfg.ServerName == "" {
+		cfg.ServerName = host
+	}
+	if cfg.MinVersion < tls.VersionTLS12 {
+		cfg.MinVersion = tls.VersionTLS12
+	}
+	return cfg
+}
+
+func dialSMTPConn(
+	ctx context.Context,
+	host string,
+	port string,
+	implicitTLS bool,
+	allowlist *hostAllowlist,
+	tlsBaseCfg *tls.Config,
+) (net.Conn, error) {
+	ips, err := resolveSafeTargetAddrs(ctx, host, allowlist)
+	if err != nil {
+		return nil, err
+	}
+	dialer := &net.Dialer{
+		Timeout:   3 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		dialer.Deadline = deadline
+	}
+	if !implicitTLS {
+		return dialResolvedIPs(ctx, dialer, "tcp", port, ips)
+	}
+	tlsDialer := &tls.Dialer{
+		NetDialer: dialer,
+		Config:    buildSMTPTLSConfig(host, tlsBaseCfg),
+	}
+	var lastErr error
+	for _, ip := range ips {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		conn, dialErr := tlsDialer.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), port))
+		if dialErr == nil {
+			return conn, nil
+		}
+		lastErr = dialErr
+	}
+	return nil, lastErr
+}
+
+func negotiateSMTPStartTLS(client *smtp.Client, cfg map[string]any, host string, tlsBaseCfg *tls.Config) error {
 	raw, hasExplicit := cfg["starttls"]
 	explicitBool, isBool := raw.(bool)
 	if hasExplicit && isBool && !explicitBool {
@@ -174,10 +260,7 @@ func negotiateSMTPStartTLS(client *smtp.Client, cfg map[string]any, host string)
 		}
 		return nil
 	}
-	return client.StartTLS(&tls.Config{
-		ServerName: host,
-		MinVersion: tls.VersionTLS12,
-	})
+	return client.StartTLS(buildSMTPTLSConfig(host, tlsBaseCfg))
 }
 
 func authenticateSMTP(client *smtp.Client, ch domain.NotificationChannel, host string) error {

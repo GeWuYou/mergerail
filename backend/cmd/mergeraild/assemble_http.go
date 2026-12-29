@@ -47,6 +47,9 @@ func assembleHTTP(
 			rtBroker.Publish(realtime.TopicOverview, realtime.TopicAnalytics)
 		})
 	}
+	if err := auth.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		return nil, nil, fmt.Errorf("configure trusted proxies: %w", err)
+	}
 	authSvc, err := assembleAuthService(cfg, st, settingsMgr, logger)
 	if err != nil {
 		return nil, nil, err
@@ -66,6 +69,8 @@ func assembleHTTP(
 			EnvPRStatusRepos: cfg.PRStatusRepos,
 		})
 	wh := webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger).
+		WithForgeType(cfg.ForgeType).
+		WithAllowUnsigned(cfg.AllowUnsignedWebhooks).
 		WithContext(ctx).
 		WithRecorder(st).
 		WithEventNotifier(notifier).

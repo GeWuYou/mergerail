@@ -252,9 +252,68 @@ func TestBotBatchIsolation(t *testing.T) {
 			makeItem(2, "renovate[bot]", 90, 1),
 			makeItem(3, "bob", 50, 2),
 		}
-		eligible := eng.selectEligibleTrainCandidates(eff, "acme/app", "main", "parent-sha", queued, 3)
+		eligible := eng.selectEligibleTrainCandidates(eff, "acme/app", "main", "", "parent-sha", queued, 3)
 		if len(eligible) != 2 || eligible[0].PRNumber != 1 || eligible[1].PRNumber != 3 {
 			t.Fatalf("expected train candidates [1, 3], got %+v", eligible)
 		}
 	})
+}
+
+func TestAutoReadySkipFailedCI_FiltersStrictlyByRequiredChecks(t *testing.T) {
+	for _, mode := range []string{"branch_protection", "explicit"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := context.Background()
+			eng, st, ff := newHygieneTestEnv(t, func(gp *domain.GlobalPolicy) {
+				gp.AutoReadySkipFailedCI = true
+				gp.RequiredChecksMode = mode
+				if mode == "explicit" {
+					gp.ExplicitRequiredChecks = []string{"CI / test"}
+				}
+			})
+			ff.protections["acme/app"] = []forge.BranchProtection{{
+				RuleName:            "main",
+				EnableStatusCheck:   true,
+				StatusCheckContexts: []string{"CI / test"},
+			}}
+
+			// PR #1: required check passes, advisory/non-required status AND optional workflow FAIL -> MUST still enroll!
+			ff.addPR("acme/app", forge.PullRequest{
+				Number: 1, State: "open", Title: "Advisory fail only", Author: "alice",
+				BaseBranch: "main", HeadBranch: "pr-1", HeadSHA: "sha-advisory-fail", Mergeable: true,
+			})
+			ff.statuses["acme/app:sha-advisory-fail"] = forge.CombinedStatus{
+				State: "failure",
+				Statuses: []forge.CommitStatus{
+					{Context: "CI / test", Status: "success", TargetURL: "https://forge.example/acme/app/actions/runs/10/jobs/101"},
+					{Context: "Optional Docs / lint", Status: "failure", TargetURL: "https://forge.example/acme/app/actions/runs/20/jobs/201"},
+				},
+			}
+			ff.runs["acme/app"] = append(ff.runs["acme/app"],
+				forge.ActionRun{ID: 10, RunNumber: 1, Path: ".gitea/workflows/ci.yml", Event: "pull_request", Status: "completed", Conclusion: "success", HeadSHA: "sha-advisory-fail", HTMLURL: "https://forge.example/acme/app/actions/runs/10"},
+				forge.ActionRun{ID: 20, RunNumber: 2, Path: ".gitea/workflows/docs.yml", Event: "pull_request", Status: "completed", Conclusion: "failure", HeadSHA: "sha-advisory-fail", HTMLURL: "https://forge.example/acme/app/actions/runs/20"},
+			)
+
+			// PR #2: required check itself fails -> MUST be skipped!
+			ff.addPR("acme/app", forge.PullRequest{
+				Number: 2, State: "open", Title: "Required fail", Author: "alice",
+				BaseBranch: "main", HeadBranch: "pr-2", HeadSHA: "sha-req-fail", Mergeable: true,
+			})
+			ff.statuses["acme/app:sha-req-fail"] = forge.CombinedStatus{
+				State: "failure",
+				Statuses: []forge.CommitStatus{
+					{Context: "CI / test", Status: "failure", TargetURL: "https://forge.example/acme/app/actions/runs/30/jobs/301"},
+				},
+			}
+
+			if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+				t.Fatalf("reconcile: %v", err)
+			}
+			if it1, _ := st.GetOpenQueueItem(ctx, "acme/app", 1); it1 == nil {
+				t.Fatal("expected PR #1 with only non-required/advisory CI failures to be enrolled")
+			}
+			if it2, _ := st.GetOpenQueueItem(ctx, "acme/app", 2); it2 != nil {
+				t.Fatalf("expected PR #2 with failing required check to be skipped, got %+v", it2)
+			}
+		})
+	}
 }

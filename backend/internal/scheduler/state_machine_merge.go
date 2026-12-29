@@ -286,7 +286,7 @@ func (e *Engine) finishSerialMerge(ctx context.Context, owner, repo string, eff 
 		"event_msg.merged", map[string]string{"pr": strconv.Itoa(item.PRNumber), "sha": shortSHA(mergeSHA)}) {
 		return
 	}
-	e.promoteSpeculativeTrain(ctx, owner, repo, item.BaseBranch, mergeSHA, nil)
+	e.promoteSpeculativeTrain(ctx, owner, repo, item.BaseBranch, item.Lane, mergeSHA, nil)
 	remaining, err := e.store.ListOpenQueueItemsByRepo(ctx, item.RepoFullName)
 	if err == nil && len(remaining) > 0 {
 		if !eff.DryRun && eff.CancelSupersededMainCI && mergeSHA != "" {
@@ -334,7 +334,7 @@ func (e *Engine) ejectWithPreparedError(ctx context.Context, owner, repo string,
 		return false
 	}
 	if wasActiveSerial {
-		e.abortSpeculativeDescendants(ctx, owner, repo, item.BaseBranch, 0, nil,
+		e.abortSpeculativeDescendants(ctx, owner, repo, item.BaseBranch, item.Lane, 0, nil,
 			fmt.Sprintf("Predecessor PR #%d ejected; rebuilding speculative train", item.PRNumber))
 	}
 	e.notify(
@@ -361,7 +361,7 @@ func (e *Engine) removeItem(ctx context.Context, item domain.QueueItem, reason s
 	if wasActive {
 		if owner, repo, ok := splitRepoFullName(item.RepoFullName); ok {
 			if wasActiveSerial {
-				e.abortSpeculativeDescendants(ctx, owner, repo, item.BaseBranch, 0, nil,
+				e.abortSpeculativeDescendants(ctx, owner, repo, item.BaseBranch, item.Lane, 0, nil,
 					fmt.Sprintf("Predecessor PR #%d removed; rebuilding speculative train", item.PRNumber))
 			}
 			e.NotifyRepo(owner, repo)

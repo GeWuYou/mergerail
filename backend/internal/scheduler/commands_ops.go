@@ -115,6 +115,8 @@ func (e *Engine) ManualUnhold(ctx context.Context, owner, repo string, prNumber 
 
 // ManualDequeue cleanly removes an open PR from the merge queue and removes its
 // queue enrollment label without stamping the failed label or posting an ejection error.
+// In auto_ready enrollment mode, it also applies the configured hold label so the next
+// reconciliation does not immediately re-enqueue the manually dequeued PR.
 func (e *Engine) ManualDequeue(ctx context.Context, owner, repo string, prNumber int, reason string) error {
 	fullName := owner + "/" + repo
 	mu := e.repoMutex(fullName)
@@ -135,10 +137,37 @@ func (e *Engine) ManualDequeue(ctx context.Context, owner, repo string, prNumber
 		reason = "Dequeued via PR command"
 	}
 	eff := e.policy.Effective(ctx, owner, repo, item.BaseBranch)
-	if !eff.DryRun && eff.Labels.Queue != "" {
-		e.removeLabelByName(ctx, owner, repo, prNumber, eff.Labels.Queue)
+	if !eff.DryRun {
+		if eff.Labels.Queue != "" {
+			e.removeLabelByName(ctx, owner, repo, prNumber, eff.Labels.Queue)
+		}
+		if eff.EffectiveEnrollmentMode() == "auto_ready" {
+			if err := e.applyDequeueHoldLabel(ctx, owner, repo, prNumber, eff); err != nil {
+				return err
+			}
+		}
 	}
 	e.removeItem(ctx, *item, reason)
+	return nil
+}
+
+func (e *Engine) applyDequeueHoldLabel(ctx context.Context, owner, repo string, prNumber int, eff domain.EffectivePolicy) error {
+	holdLabel := resolveHoldLabelName(eff)
+	if holdLabel == "" {
+		return nil
+	}
+	if pr, err := e.forge.GetPull(ctx, owner, repo, prNumber); err == nil {
+		if _, held := eff.HasHoldLabel(pr.LabelNames()); held {
+			return nil
+		}
+	}
+	labelID := e.ensureLabelID(ctx, owner, repo, holdLabel, "#fbca04", "Hold pull request from automated merge queue")
+	if labelID <= 0 {
+		return nil
+	}
+	if err := e.forge.AddIssueLabels(ctx, owner, repo, prNumber, []int64{labelID}); err != nil {
+		return fmt.Errorf("add hold label %q on dequeue: %w", holdLabel, err)
+	}
 	return nil
 }
 

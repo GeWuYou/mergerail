@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useCopyWithFeedback } from '@gewuyou/gkit-ui'
 import { Check, Copy, Lock, ShieldCheck } from 'lucide-react'
 import { api, type SecurityAuditCategory, type SecurityAuditLog, type SecurityAuditResult } from '@/api/client'
 import {
@@ -12,7 +13,7 @@ import {
   type DataTableColumn,
 } from '@/components/data'
 import { Badge } from '@/components/ui/badge'
-import { AppSelect, EmptyState, PageHeader } from '@/components/ui/controls'
+import { AppSelect, EmptyState, PageHeader, Tooltip } from '@/components/ui/controls'
 import {
   ALL_AUDIT_ACTIONS,
   ALL_AUDIT_CATEGORIES,
@@ -53,7 +54,10 @@ export function SecurityAuditPage() {
     PAGE_SIZES,
     DEFAULT_PAGE_SIZE,
   )
-  const [copiedReqId, setCopiedReqId] = useState<string | null>(null)
+  const { copiedKey: copiedReqId, copy } = useCopyWithFeedback({
+    onSuccess: () => showToast('success', t.status.copied),
+    onError: () => showToast('error', t.status.clipboardUnavailable),
+  })
 
   const queryFilter = searchParams.get('q') ?? ''
   const categoryRaw = searchParams.get('category') ?? ''
@@ -90,20 +94,9 @@ export function SecurityAuditPage() {
 
   const copyRequestId = useCallback(
     async (reqId: string) => {
-      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
-        showToast('error', t.status.clipboardUnavailable)
-        return
-      }
-      try {
-        await navigator.clipboard.writeText(reqId)
-        setCopiedReqId(reqId)
-        showToast('success', t.status.copied)
-        window.setTimeout(() => setCopiedReqId((cur) => (cur === reqId ? null : cur)), 1800)
-      } catch {
-        showToast('error', t.status.clipboardUnavailable)
-      }
+      await copy(reqId, reqId)
     },
-    [showToast, t.status.clipboardUnavailable, t.status.copied],
+    [copy],
   )
 
   const categoryOptions = useMemo(
@@ -267,16 +260,17 @@ export function SecurityAuditPage() {
           if (!rec.request_id) return <span className="text-xs text-[var(--app-fg-faint)]">—</span>
           const copied = copiedReqId === rec.request_id
           return (
-            <button
-              type="button"
-              onClick={() => void copyRequestId(rec.request_id!)}
-              title={`${t.audit.copyRequestId}: ${rec.request_id}`}
-              aria-label={`${t.audit.copyRequestId} ${rec.request_id}`}
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2 py-0.5 font-mono text-[11px] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
-            >
-              <span>{shortRequestId(rec.request_id)}</span>
-              {copied ? <Check className="h-3 w-3 text-[var(--app-success)]" /> : <Copy className="h-3 w-3" />}
-            </button>
+            <Tooltip content={`${t.audit.copyRequestId}: ${rec.request_id}`} side="top">
+              <button
+                type="button"
+                onClick={() => void copyRequestId(rec.request_id!)}
+                aria-label={`${t.audit.copyRequestId} ${rec.request_id}`}
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2 py-0.5 font-mono text-[11px] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+              >
+                <span>{shortRequestId(rec.request_id)}</span>
+                {copied ? <Check className="h-3 w-3 text-[var(--app-success)]" /> : <Copy className="h-3 w-3" />}
+              </button>
+            </Tooltip>
           )
         },
       },
@@ -404,20 +398,21 @@ export function SecurityAuditPage() {
                     {(rec.target_type || rec.target_id) && <span className="break-all">{formatTarget(rec)}</span>}
                     {rec.ip_address && <span className="tabular-nums">{rec.ip_address}</span>}
                     {rec.request_id && (
-                      <button
-                        type="button"
-                        onClick={() => void copyRequestId(rec.request_id!)}
-                        title={`${t.audit.copyRequestId}: ${rec.request_id}`}
-                        aria-label={`${t.audit.copyRequestId} ${rec.request_id}`}
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
-                      >
-                        <span>{shortRequestId(rec.request_id)}</span>
-                        {copiedReqId === rec.request_id ? (
-                          <Check className="h-3 w-3 text-[var(--app-success)]" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                      </button>
+                      <Tooltip content={`${t.audit.copyRequestId}: ${rec.request_id}`} side="top">
+                        <button
+                          type="button"
+                          onClick={() => void copyRequestId(rec.request_id!)}
+                          aria-label={`${t.audit.copyRequestId} ${rec.request_id}`}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+                        >
+                          <span>{shortRequestId(rec.request_id)}</span>
+                          {copiedReqId === rec.request_id ? (
+                            <Check className="h-3 w-3 text-[var(--app-success)]" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                        </button>
+                      </Tooltip>
                     )}
                   </div>
                   <AuditMetadataCell

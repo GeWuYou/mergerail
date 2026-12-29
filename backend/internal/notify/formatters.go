@@ -176,7 +176,7 @@ func formatDingTalk(ch domain.NotificationChannel, payload Payload, now time.Tim
 	if ch.Secret != "" {
 		u, err := url.Parse(targetURL)
 		if err != nil {
-			return preparedHTTPRequest{}, fmt.Errorf("parse dingtalk target_url: %w", err)
+			return preparedHTTPRequest{}, fmt.Errorf("parse dingtalk target_url: %w", sanitizeError(err))
 		}
 		tsMs := now.UTC().UnixMilli()
 		q := u.Query()

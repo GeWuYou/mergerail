@@ -110,7 +110,7 @@ func (e *Engine) syncEligiblePRs(
 		existing, alreadyTracked := itemByPR[pr.Number]
 		if !alreadyTracked && eff.EffectiveEnrollmentMode() == "auto_ready" && eff.AutoReadySkipFailedCI {
 			if !e.hasManualRetryBypass(fullName, pr.Number, pr.HeadSHA) {
-				if failed, failReason := e.isHeadCIDefinitivelyFailed(ctx, owner, repo, pr, &runsCache); failed {
+				if failed, failReason := e.isHeadCIDefinitivelyFailed(ctx, owner, repo, eff, pr, &runsCache); failed {
 					e.logger.Debug("skipping auto-ready PR with failing head CI", "repo", fullName, "pr", pr.Number, "sha", shortSHA(pr.HeadSHA), "reason", failReason)
 					ineligibleReason[pr.Number] = failReason
 					continue

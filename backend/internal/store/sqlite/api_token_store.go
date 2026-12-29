@@ -36,7 +36,7 @@ func (s *Store) CreateAPIToken(ctx context.Context, tok domain.APIToken) (domain
 		}
 		tok.ID = newID
 	}
-	if _, err := s.db.ExecContext(ctx, `
+	if _, err := s.writeDB.ExecContext(ctx, `
 		INSERT INTO api_tokens (id, name, user_id, role, scopes_json, allowed_repos_json, token_prefix, token_hash, last_used_at, expires_at, revoked_at, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, '', ?)`,
 		tok.ID, tok.Name, tok.UserID, tok.Role, string(scopesJSON), allowedReposJSON, tok.TokenPrefix, tok.TokenHash, expStr, formatTime(tok.CreatedAt)); err != nil {
@@ -91,7 +91,7 @@ func scanAPIToken(scanner interface{ Scan(...any) error }, includeHash bool) (*d
 
 // FindAPITokenByHash returns the API token matching tokenHash, or nil when not found.
 func (s *Store) FindAPITokenByHash(ctx context.Context, tokenHash string) (*domain.APIToken, error) {
-	row := s.db.QueryRowContext(ctx, `
+	row := s.readDB.QueryRowContext(ctx, `
 		SELECT t.id, t.name, t.user_id, u.username, t.role, t.scopes_json, t.allowed_repos_json, t.token_prefix, t.token_hash, t.last_used_at, t.expires_at, t.revoked_at, t.created_at
 		FROM api_tokens t
 		JOIN users u ON u.id = t.user_id
@@ -101,7 +101,7 @@ func (s *Store) FindAPITokenByHash(ctx context.Context, tokenHash string) (*doma
 
 // FindAPITokenByID returns the API token matching id, or nil when not found.
 func (s *Store) FindAPITokenByID(ctx context.Context, id string) (*domain.APIToken, error) {
-	row := s.db.QueryRowContext(ctx, `
+	row := s.readDB.QueryRowContext(ctx, `
 		SELECT t.id, t.name, t.user_id, u.username, t.role, t.scopes_json, t.allowed_repos_json, t.token_prefix, t.token_hash, t.last_used_at, t.expires_at, t.revoked_at, t.created_at
 		FROM api_tokens t
 		JOIN users u ON u.id = t.user_id
@@ -111,7 +111,7 @@ func (s *Store) FindAPITokenByID(ctx context.Context, id string) (*domain.APITok
 
 // TouchAPIToken updates the last_used_at timestamp for the given token ID.
 func (s *Store) TouchAPIToken(ctx context.Context, id string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE api_tokens SET last_used_at = ? WHERE id = ?`, formatTime(at.UTC()), id)
+	_, err := s.writeDB.ExecContext(ctx, `UPDATE api_tokens SET last_used_at = ? WHERE id = ?`, formatTime(at.UTC()), id)
 	return err
 }
 
@@ -128,7 +128,7 @@ func (s *Store) ListAPITokens(ctx context.Context, userID string) ([]domain.APIT
 	}
 	query += ` ORDER BY t.created_at DESC, t.id DESC`
 
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.readDB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -152,9 +152,9 @@ func (s *Store) RevokeAPIToken(ctx context.Context, id string, ownerUserID strin
 	var res sql.Result
 	var err error
 	if allowAny {
-		res, err = s.db.ExecContext(ctx, `UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND revoked_at = ''`, nowStr, id)
+		res, err = s.writeDB.ExecContext(ctx, `UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND revoked_at = ''`, nowStr, id)
 	} else {
-		res, err = s.db.ExecContext(ctx, `UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at = ''`, nowStr, id, ownerUserID)
+		res, err = s.writeDB.ExecContext(ctx, `UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at = ''`, nowStr, id, ownerUserID)
 	}
 	if err != nil {
 		return err

@@ -15,18 +15,18 @@ type serialBisectMeta struct {
 	depth    int
 }
 
-func (e *Engine) getSerialBisectMeta(fullName, baseBranch string) (serialBisectMeta, bool) {
+func (e *Engine) getSerialBisectMeta(fullName, baseBranch, lane string) (serialBisectMeta, bool) {
 	ts := e.ensureTrainState()
-	key := strings.ToLower(fullName) + "\x00" + baseBranch
+	key := repoBranchLaneKey(fullName, baseBranch, lane)
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	m, ok := ts.bisectMeta[key]
 	return m, ok
 }
 
-func (e *Engine) setSerialBisectMeta(fullName, baseBranch string, meta *serialBisectMeta) {
+func (e *Engine) setSerialBisectMeta(fullName, baseBranch, lane string, meta *serialBisectMeta) {
 	ts := e.ensureTrainState()
-	key := strings.ToLower(fullName) + "\x00" + baseBranch
+	key := repoBranchLaneKey(fullName, baseBranch, lane)
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	if ts.bisectMeta == nil {
@@ -72,10 +72,10 @@ func (e *Engine) usesVerifiedBatchChecks(eff domain.EffectivePolicy, batch domai
 func (e *Engine) applyFallbackBisectCap(batch domain.QueueBatch, strategy string) bool {
 	if strategy == "bisect" && len(batch.MemberPRs) >= 4 {
 		half := max(len(batch.MemberPRs)/2, 2)
-		e.setBisectCap(batch.RepoFullName, batch.BaseBranch, half)
+		e.setBisectCap(batch.RepoFullName, batch.BaseBranch, batch.Lane, half)
 		return true
 	}
-	e.setBisectCap(batch.RepoFullName, batch.BaseBranch, 0)
+	e.setBisectCap(batch.RepoFullName, batch.BaseBranch, batch.Lane, 0)
 	return false
 }
 
@@ -89,7 +89,7 @@ func (e *Engine) dispatchBisectFallback(
 	if e.launchParallelBisect(ctx, owner, repo, eff, batch, itemByPR) {
 		return true
 	}
-	e.setSerialBisectMeta(batch.RepoFullName, batch.BaseBranch, &serialBisectMeta{
+	e.setSerialBisectMeta(batch.RepoFullName, batch.BaseBranch, batch.Lane, &serialBisectMeta{
 		parentID: batch.ID,
 		depth:    batch.BisectDepth + 1,
 	})
@@ -134,7 +134,7 @@ func (e *Engine) launchParallelBisect(
 		allowManualMerge = repoInfo.AllowManualMerge
 	}
 
-	leftPos, rightPos := e.allocateParallelBisectPositions(ctx, fullName, failedBatch.BaseBranch)
+	leftPos, rightPos := e.allocateParallelBisectPositions(ctx, fullName, failedBatch.BaseBranch, failedBatch.Lane)
 	mid := len(members) / 2
 	leftMembers := members[:mid]
 	rightMembers := members[mid:]
@@ -143,6 +143,7 @@ func (e *Engine) launchParallelBisect(
 
 	leftStarted := e.startCandidateWithOpts(ctx, owner, repo, eff, leftMembers, candidateOpts{
 		BaseBranch:       failedBatch.BaseBranch,
+		Lane:             failedBatch.Lane,
 		BaseSHA:          baseSHA,
 		TrainPosition:    leftPos,
 		CandidateKind:    domain.CandidateKindBisect,
@@ -154,6 +155,7 @@ func (e *Engine) launchParallelBisect(
 	})
 	rightStarted := e.startCandidateWithOpts(ctx, owner, repo, eff, rightMembers, candidateOpts{
 		BaseBranch:       failedBatch.BaseBranch,
+		Lane:             failedBatch.Lane,
 		BaseSHA:          baseSHA,
 		TrainPosition:    rightPos,
 		CandidateKind:    domain.CandidateKindBisect,
@@ -165,13 +167,13 @@ func (e *Engine) launchParallelBisect(
 	})
 
 	if leftStarted && rightStarted {
-		e.setBisectCap(fullName, failedBatch.BaseBranch, 0)
+		e.setBisectCap(fullName, failedBatch.BaseBranch, failedBatch.Lane, 0)
 		return true
 	}
 	if leftStarted || rightStarted {
 		// One half launched and the other hit pool capacity; keep bisectCap so the waiting half stays halved.
-		e.setBisectCap(fullName, failedBatch.BaseBranch, max(mid, 2))
-		e.setSerialBisectMeta(fullName, failedBatch.BaseBranch, &serialBisectMeta{
+		e.setBisectCap(fullName, failedBatch.BaseBranch, failedBatch.Lane, max(mid, 2))
+		e.setSerialBisectMeta(fullName, failedBatch.BaseBranch, failedBatch.Lane, &serialBisectMeta{
 			parentID: failedBatch.ID,
 			depth:    nextDepth,
 		})
@@ -180,11 +182,12 @@ func (e *Engine) launchParallelBisect(
 	return false
 }
 
-func (e *Engine) allocateParallelBisectPositions(ctx context.Context, fullName, baseBranch string) (int, int) {
+func (e *Engine) allocateParallelBisectPositions(ctx context.Context, fullName, baseBranch, lane string) (int, int) {
 	used := make(map[int]bool)
+	normLane := normalizeLane(lane)
 	if batches, err := e.store.ListActiveBatchesByRepo(ctx, fullName); err == nil {
 		for _, b := range batches {
-			if b.BaseBranch == baseBranch {
+			if b.BaseBranch == baseBranch && normalizeLane(b.Lane) == normLane {
 				used[b.TrainPosition] = true
 			}
 		}
@@ -315,14 +318,17 @@ func hasActiveMergingBisectSibling(branchBatches []domain.QueueBatch, current do
 		if b.ID == current.ID {
 			continue
 		}
-		if b.CandidateKind == domain.CandidateKindBisect && b.TrainPosition == 0 && b.State == domain.BatchMerging {
+		if b.BaseBranch != current.BaseBranch || !lanesConflict(b.Lane, current.Lane) {
+			continue
+		}
+		if b.TrainPosition >= 0 && b.State == domain.BatchMerging {
 			return true
 		}
 	}
 	return false
 }
 
-// abortStaleBisectSiblings aborts other active bisect siblings on (repo, baseBranch) after
+// abortStaleBisectSiblings aborts other active bisect siblings on (repo, baseBranch, lane) after
 // one bisect sibling lands on baseBranch, so remaining members rebuild cleanly against mergeSHA.
 func (e *Engine) abortStaleBisectSiblings(
 	ctx context.Context,
@@ -339,9 +345,10 @@ func (e *Engine) abortStaleBisectSiblings(
 	if err != nil || len(batches) == 0 {
 		return
 	}
+	normLane := normalizeLane(mergedBatch.Lane)
 	itemByPR = e.ensureRepoItemMap(ctx, fullName, itemByPR)
 	for _, b := range batches {
-		if b.ID == mergedBatch.ID || b.BaseBranch != mergedBatch.BaseBranch || b.CandidateKind != domain.CandidateKindBisect {
+		if b.ID == mergedBatch.ID || b.BaseBranch != mergedBatch.BaseBranch || normalizeLane(b.Lane) != normLane || b.CandidateKind != domain.CandidateKindBisect {
 			continue
 		}
 		if mergeSHA != "" && strings.EqualFold(b.BaseSHA, mergeSHA) {

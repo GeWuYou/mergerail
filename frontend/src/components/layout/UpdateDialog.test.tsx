@@ -319,4 +319,45 @@ describe('UpdateDialog cleanup controls and summary', () => {
     })
     expect(screen.getByTestId('update-cleanup-checkbox')).toHaveAttribute('aria-checked', 'false')
   })
+
+  it('hides busy-warning and apply controls when user lacks system.update capability', async () => {
+    vi.spyOn(api, 'getAuthStatus').mockResolvedValue({
+      auth_required: true,
+      authenticated: true,
+      user: {
+        id: '0195b4e2-3d9a-7000-8000-000000000002',
+        username: 'viewer',
+        display_name: 'Viewer',
+        role: 'viewer',
+        source: 'gitea_oauth',
+        disabled: false,
+        created_at: '2026-01-01T00:00:00Z',
+      },
+      capabilities: ['dashboard.read'],
+    })
+    vi.spyOn(api, 'getSystemUpdate').mockResolvedValue(
+      makeUpdateInfo({
+        can_apply: true,
+        active_heads: 2,
+        update_available: true,
+      }),
+    )
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <TooltipProvider>
+        <QueryClientProvider client={client}>
+          <UpdateDialog />
+        </QueryClientProvider>
+      </TooltipProvider>,
+    )
+
+    await screen.findByRole('dialog')
+    await waitFor(() => {
+      expect(screen.getByText('v0.1.0')).toBeInTheDocument()
+    })
+    expect(screen.queryByText(/Active head PRs in progress/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Update to v0\.2\.0/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Check now/i })).not.toBeInTheDocument()
+  })
 })

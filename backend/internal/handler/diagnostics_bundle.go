@@ -46,21 +46,13 @@ func appendExpiringTokenRecommendations(
 		Code:            "api_token_expiring",
 		Title:           "Service API token(s) expiring within 14 days",
 		Message:         fmt.Sprintf("%d active API token(s) expire within %d day(s): %s.", len(expiring), days, strings.Join(expiring, ", ")),
-		SuggestedAction: "Rotate expiring API tokens via `mergerail tokens rotate <id>` or the Access settings console before expiration.",
+		SuggestedAction: "Rotate expiring API tokens from an interactive browser session in the Access settings console before expiration.",
 	})
 }
 
 // CreateDiagnosticsBundle assembles a redacted JSON diagnostic snapshot for offline triage and support.
 func (s *Server) CreateDiagnosticsBundle(ctx context.Context, request generated.CreateDiagnosticsBundleRequestObject) (generated.CreateDiagnosticsBundleResponseObject, error) {
 	ctx = requestContext(ctx)
-	actor, err := s.authorize(ctx, auth.CapDashboardRead)
-	if err != nil {
-		if isErr(err, domain.ErrForbidden) {
-			return generated.CreateDiagnosticsBundle403JSONResponse(buildErrorResponse(ctx, "forbidden", err.Error())), nil
-		}
-		return nil, err
-	}
-
 	window := "7d"
 	repoFilter := ""
 	if request.Body != nil {
@@ -71,26 +63,42 @@ func (s *Server) CreateDiagnosticsBundle(ctx context.Context, request generated.
 			repoFilter = strings.TrimSpace(*request.Body.Repo)
 		}
 	}
+	var (
+		actor *auth.Actor
+		err   error
+	)
+	if repoFilter == "" {
+		actor, err = s.authorizeGlobal(ctx, auth.CapDashboardRead)
+	} else {
+		actor, err = s.authorizeRepo(ctx, auth.CapDashboardRead, repoFilter)
+	}
+	if err != nil {
+		if isErr(err, domain.ErrForbidden) {
+			return generated.CreateDiagnosticsBundle403JSONResponse(buildErrorResponse(ctx, "forbidden", err.Error())), nil
+		}
+		return nil, err
+	}
 
-	overview, err := s.computeOverview(ctx)
+	overview, err := s.computeOverview(ctx, actor.AllowedRepos)
 	if err != nil {
 		return nil, err
 	}
-	brief, err := s.computeDiagnosticBrief(ctx, window, repoFilter)
+	brief, err := s.computeDiagnosticBrief(ctx, actor, window, repoFilter)
 	if err != nil {
 		return nil, err
 	}
-	analyticsResp, err := s.computeAnalytics(ctx, window, repoFilter, 0)
+	analyticsResp, err := s.computeAnalytics(ctx, window, repoFilter, 0, actor.AllowedRepos)
 	if err != nil {
 		return nil, err
 	}
-	flakyJobs, err := s.computeFlakyJobs(ctx, window, repoFilter, 20)
+	flakyJobs, err := s.computeFlakyJobs(ctx, window, repoFilter, 20, actor.AllowedRepos)
 	if err != nil {
 		return nil, err
 	}
-	runners := s.currentRunnerTopologyDTO()
+	runners := s.currentRunnerTopologyDTOForScope(actor.AllowedRepos)
 	events, _, err := s.store.ListEvents(ctx, store.EventFilter{
 		RepoFullName: repoFilter,
+		AllowedRepos: actor.AllowedRepos,
 		Limit:        50,
 	})
 	if err != nil {

@@ -37,6 +37,7 @@ func main() {
 	healthcheck := flag.Bool("healthcheck", false, "probe local /api/v1/health endpoint and exit")
 	showVersion := flag.Bool("version", false, "print build version and exit")
 	restoreBackup := flag.String("restore-backup", "", "verify and restore SQLite database from backup file, then exit")
+	allowUnsignedWebhooks := flag.Bool("allow-unsigned-webhooks", false, "allow startup without MERGERAIL_WEBHOOK_SECRET (local development only)")
 	flag.Parse()
 
 	if *showVersion {
@@ -54,13 +55,18 @@ func main() {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
-	cfg, err := config.Load()
+	cfg, err := config.LoadWithOptions(config.LoadOptions{
+		AllowUnsignedWebhooks: *allowUnsignedWebhooks,
+	})
 	if err != nil {
 		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("invalid configuration", "error", err)
 		os.Exit(1)
 	}
 	logger := diagnostics.NewLogger(cfg.LogLevel)
 	slog.SetDefault(logger)
+	if cfg.WebhookSecret == "" && cfg.AllowUnsignedWebhooks {
+		logger.Warn("unsigned webhooks explicitly enabled; inbound webhook signatures will NOT be verified")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -86,7 +92,9 @@ func main() {
 		rtBroker.Publish(realtime.TopicSettings, realtime.TopicOverview)
 	})
 
-	notifier := notify.NewWebhookNotifier(logger, nil).WithStore(observedStore)
+	notifier := notify.NewWebhookNotifier(logger, nil).
+		WithAllowedHosts(cfg.NotifyAllowedHosts).
+		WithStore(observedStore)
 	notifier.ApplySettings(settingsMgr.Current())
 	settingsMgr.OnChange(notifier.ApplySettings)
 	notifier.Start(ctx)

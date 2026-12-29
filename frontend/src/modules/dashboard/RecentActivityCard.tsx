@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { EmptyState, Skeleton } from '@/components/ui/controls'
+import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
 import { getEventMeta } from '@/lib/eventMeta'
 import { cn, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
@@ -13,11 +14,20 @@ import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 interface RecentActivityCardProps {
   events: readonly AuditEvent[]
   loading: boolean
+  isError?: boolean
+  onRetry?: () => void
   selectedRepo: string
   locale: Locale
 }
 
-export function RecentActivityCard({ events, loading, selectedRepo, locale }: RecentActivityCardProps) {
+export function RecentActivityCard({
+  events,
+  loading,
+  isError = false,
+  onRetry,
+  selectedRepo,
+  locale,
+}: RecentActivityCardProps) {
   const t = getMessages(locale)
 
   return (
@@ -34,7 +44,9 @@ export function RecentActivityCard({ events, loading, selectedRepo, locale }: Re
         </Button>
       }
     >
-      {loading ? (
+      {isError && events.length === 0 ? (
+        <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
+      ) : loading ? (
         <div className="space-y-3">
           <Skeleton className="h-12 w-full" />
           <Skeleton className="h-12 w-full" />

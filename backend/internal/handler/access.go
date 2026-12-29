@@ -32,7 +32,7 @@ func (s *Server) ListUsers(ctx context.Context, _ generated.ListUsersRequestObje
 // UpdateUser updates a user's RBAC role and disabled state.
 func (s *Server) UpdateUser(ctx context.Context, request generated.UpdateUserRequestObject) (generated.UpdateUserResponseObject, error) {
 	ctx = requestContext(ctx)
-	actor, err := s.authorize(ctx, auth.CapUsersManage)
+	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {
 		return nil, err
 	}

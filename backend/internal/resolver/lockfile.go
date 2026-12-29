@@ -77,6 +77,18 @@ func (*DeterministicLockfileResolver) Name() string {
 	return "deterministic-lockfile"
 }
 
+var errLockfileRegenUnavailable = errors.New("lockfile regeneration command runner is not configured")
+
+// DefaultWorkDir returns a dedicated auto-resolve scratch directory outside gitCacheDir
+// so git cache maintenance never collides with or evicts active resolver workspaces.
+func DefaultWorkDir(gitCacheDir string) string {
+	clean := filepath.Clean(strings.TrimSpace(gitCacheDir))
+	if clean == "" || clean == "." || clean == string(filepath.Separator) {
+		return filepath.Join(os.TempDir(), "mergerail-auto-resolve")
+	}
+	return filepath.Join(filepath.Dir(clean), filepath.Base(clean)+"-auto-resolve")
+}
+
 // CanResolve validates resolver readiness and required request inputs before attempting resolution.
 func (r *DeterministicLockfileResolver) CanResolve(_ context.Context, req Request) (bool, string) {
 	if r == nil || !r.Enabled {
@@ -88,6 +100,9 @@ func (r *DeterministicLockfileResolver) CanResolve(_ context.Context, req Reques
 	owner, repo, ok := splitRepoName(req.RepoFullName)
 	if !ok || owner == "" || repo == "" {
 		return false, "invalid repository full name"
+	}
+	if headRepo := strings.TrimSpace(req.HeadRepoFullName); headRepo != "" && !strings.EqualFold(headRepo, strings.TrimSpace(req.RepoFullName)) {
+		return false, fmt.Sprintf("fork pull requests (%s -> %s) are not eligible for automated conflict resolution", headRepo, req.RepoFullName)
 	}
 	if req.PRNumber <= 0 {
 		return false, "invalid pull request number"
@@ -140,6 +155,9 @@ func (r *DeterministicLockfileResolver) Resolve(ctx context.Context, req Request
 
 	if err := r.resolveAllLockfiles(runCtx, tmpDir, conflicted); err != nil {
 		r.abortMergeBestEffort(runCtx, tmpDir)
+		if errors.Is(err, errLockfileRegenUnavailable) {
+			return Result{Resolved: false, SkippedBy: "command_runner_unavailable", Summary: err.Error()}, nil
+		}
 		return Result{Resolved: false, Summary: err.Error()}, err
 	}
 	if err := r.verifyCleanResolution(runCtx, tmpDir, conflicted); err != nil {
@@ -269,6 +287,9 @@ func (r *DeterministicLockfileResolver) resolveOneLockfile(ctx context.Context, 
 	case "go.sum":
 		return r.resolveGoSum(ctx, tmpDir, relPath, fullPath)
 	case "package-lock.json", "pnpm-lock.yaml", "Cargo.lock":
+		if r.CommandRunner == nil {
+			return fmt.Errorf("%w: cannot safely regenerate %s", errLockfileRegenUnavailable, base)
+		}
 		if _, err := r.runGit(ctx, tmpDir, false, "checkout", "--theirs", "--", relPath); err != nil {
 			return fmt.Errorf("git checkout --theirs %s: %w", relPath, err)
 		}

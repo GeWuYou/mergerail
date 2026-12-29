@@ -17,23 +17,30 @@ import (
 
 // ListQueues returns all active repository merge queues.
 func (s *Server) ListQueues(ctx context.Context, _ generated.ListQueuesRequestObject) (generated.ListQueuesResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
+	actor, err := s.authorize(ctx, auth.CapQueuesRead)
+	if err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
-	queues, err := s.computeLiveQueues(ctx, "")
+	queues, err := s.computeLiveQueues(ctx, "", actor.AllowedRepos)
 	if err != nil {
 		return nil, err
 	}
 	return generated.ListQueues200JSONResponse{Queues: queues}, nil
 }
 
-func (s *Server) computeLiveQueues(ctx context.Context, repoFilter string) ([]generated.RepoQueueView, error) {
-	items, err := s.store.ListOpenQueueItems(ctx)
+func (s *Server) computeLiveQueues(ctx context.Context, repoFilter string, allowedRepos []string) ([]generated.RepoQueueView, error) {
+	items, err := s.store.ListOpenQueueItemsScoped(ctx, allowedRepos)
 	if err != nil {
 		return nil, err
 	}
-	knownRepos, _ := s.store.ListKnownRepos(ctx)
+	knownRepos, _ := s.store.ListKnownReposScoped(ctx, allowedRepos)
+	defaultBranchByRepo := make(map[string]string, len(knownRepos))
+	for _, kr := range knownRepos {
+		if strings.TrimSpace(kr.DefaultBranch) != "" {
+			defaultBranchByRepo[strings.ToLower(kr.FullName)] = strings.TrimSpace(kr.DefaultBranch)
+		}
+	}
 
 	grouped := make(map[string][]domain.QueueItem)
 	order := make([]string, 0)
@@ -63,7 +70,8 @@ func (s *Server) computeLiveQueues(ctx context.Context, repoFilter string) ([]ge
 
 	queues := make([]generated.RepoQueueView, 0, len(order))
 	for _, fullName := range order {
-		queues = append(queues, s.buildRepoQueueView(ctx, fullName, grouped[fullName]))
+		defBranch := defaultBranchByRepo[strings.ToLower(fullName)]
+		queues = append(queues, s.buildRepoQueueView(ctx, fullName, defBranch, grouped[fullName]))
 	}
 	return queues, nil
 }
@@ -79,7 +87,16 @@ func (s *Server) GetRepoQueue(ctx context.Context, request generated.GetRepoQueu
 	if err != nil {
 		return nil, err
 	}
-	return generated.GetRepoQueue200JSONResponse(s.buildRepoQueueView(ctx, fullName, items)), nil
+	defBranch := ""
+	if known, kErr := s.store.ListKnownReposScoped(ctx, []string{fullName}); kErr == nil {
+		for _, kr := range known {
+			if strings.EqualFold(kr.FullName, fullName) && strings.TrimSpace(kr.DefaultBranch) != "" {
+				defBranch = strings.TrimSpace(kr.DefaultBranch)
+				break
+			}
+		}
+	}
+	return generated.GetRepoQueue200JSONResponse(s.buildRepoQueueView(ctx, fullName, defBranch, items)), nil
 }
 
 // ReconcileRepo triggers an immediate reconciliation pass for a repository queue.
@@ -188,11 +205,12 @@ func (s *Server) AbortRepoBatch(ctx context.Context, request generated.AbortRepo
 
 // ListQueueHistory lists historical terminal merge queue attempts.
 func (s *Server) ListQueueHistory(ctx context.Context, request generated.ListQueueHistoryRequestObject) (generated.ListQueueHistoryResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
+	actor, err := s.authorize(ctx, auth.CapQueuesRead)
+	if err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
-	filter := store.HistoryFilter{Limit: 30}
+	filter := store.HistoryFilter{Limit: 30, AllowedRepos: actor.AllowedRepos}
 	if request.Params.Repo != nil {
 		filter.RepoFullName = *request.Params.Repo
 	}
@@ -264,7 +282,7 @@ func (s *Server) ListQueueHistory(ctx context.Context, request generated.ListQue
 
 // ReconcileAllRepos triggers an immediate reconciliation pass across all managed repositories.
 func (s *Server) ReconcileAllRepos(ctx context.Context, _ generated.ReconcileAllReposRequestObject) (generated.ReconcileAllReposResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
+	if _, err := s.authorizeGlobal(ctx, auth.CapQueuesOperate); err != nil {
 		return nil, err
 	}
 	s.engine.NotifyAllKnown()
@@ -369,12 +387,24 @@ func (s *Server) RerunFailedQueueItem(ctx context.Context, request generated.Rer
 	}, nil
 }
 
-func (s *Server) buildRepoQueueView(ctx context.Context, fullName string, items []domain.QueueItem) generated.RepoQueueView {
+func (s *Server) buildRepoQueueView(ctx context.Context, fullName, defaultBranch string, items []domain.QueueItem) generated.RepoQueueView {
 	owner, repo := fullName, ""
 	if parts := strings.SplitN(fullName, "/", 2); len(parts) == 2 {
 		owner, repo = parts[0], parts[1]
 	}
-	eff := s.policy.EffectiveLocal(owner, repo, "main")
+	branch := strings.TrimSpace(defaultBranch)
+	if branch == "" {
+		for _, it := range items {
+			if b := strings.TrimSpace(it.BaseBranch); b != "" {
+				branch = b
+				break
+			}
+		}
+	}
+	if branch == "" {
+		branch = "main"
+	}
+	eff := s.policy.EffectiveLocal(owner, repo, branch)
 	outItems := make([]generated.QueueItem, 0, len(items))
 	var activeHead *generated.QueueItem
 	var activeBatch *generated.ActiveBatchView

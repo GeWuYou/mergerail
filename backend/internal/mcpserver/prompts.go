@@ -82,7 +82,7 @@ func handlePromptsGet(rawParams json.RawMessage) (map[string]any, *rpcError) {
 				"1. Call mq_get_queue_item_diagnostics(repo=%q, pr=%s) to inspect the ejection reason, evidence, and failed CI job log tails.\n"+
 				"2. Call mq_list_events(repo=%q, pr=%s, limit=25) to review state transitions leading to ejection.\n"+
 				"3. Call mq_get_flaky_jobs(repo=%q) to check whether the failing job is a known flaky job.\n"+
-				"4. Summarize root cause and propose whether to fix code, retry via mq_operate_queue(action=\"retry\"), or add a flaky retry pattern.",
+				"4. Summarize root cause and propose whether to fix code, retry via mq_retry_pr, or add a flaky retry pattern.",
 			repo, pr, repo, pr, repo, pr, repo,
 		)
 		return map[string]any{
@@ -101,7 +101,7 @@ func handlePromptsGet(rawParams json.RawMessage) (map[string]any, *rpcError) {
 			"Audit and tune MergeRail merge queue performance over window=%q:\n"+
 				"1. Call mq_diagnose(window=%q) and mq_get_analytics(window=%q) to inspect P50/P95 lead, wait, and CI times plus repo health scores.\n"+
 				"2. Call mq_get_flaky_jobs(window=%q) and mq_list_runners() to spot flaky jobs and runner pool bottlenecks.\n"+
-				"3. Preview any policy changes with mq_patch_policy(..., dry_run=true) or mq_simulate_policy before applying mutations.",
+				"3. Preview any policy changes with mq_patch_policy(..., preview_only=true) or mq_simulate_policy before applying mutations.",
 			window, window, window, window,
 		)
 		return map[string]any{
@@ -120,7 +120,7 @@ func handlePromptsGet(rawParams json.RawMessage) (map[string]any, *rpcError) {
 			"Onboard repository %s into MergeRail safely:\n"+
 				"1. Call mq_list_available_repos(q=%q) and mq_list_repos() to check bot access, branch protection, and batch compatibility.\n"+
 				"2. Call mq_simulate_policy(repo=%q) to preview 4-layer policy provenance, eligible/rejected PRs, and batch grouping without mutating Forge or SQLite.\n"+
-				"3. Preview linking via mq_link_repo(repo=%q, sync_labels=true, dry_run=true) before executing the live link.",
+				"3. Preview linking via mq_link_repo(repo=%q, sync_labels=true, preview_only=true) before executing the live link.",
 			repo, repo, repo, repo,
 		)
 		return map[string]any{

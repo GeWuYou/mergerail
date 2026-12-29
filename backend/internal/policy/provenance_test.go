@@ -156,3 +156,37 @@ func TestManagerSimulateEffectiveAndPreemptOnUrgentPrecedence(t *testing.T) {
 		t.Fatalf("SimulateEffective mutated persisted policy: %+v", liveEff)
 	}
 }
+
+func TestComputePolicyProvenanceLanesPrecedence(t *testing.T) {
+	defaults := domain.DefaultGlobalPolicy()
+	repoFile := &domain.RepoOverride{
+		Lanes: []domain.QueueLane{{Name: "backend", Paths: []string{"backend/**"}}},
+	}
+	repoOverride := &domain.RepoOverride{
+		Lanes: []domain.QueueLane{
+			{Name: "backend", Paths: []string{"backend/**"}},
+			{Name: "frontend", Paths: []string{"frontend/**"}},
+		},
+	}
+	draft := &domain.RepoOverride{
+		Lanes: []domain.QueueLane{{Name: "docs", Paths: []string{"docs/**"}}},
+	}
+
+	pDefault := indexProvenance(ComputePolicyProvenance(defaults, defaults, nil, nil, nil))["lanes"]
+	if pDefault.Source != ProvenanceDefault {
+		t.Fatalf("expected default source for empty lanes, got %+v", pDefault)
+	}
+	pFile := indexProvenance(ComputePolicyProvenance(defaults, defaults, repoFile, nil, nil))["lanes"]
+	if pFile.Source != ProvenanceRepoFile {
+		t.Fatalf("expected repo_file source for lanes, got %+v", pFile)
+	}
+	pOverride := indexProvenance(ComputePolicyProvenance(defaults, defaults, repoFile, repoOverride, nil))["lanes"]
+	if pOverride.Source != ProvenanceRepoOverride {
+		t.Fatalf("expected repo_override source for lanes, got %+v", pOverride)
+	}
+	pDraft := indexProvenance(ComputePolicyProvenance(defaults, defaults, repoFile, repoOverride, draft))["lanes"]
+	lanesVal, ok := pDraft.Value.([]domain.QueueLane)
+	if pDraft.Source != ProvenanceDraft || !ok || len(lanesVal) != 1 || lanesVal[0].Name != "docs" {
+		t.Fatalf("expected draft lanes provenance with docs lane, got %+v", pDraft)
+	}
+}

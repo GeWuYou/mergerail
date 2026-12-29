@@ -36,7 +36,7 @@ func (s *Server) GetUser(ctx context.Context, request generated.GetUserRequestOb
 // CreateUser pre-provisions a console user assigned to a built-in or custom role.
 func (s *Server) CreateUser(ctx context.Context, request generated.CreateUserRequestObject) (generated.CreateUserResponseObject, error) {
 	ctx = requestContext(ctx)
-	actor, err := s.authorize(ctx, auth.CapUsersManage)
+	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +108,7 @@ func (s *Server) CreateUser(ctx context.Context, request generated.CreateUserReq
 // DeleteUser removes a console user while preventing self-deletion and last-admin removal.
 func (s *Server) DeleteUser(ctx context.Context, request generated.DeleteUserRequestObject) (generated.DeleteUserResponseObject, error) {
 	ctx = requestContext(ctx)
-	actor, err := s.authorize(ctx, auth.CapUsersManage)
+	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
 	if err != nil {
 		return nil, err
 	}

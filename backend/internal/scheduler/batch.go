@@ -115,9 +115,9 @@ func (e *Engine) advanceTrailingBatches(
 			itemByPR[it.PRNumber] = it
 		}
 	}
-	freshByBranch, branchOrder := groupBatchesByBranch(freshBatches)
-	for _, base := range branchOrder {
-		branchList := freshByBranch[base]
+	freshBySlot, slotOrder := groupBatchesByBranchLane(freshBatches)
+	for _, slot := range slotOrder {
+		branchList := freshBySlot[slot]
 		for _, batch := range branchList {
 			if batch.TrainPosition <= 0 {
 				continue
@@ -131,6 +131,19 @@ func (e *Engine) advanceTrailingBatches(
 			}
 		}
 	}
+}
+
+func groupBatchesByBranchLane(batches []domain.QueueBatch) (map[string][]domain.QueueBatch, []string) {
+	bySlot := make(map[string][]domain.QueueBatch)
+	var order []string
+	for _, b := range batches {
+		key := branchLaneKey(b.BaseBranch, b.Lane)
+		if _, seen := bySlot[key]; !seen {
+			order = append(order, key)
+		}
+		bySlot[key] = append(bySlot[key], b)
+	}
+	return bySlot, order
 }
 
 func groupBatchesByBranch(batches []domain.QueueBatch) (map[string][]domain.QueueBatch, []string) {

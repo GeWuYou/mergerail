@@ -123,7 +123,14 @@ func (s *Service) issueMCPOAuthSession(
 		return TokenPair{}, err
 	}
 
-	effRole := s.resolveEffectiveSessionRoleDynamic(ctx, user, consumed.ApprovedRole)
+	effRole, err := s.resolveEffectiveSessionRoleDynamic(ctx, user, consumed.ApprovedRole)
+	if err != nil {
+		return TokenPair{}, err
+	}
+	actor, err := s.resolveActorFromUserWithScope(ctx, user, "jwt", familyID, "mcp", consumed.ApprovedRole, consumed.ApprovedScopes, consumed.AllowedRepos)
+	if err != nil {
+		return TokenPair{}, err
+	}
 	accessTTL := s.accessTokenTTL()
 	accessJWT, err := IssueAccessTokenWithAudience(
 		s.jwtSecret, user.ID, user.Username, string(effRole), familyID, consumed.OAuthResource, now, accessTTL,
@@ -159,7 +166,7 @@ func (s *Service) issueMCPOAuthSession(
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     rawRefresh,
 		RefreshExpiresAt: refreshExp,
-		Actor:            s.resolveActorFromUserWithScope(ctx, user, "jwt", familyID, "mcp", consumed.ApprovedRole, consumed.ApprovedScopes, consumed.AllowedRepos),
+		Actor:            actor,
 	}, nil
 }
 
@@ -224,7 +231,14 @@ func (s *Service) RefreshMCPOAuthToken(
 		return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "user account disabled or unavailable"}, nil
 	}
 
-	effRole := s.resolveEffectiveSessionRoleDynamic(ctx, *user, rotated.RoleCap)
+	effRole, err := s.resolveEffectiveSessionRoleDynamic(ctx, *user, rotated.RoleCap)
+	if err != nil {
+		return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "session role is no longer valid"}, nil
+	}
+	actor, err := s.resolveActorFromUserWithScope(ctx, *user, "jwt", rotated.FamilyID, "mcp", rotated.RoleCap, rotated.Scopes, rotated.AllowedRepos)
+	if err != nil {
+		return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "session role is no longer valid"}, nil
+	}
 	accessTTL := s.accessTokenTTL()
 	accessJWT, err := IssueAccessTokenWithAudience(
 		s.jwtSecret, user.ID, user.Username, string(effRole), rotated.FamilyID, resource, now, accessTTL,
@@ -238,7 +252,7 @@ func (s *Service) RefreshMCPOAuthToken(
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     newRaw,
 		RefreshExpiresAt: rotated.ExpiresAt,
-		Actor:            s.resolveActorFromUserWithScope(ctx, *user, "jwt", rotated.FamilyID, "mcp", rotated.RoleCap, rotated.Scopes, rotated.AllowedRepos),
+		Actor:            actor,
 	}, nil, nil
 }
 

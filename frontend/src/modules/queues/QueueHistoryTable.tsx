@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, History, RotateCcw } from 'lucide-react'
-import { api, type QueueHistoryItem } from '@/api/client'
+import { api, type EjectCategory, type QueueHistoryItem } from '@/api/client'
 import { formatCandidateRef } from '@/lib/refs'
 import {
   AppDataTable,
@@ -30,6 +30,7 @@ import { PrTitleLink, QueueHistoryMobileCard } from './QueueHistoryMobileCard'
 interface QueueHistoryTableProps {
   initialRepo?: string
   initialState?: string
+  initialCategory?: string
 }
 
 function splitRepo(full: string): [string, string] {
@@ -37,7 +38,11 @@ function splitRepo(full: string): [string, string] {
   return idx > 0 ? [full.slice(0, idx), full.slice(idx + 1)] : [full, '']
 }
 
-export function QueueHistoryTable({ initialRepo = '', initialState = '' }: QueueHistoryTableProps) {
+export function QueueHistoryTable({
+  initialRepo = '',
+  initialState = '',
+  initialCategory = '',
+}: QueueHistoryTableProps) {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
@@ -46,6 +51,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
 
   const [repoFilter, setRepoFilter] = useState(initialRepo)
   const [stateFilter, setStateFilter] = useState(initialState)
+  const [categoryFilter, setCategoryFilter] = useState(initialCategory)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [retryTarget, setRetryTarget] = useState<QueueHistoryItem | null>(null)
@@ -84,8 +90,12 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
   })
 
   useServerPageBounds(page, pageSize, data?.total, setPage, isPlaceholderData)
-  const items = data?.items ?? []
-  const total = data?.total ?? 0
+  const rawItems = useMemo(() => data?.items ?? [], [data?.items])
+  const items = useMemo(
+    () => (categoryFilter ? rawItems.filter((item) => item.eject_category === categoryFilter) : rawItems),
+    [rawItems, categoryFilter],
+  )
+  const total = categoryFilter ? items.length : (data?.total ?? 0)
 
   const stateOptions = useMemo(
     () => [
@@ -122,8 +132,28 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
         },
       })
     }
+    if (categoryFilter) {
+      chips.push({
+        key: 'category',
+        label: t.queues.historyFilterCategory,
+        value: getEjectCategoryMeta(categoryFilter as EjectCategory, locale).label,
+        onRemove: () => {
+          setCategoryFilter('')
+          setPage(1)
+        },
+      })
+    }
     return chips
-  }, [repoFilter, stateFilter, stateOptions, t.events.repo, t.queues.historyColResult])
+  }, [
+    categoryFilter,
+    locale,
+    repoFilter,
+    stateFilter,
+    stateOptions,
+    t.events.repo,
+    t.queues.historyColResult,
+    t.queues.historyFilterCategory,
+  ])
 
   const renderOutcomeBadges = useCallback(
     (item: QueueHistoryItem) => {
@@ -301,6 +331,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
           onResetAll={() => {
             setRepoFilter('')
             setStateFilter('')
+            setCategoryFilter('')
             setPage(1)
           }}
         />

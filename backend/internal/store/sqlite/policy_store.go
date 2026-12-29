@@ -15,7 +15,7 @@ import (
 // HasGlobalPolicy reports whether a global policy row has been persisted.
 func (s *Store) HasGlobalPolicy(ctx context.Context) (bool, error) {
 	var cnt int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM global_policy WHERE id = 1`).Scan(&cnt)
+	err := s.readDB.QueryRowContext(ctx, `SELECT COUNT(1) FROM global_policy WHERE id = 1`).Scan(&cnt)
 	return cnt > 0, err
 }
 
@@ -23,7 +23,7 @@ func (s *Store) HasGlobalPolicy(ctx context.Context) (bool, error) {
 func (s *Store) GetGlobalPolicy(ctx context.Context) (domain.GlobalPolicy, error) {
 	var version int
 	var raw, updatedAt string
-	err := s.db.QueryRowContext(ctx, `SELECT version, policy_json, updated_at FROM global_policy WHERE id = 1`).Scan(&version, &raw, &updatedAt)
+	err := s.readDB.QueryRowContext(ctx, `SELECT version, policy_json, updated_at FROM global_policy WHERE id = 1`).Scan(&version, &raw, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.DefaultGlobalPolicy(), nil
 	}
@@ -64,7 +64,7 @@ func (s *Store) SeedGlobalPolicy(ctx context.Context, p domain.GlobalPolicy) err
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx,
+	_, err = s.writeDB.ExecContext(ctx,
 		`INSERT INTO global_policy (id, version, policy_json, updated_at) VALUES (1, 1, ?, ?)`,
 		string(raw), formatTime(now))
 	return err
@@ -83,7 +83,7 @@ func (s *Store) SaveGlobalPolicy(ctx context.Context, p domain.GlobalPolicy, exp
 	if err != nil {
 		return domain.GlobalPolicy{}, err
 	}
-	res, err := s.db.ExecContext(ctx,
+	res, err := s.writeDB.ExecContext(ctx,
 		`UPDATE global_policy SET version = ?, policy_json = ?, updated_at = ? WHERE id = 1 AND version = ?`,
 		nextVersion, string(raw), formatTime(now), expectedVersion)
 	if err != nil {
@@ -101,7 +101,7 @@ func (s *Store) SaveGlobalPolicy(ctx context.Context, p domain.GlobalPolicy, exp
 		if !exists && expectedVersion == 0 {
 			p.Version = 1
 			raw, _ = json.Marshal(p)
-			_, err = s.db.ExecContext(ctx,
+			_, err = s.writeDB.ExecContext(ctx,
 				`INSERT INTO global_policy (id, version, policy_json, updated_at) VALUES (1, 1, ?, ?)`,
 				string(raw), formatTime(now))
 			return p, err
@@ -113,7 +113,7 @@ func (s *Store) SaveGlobalPolicy(ctx context.Context, p domain.GlobalPolicy, exp
 
 // ListRunnerPools returns all configured runner pools ordered by name.
 func (s *Store) ListRunnerPools(ctx context.Context) ([]domain.RunnerPool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT name, max_active, repo_patterns_json, enabled, updated_at FROM runner_pools ORDER BY name ASC`)
+	rows, err := s.readDB.QueryContext(ctx, `SELECT name, max_active, repo_patterns_json, enabled, updated_at FROM runner_pools ORDER BY name ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +155,7 @@ func (s *Store) UpsertRunnerPool(ctx context.Context, pool domain.RunnerPool) (d
 	if pool.Enabled {
 		enabledInt = 1
 	}
-	_, err = s.db.ExecContext(ctx, `
+	_, err = s.writeDB.ExecContext(ctx, `
 		INSERT INTO runner_pools (name, max_active, repo_patterns_json, enabled, updated_at)
 		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(name) DO UPDATE SET
@@ -169,13 +169,21 @@ func (s *Store) UpsertRunnerPool(ctx context.Context, pool domain.RunnerPool) (d
 
 // DeleteRunnerPool removes a runner pool by name.
 func (s *Store) DeleteRunnerPool(ctx context.Context, name string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM runner_pools WHERE name = ?`, name)
+	_, err := s.writeDB.ExecContext(ctx, `DELETE FROM runner_pools WHERE name = ?`, name)
 	return err
 }
 
 // ListRepoOverrides returns all per-repository policy overrides ordered by repository name.
 func (s *Store) ListRepoOverrides(ctx context.Context) ([]domain.RepoOverride, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT repo_full_name, paused, override_json, updated_at FROM repo_overrides ORDER BY repo_full_name ASC`)
+	return s.ListRepoOverridesScoped(ctx, nil)
+}
+
+// ListRepoOverridesScoped returns per-repository policy overrides filtered by allowedRepos in SQL.
+func (s *Store) ListRepoOverridesScoped(ctx context.Context, allowedRepos []string) ([]domain.RepoOverride, error) {
+	scopeParam := encodeAllowedReposSQLParam(allowedRepos)
+	rows, err := s.readDB.QueryContext(ctx,
+		`SELECT repo_full_name, paused, override_json, updated_at FROM repo_overrides WHERE `+allowedRepoFullNameSQL+` ORDER BY repo_full_name ASC`,
+		scopeParam, scopeParam)
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +211,7 @@ func (s *Store) ListRepoOverrides(ctx context.Context) ([]domain.RepoOverride, e
 func (s *Store) GetRepoOverride(ctx context.Context, repoFullName string) (*domain.RepoOverride, error) {
 	var raw, updatedAt string
 	var pausedInt int
-	err := s.db.QueryRowContext(ctx,
+	err := s.readDB.QueryRowContext(ctx,
 		`SELECT paused, override_json, updated_at FROM repo_overrides WHERE lower(repo_full_name) = lower(?)`,
 		repoFullName).Scan(&pausedInt, &raw, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -237,7 +245,7 @@ func (s *Store) UpsertRepoOverride(ctx context.Context, override domain.RepoOver
 	if override.Paused {
 		pausedInt = 1
 	}
-	_, err = s.db.ExecContext(ctx, `
+	_, err = s.writeDB.ExecContext(ctx, `
 		INSERT INTO repo_overrides (repo_full_name, paused, override_json, updated_at)
 		VALUES (?, ?, ?, ?)
 		ON CONFLICT(repo_full_name) DO UPDATE SET
@@ -250,6 +258,6 @@ func (s *Store) UpsertRepoOverride(ctx context.Context, override domain.RepoOver
 
 // DeleteRepoOverride removes a per-repository policy override by full name.
 func (s *Store) DeleteRepoOverride(ctx context.Context, repoFullName string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM repo_overrides WHERE lower(repo_full_name) = lower(?)`, repoFullName)
+	_, err := s.writeDB.ExecContext(ctx, `DELETE FROM repo_overrides WHERE lower(repo_full_name) = lower(?)`, repoFullName)
 	return err
 }

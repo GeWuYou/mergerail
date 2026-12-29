@@ -17,6 +17,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { EmptyState, Skeleton } from '@/components/ui/controls'
+import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
 import { StateStepper } from './StateStepper'
 import { cn, formatElapsedSince, formatNumber, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -27,20 +28,26 @@ interface LiveQueuePreviewCardProps {
   queues: RepoQueueView[]
   repoStats: RepoAnalytics[]
   isLoading: boolean
+  isError?: boolean
+  onRetry?: () => void
   canOperate?: boolean
   onReconcile: (fullName: string) => void
   onEject: (target: { full: string; pr: number }) => void
   reconciling: boolean
+  reconcilingRepo?: string | null
 }
 
 export function LiveQueuePreviewCard({
   queues,
   repoStats,
   isLoading,
+  isError = false,
+  onRetry,
   canOperate = true,
   onReconcile,
   onEject,
   reconciling,
+  reconcilingRepo = null,
 }: LiveQueuePreviewCardProps) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
@@ -79,7 +86,9 @@ export function LiveQueuePreviewCard({
         </Button>
       }
     >
-      {isLoading ? (
+      {isError && queues.length === 0 ? (
+        <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
+      ) : isLoading ? (
         <div className="space-y-3">
           <Skeleton className="h-24 w-full rounded-xl" />
         </div>
@@ -125,9 +134,14 @@ export function LiveQueuePreviewCard({
                     size="sm"
                     variant="outline"
                     onClick={() => onReconcile(q.repo_full_name)}
-                    disabled={reconciling}
+                    disabled={reconcilingRepo ? reconcilingRepo === q.repo_full_name : reconciling}
                   >
-                    <RefreshCw className={cn('h-3.5 w-3.5', reconciling && 'animate-spin')} />
+                    <RefreshCw
+                      className={cn(
+                        'h-3.5 w-3.5',
+                        (reconcilingRepo ? reconcilingRepo === q.repo_full_name : reconciling) && 'animate-spin',
+                      )}
+                    />
                     <span>{t.dashboard.reconcile}</span>
                   </Button>
                 )}
@@ -303,10 +317,15 @@ export function LiveQueuePreviewCard({
                     variant="ghost"
                     aria-label={`${t.dashboard.reconcile} ${q.repo_full_name}`}
                     onClick={() => onReconcile(q.repo_full_name)}
-                    disabled={reconciling}
+                    disabled={reconcilingRepo ? reconcilingRepo === q.repo_full_name : reconciling}
                     className="shrink-0"
                   >
-                    <RefreshCw className={cn('h-3.5 w-3.5', reconciling && 'animate-spin')} />
+                    <RefreshCw
+                      className={cn(
+                        'h-3.5 w-3.5',
+                        (reconcilingRepo ? reconcilingRepo === q.repo_full_name : reconciling) && 'animate-spin',
+                      )}
+                    />
                     <span className="hidden sm:inline">{t.dashboard.reconcile}</span>
                   </Button>
                 )}

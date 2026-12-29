@@ -2768,6 +2768,7 @@ export interface components {
             title: string;
             author: string;
             base_branch: string;
+            lane?: string;
             eligible: boolean;
             reason?: string;
             priority_weight: number;
@@ -2778,6 +2779,7 @@ export interface components {
         };
         PolicySimulationBatch: {
             base_branch: string;
+            lane?: string;
             /** @enum {string} */
             candidate_kind: "batch" | "train" | "single" | "bisect" | "priority" | "rollback";
             member_prs: number[];
@@ -2791,6 +2793,7 @@ export interface components {
             repo_full_name: string;
             base_branch: string;
             effective_policy: components["schemas"]["GlobalPolicy"];
+            lanes?: components["schemas"]["QueueLane"][];
             provenance: components["schemas"]["PolicyFieldProvenance"][];
             open_prs_evaluated: number;
             eligible_prs: components["schemas"]["PolicySimulationPR"][];

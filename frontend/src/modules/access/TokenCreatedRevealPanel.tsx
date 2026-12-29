@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useCopyWithFeedback } from '@gewuyou/gkit-ui'
 import { Check, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -12,7 +13,6 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui/controls'
-import { useCopyWithFeedback } from '@/lib/useCopyWithFeedback'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -33,10 +33,13 @@ export function TokenCreatedRevealPanel({
   title,
   description,
 }: TokenCreatedRevealPanelProps) {
-  const locale = useUIStore((s) => s.locale)
+  const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const [revealTab, setRevealTab] = useState<RevealSnippetTab>('bearer')
-  const { copiedKey, handleCopy } = useCopyWithFeedback(t.status.copied, t.status.clipboardUnavailable)
+  const { copiedKey, copy } = useCopyWithFeedback({
+    onSuccess: () => showToast('success', t.status.copied),
+    onError: () => showToast('error', t.status.clipboardUnavailable),
+  })
 
   let promHost = 'mergerail.example.com'
   let promScheme = 'https'
@@ -112,7 +115,7 @@ export function TokenCreatedRevealPanel({
           size="sm"
           variant="outline"
           className="shrink-0"
-          onClick={() => void handleCopy('plain', plainToken)}
+          onClick={() => void copy('plain', plainToken)}
         >
           {copiedKey === 'plain' ? (
             <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />
@@ -153,7 +156,7 @@ export function TokenCreatedRevealPanel({
                   variant="ghost"
                   className="h-7 w-7 shrink-0"
                   aria-label={item.ariaLabel}
-                  onClick={() => void handleCopy(tabKey, item.text)}
+                  onClick={() => void copy(tabKey, item.text)}
                 >
                   {copiedKey === tabKey ? (
                     <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />

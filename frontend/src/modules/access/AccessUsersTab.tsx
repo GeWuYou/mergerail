@@ -13,7 +13,7 @@ import {
   type DataTableColumn,
 } from '@/components/data'
 import { Badge } from '@/components/ui/badge'
-import { AppSelect, EmptyState, Switch } from '@/components/ui/controls'
+import { AppSelect, ConfirmDialog, EmptyState, Switch } from '@/components/ui/controls'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { formatUserSource } from '@/locales/runtimeMessages'
@@ -27,6 +27,13 @@ export interface AccessUsersTabProps {
   onRetry?: () => void
 }
 
+interface PendingUserChange {
+  user: UserProfile
+  nextRole: string
+  nextDisabled: boolean
+  kind: 'role' | 'status'
+}
+
 export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUsersTabProps) {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
@@ -37,6 +44,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
   const [statusFilter, setStatusFilter] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
+  const [pendingChange, setPendingChange] = useState<PendingUserChange | null>(null)
 
   const rolesQuery = useQuery({
     queryKey: ['roles'],
@@ -53,12 +61,16 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
     mutationFn: ({ id, role, disabled }: { id: string; role: string; disabled: boolean }) =>
       api.updateUser(id, { role, disabled }),
     onSuccess: () => {
+      setPendingChange(null)
       showToast('success', t.access.userUpdated)
       void qc.invalidateQueries({ queryKey: ['access-users'] })
       void qc.invalidateQueries({ queryKey: ['roles'] })
       void qc.invalidateQueries({ queryKey: ['auth'] })
     },
-    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
+    onError: (e: Error) => {
+      setPendingChange(null)
+      showToast('error', resolveApiErrorMessage(e, t.apiErrors))
+    },
   })
 
   const roleOptions = useMemo(() => {
@@ -153,7 +165,11 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
             layout="inline"
             value={u.role}
             ariaLabel={`${t.access.colRole}: ${u.username}`}
-            onValueChange={(nextRole) => updateUserMut.mutate({ id: u.id, role: nextRole, disabled: u.disabled })}
+            onValueChange={(nextRole) => {
+              if (nextRole !== u.role) {
+                setPendingChange({ user: u, nextRole, nextDisabled: u.disabled, kind: 'role' })
+              }
+            }}
             options={roleOptions}
             className="h-9 text-xs"
           />
@@ -167,7 +183,12 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
             <Switch
               checked={!u.disabled}
               aria-label={`${t.access.colStatus}: ${u.username}`}
-              onCheckedChange={(enabled) => updateUserMut.mutate({ id: u.id, role: u.role, disabled: !enabled })}
+              onCheckedChange={(enabled) => {
+                const nextDisabled = !enabled
+                if (nextDisabled !== u.disabled) {
+                  setPendingChange({ user: u, nextRole: u.role, nextDisabled, kind: 'status' })
+                }
+              }}
             />
             <span>{u.disabled ? t.access.disabled : t.access.enabled}</span>
           </label>
@@ -180,7 +201,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
         render: (u) => (u.last_login_at ? formatRelativeTime(u.last_login_at, locale) : '—'),
       },
     ],
-    [locale, roleOptions, t, updateUserMut],
+    [locale, roleOptions, t],
   )
 
   const columnSettings = useTableColumnSettings('access-users', columns)
@@ -308,7 +329,11 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
                   layout="inline"
                   value={u.role}
                   ariaLabel={`${t.access.colRole}: ${u.username}`}
-                  onValueChange={(nextRole) => updateUserMut.mutate({ id: u.id, role: nextRole, disabled: u.disabled })}
+                  onValueChange={(nextRole) => {
+                    if (nextRole !== u.role) {
+                      setPendingChange({ user: u, nextRole, nextDisabled: u.disabled, kind: 'role' })
+                    }
+                  }}
                   options={roleOptions}
                   className="h-9 text-xs"
                 />
@@ -316,7 +341,12 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
                   <Switch
                     checked={!u.disabled}
                     aria-label={`${t.access.colStatus}: ${u.username}`}
-                    onCheckedChange={(enabled) => updateUserMut.mutate({ id: u.id, role: u.role, disabled: !enabled })}
+                    onCheckedChange={(enabled) => {
+                      const nextDisabled = !enabled
+                      if (nextDisabled !== u.disabled) {
+                        setPendingChange({ user: u, nextRole: u.role, nextDisabled, kind: 'status' })
+                      }
+                    }}
                   />
                   <span>{u.disabled ? t.access.disabled : t.access.enabled}</span>
                 </label>
@@ -338,6 +368,50 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
           }}
         />
       </AppListPanel>
+
+      <ConfirmDialog
+        open={Boolean(pendingChange)}
+        onOpenChange={(open) => !open && setPendingChange(null)}
+        danger={pendingChange?.kind === 'status' ? pendingChange.nextDisabled : pendingChange?.user.role === 'admin'}
+        loading={updateUserMut.isPending}
+        title={
+          pendingChange?.kind === 'role'
+            ? t.access.userChangeRoleConfirmTitle
+            : pendingChange?.nextDisabled
+              ? t.access.userDisableConfirmTitle
+              : t.access.userEnableConfirmTitle
+        }
+        description={
+          pendingChange
+            ? pendingChange.kind === 'role'
+              ? t.access.userChangeRoleConfirmDesc
+                  .replace('{user}', pendingChange.user.username)
+                  .replace(
+                    '{from}',
+                    roleOptions.find((o) => o.value === pendingChange.user.role)?.label ?? pendingChange.user.role,
+                  )
+                  .replace(
+                    '{to}',
+                    roleOptions.find((o) => o.value === pendingChange.nextRole)?.label ?? pendingChange.nextRole,
+                  )
+              : (pendingChange.nextDisabled ? t.access.userDisableConfirmDesc : t.access.userEnableConfirmDesc).replace(
+                  '{user}',
+                  pendingChange.user.username,
+                )
+            : ''
+        }
+        confirmLabel={t.status.confirm}
+        cancelLabel={t.status.cancel}
+        onConfirm={() => {
+          if (pendingChange) {
+            updateUserMut.mutate({
+              id: pendingChange.user.id,
+              role: pendingChange.nextRole,
+              disabled: pendingChange.nextDisabled,
+            })
+          }
+        }}
+      />
     </div>
   )
 }

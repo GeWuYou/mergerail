@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCopyWithFeedback } from '@gewuyou/gkit-ui'
 import { Activity, AlertTriangle, Bell, RefreshCw, Shield, ShieldAlert, Wrench } from 'lucide-react'
 import {
   api,
@@ -72,7 +73,10 @@ export function SettingsPage() {
   const [secretInput, setSecretInput] = useState('')
   const [clearSecret, setClearSecret] = useState(false)
   const [conflictDetected, setConflictDetected] = useState(false)
-  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const { copiedKey, copy: copyText } = useCopyWithFeedback({
+    onSuccess: () => showToast('success', t.status.copied),
+    onError: () => showToast('error', t.status.clipboardUnavailable),
+  })
   const [probeResult, setProbeResult] = useState<ForgeProbeResponse | null>(null)
   const [backupResult, setBackupResult] = useState<SystemBackupResponse | null>(null)
   const [notifyTestResult, setNotifyTestResult] = useState<NotifyTestResponse | null>(null)
@@ -115,21 +119,6 @@ export function SettingsPage() {
       },
       { replace: true },
     )
-  }
-
-  async function copyText(key: string, value: string) {
-    if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
-      showToast('error', t.status.clipboardUnavailable)
-      return
-    }
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopiedKey(key)
-      showToast('success', t.status.copied)
-      window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1800)
-    } catch {
-      showToast('error', t.status.clipboardUnavailable)
-    }
   }
 
   const saveMut = useMutation({

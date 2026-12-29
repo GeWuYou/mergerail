@@ -151,3 +151,34 @@ func TestCleanupTrackedItemsKeepsOpenPRMissingFromTruncatedList(t *testing.T) {
 		t.Fatalf("open PR missing from truncated ListOpenPulls must NOT be removed as PR closed, got %+v (%v)", item, err)
 	}
 }
+
+func TestMatchBranchRuleAndFindStatus_EmptyAndSlashWildcards(t *testing.T) {
+	if matchBranchRule("", "main") {
+		t.Fatal("empty branch rule pattern must never match any branch")
+	}
+	if matchBranchRule("   ", "main") || matchBranchRule("main", "") {
+		t.Fatal("whitespace pattern or empty branch must not match")
+	}
+	if !matchBranchRule("*", "release/v1/hotfix") {
+		t.Fatal("wildcard '*' must match branches containing '/'")
+	}
+	if !matchBranchRule("release/*", "release/2026/v1") {
+		t.Fatal("wildcard 'release/*' must match nested slash branches")
+	}
+	if matchBranchRule("release/*", "main") {
+		t.Fatal("wildcard 'release/*' must not match unrelated branch 'main'")
+	}
+
+	statuses := map[string]forge.CommitStatus{
+		"CI / build / linux (pull_request)": {Context: "CI / build / linux (pull_request)", Status: "success"},
+	}
+	if _, ok := findStatus(statuses, ""); ok {
+		t.Fatal("empty status pattern must not match")
+	}
+	if st, ok := findStatus(statuses, "CI / *"); !ok || st.Status != "success" {
+		t.Fatalf("expected 'CI / *' to match nested slash status context, got ok=%v st=%+v", ok, st)
+	}
+	if st, ok := findStatus(statuses, "CI*"); !ok || st.Status != "success" {
+		t.Fatalf("expected 'CI*' to match status context containing '/', got ok=%v st=%+v", ok, st)
+	}
+}

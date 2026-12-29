@@ -1,9 +1,9 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "operations": {
     "abortRepoBatch": {
       "cli": "queues abort-batch",
-      "mcp": "mq_operate_queue"
+      "mcp": "mq_abort_batch"
     },
     "applySystemUpdate": {
       "cli": "server-update apply",
@@ -15,7 +15,10 @@
     },
     "createAPIToken": {
       "cli": "tokens create",
-      "mcp": "mq_create_token"
+      "mcp": "mq_create_token",
+      "cliAliases": {
+        "expires_in_days": "expires-days"
+      }
     },
     "createDiagnosticsBundle": {
       "cli": "diagnose bundle",
@@ -23,7 +26,13 @@
     },
     "createNotificationChannel": {
       "cli": "notify channels create",
-      "mcp": "mq_create_notify_channel"
+      "mcp": "mq_create_notify_channel",
+      "mcpOmitFields": [
+        "clear_secret"
+      ],
+      "cliAliases": {
+        "repo_patterns": "repos"
+      }
     },
     "createRole": {
       "cli": "roles create",
@@ -63,15 +72,21 @@
     },
     "ejectQueueItem": {
       "cli": "queues eject",
-      "mcp": "mq_operate_queue"
+      "mcp": "mq_eject_pr"
     },
     "enableRepoBatchPrerequisites": {
       "cli": "repos enable-batch-prereqs",
-      "mcp": "mq_operate_queue"
+      "mcp": "mq_enable_batch_prereqs"
     },
     "getAnalytics": {
       "cli": "analytics",
-      "mcp": "mq_get_analytics"
+      "mcp": "mq_get_analytics",
+      "mcpOmitFields": [
+        "tz_offset_min"
+      ],
+      "cliOmitFields": [
+        "tz_offset_min"
+      ]
     },
     "getDiagnosticBrief": {
       "cli": "diagnose",
@@ -127,7 +142,12 @@
     },
     "linkRepo": {
       "cli": "repos link",
-      "mcp": "mq_link_repo"
+      "mcp": "mq_link_repo",
+      "cliAliases": {
+        "enable_batch_prerequisites": "enable-batch-prereqs",
+        "grant_bot_collaborator": "grant-bot",
+        "pool_name": "pool"
+      }
     },
     "listAPITokens": {
       "cli": "tokens list",
@@ -139,11 +159,22 @@
     },
     "listAvailableRepos": {
       "cli": "repos available",
-      "mcp": "mq_list_available_repos"
+      "mcp": "mq_list_available_repos",
+      "cliAliases": {
+        "q": "query"
+      }
     },
     "listEvents": {
       "cli": "events",
-      "mcp": "mq_list_events"
+      "mcp": "mq_list_events",
+      "mcpOmitFields": [
+        "since",
+        "until"
+      ],
+      "cliOmitFields": [
+        "since",
+        "until"
+      ]
     },
     "listNotificationChannels": {
       "cli": "notify channels list",
@@ -207,11 +238,14 @@
     },
     "pauseRepo": {
       "cli": "queues pause",
-      "mcp": "mq_operate_queue"
+      "mcp": "mq_pause_repo"
     },
     "previewNaming": {
       "cli": "naming preview",
-      "mcp": "mq_preview_naming"
+      "mcp": "mq_preview_naming",
+      "cliAliases": {
+        "candidate_kind": "kind"
+      }
     },
     "probeForgeConnection": {
       "cli": "settings probe-forge",
@@ -219,7 +253,7 @@
     },
     "promoteQueueItem": {
       "cli": "queues promote",
-      "mcp": "mq_operate_queue"
+      "mcp": "mq_promote_pr"
     },
     "reconcileAllRepos": {
       "cli": "queues reconcile-all",
@@ -227,7 +261,7 @@
     },
     "reconcileRepo": {
       "cli": "queues reconcile",
-      "mcp": "mq_operate_queue"
+      "mcp": "mq_reconcile_repo"
     },
     "renamePasskey": {
       "cli": "passkeys rename",
@@ -239,15 +273,15 @@
     },
     "rerunFailedQueueItem": {
       "cli": "queues rerun-failed",
-      "mcp": "mq_operate_queue"
+      "mcp": "mq_rerun_failed_pr"
     },
     "resumeRepo": {
       "cli": "queues resume",
-      "mcp": "mq_operate_queue"
+      "mcp": "mq_resume_repo"
     },
     "retryQueueItem": {
       "cli": "queues retry",
-      "mcp": "mq_operate_queue"
+      "mcp": "mq_retry_pr"
     },
     "revokeAPIToken": {
       "cli": "tokens revoke",
@@ -271,11 +305,17 @@
     },
     "simulatePolicy": {
       "cli": "policy simulate",
-      "mcp": "mq_simulate_policy"
+      "mcp": "mq_simulate_policy",
+      "cliPositional": [
+        "repo"
+      ],
+      "cliAliases": {
+        "draft_override": "draft-json"
+      }
     },
     "syncRepoLabels": {
       "cli": "repos sync-labels",
-      "mcp": "mq_operate_queue"
+      "mcp": "mq_sync_repo_labels"
     },
     "testNotificationChannel": {
       "cli": "notify channels test",
@@ -287,15 +327,67 @@
     },
     "updateGlobalPolicy": {
       "cli": "policy set",
-      "mcp": "mq_patch_policy"
+      "mcp": "mq_patch_policy",
+      "mcpOmitFields": [
+        "ci_appear_timeout_sec",
+        "ci_timeout_min",
+        "explicit_required_checks",
+        "hold_labels",
+        "labels",
+        "max_active_push_retries",
+        "pr_status_comment_enabled",
+        "priority_weights",
+        "reconcile_active_sec",
+        "reconcile_idle_sec",
+        "required_checks_mode",
+        "superseded_main_workflows",
+        "version"
+      ],
+      "cliAliases": {
+        "batch_fallback_strategy": "batch-fallback",
+        "batch_min_wait_sec": "batch-min-wait",
+        "delete_branch_after_merge": "delete-branch"
+      },
+      "cliOmitFields": [
+        "ci_appear_timeout_sec",
+        "ci_timeout_min",
+        "explicit_required_checks",
+        "hold_labels",
+        "labels",
+        "max_active_push_retries",
+        "naming",
+        "pr_status_comment_enabled",
+        "priority_weights",
+        "reconcile_active_sec",
+        "reconcile_idle_sec",
+        "required_checks_mode",
+        "superseded_main_workflows",
+        "version"
+      ]
     },
     "updateNaming": {
       "cli": "naming set",
-      "mcp": "mq_set_naming"
+      "mcp": "mq_set_naming",
+      "cliAliases": {
+        "reset_slots": "reset"
+      },
+      "cliOmitFields": [
+        "templates"
+      ],
+      "cliExtraFlags": [
+        "candidate-pr-title",
+        "merge-commit-body",
+        "merge-commit-title",
+        "squash-commit-body",
+        "squash-commit-title"
+      ]
     },
     "updateNotificationChannel": {
       "cli": "notify channels update",
-      "mcp": "mq_update_notify_channel"
+      "mcp": "mq_update_notify_channel",
+      "cliAliases": {
+        "repo_patterns": "repos"
+      }
     },
     "updateRole": {
       "cli": "roles update",
@@ -303,7 +395,13 @@
     },
     "updateSystemSettings": {
       "cli": "settings set",
-      "mcp": "mq_update_settings"
+      "mcp": "mq_update_settings",
+      "mcpOmitFields": [
+        "expected_version"
+      ],
+      "cliOmitFields": [
+        "expected_version"
+      ]
     },
     "updateUser": {
       "cli": "users update",
@@ -311,11 +409,40 @@
     },
     "upsertRepoOverride": {
       "cli": "policy repo set",
-      "mcp": "mq_set_repo_override"
+      "mcp": "mq_set_repo_override",
+      "mcpOmitFields": [
+        "pr_status_comment_enabled",
+        "repo_full_name",
+        "updated_at"
+      ],
+      "cliAliases": {
+        "batch_fallback_strategy": "batch-fallback",
+        "batch_min_wait_sec": "batch-min-wait",
+        "delete_branch_after_merge": "delete-branch",
+        "explicit_required_checks": "explicit-checks"
+      },
+      "cliOmitFields": [
+        "naming",
+        "pr_status_comment_enabled",
+        "repo_full_name",
+        "updated_at"
+      ]
     },
     "upsertRunnerPool": {
       "cli": "pools upsert",
-      "mcp": "mq_upsert_pool"
+      "mcp": "mq_upsert_pool",
+      "mcpOmitFields": [
+        "updated_at"
+      ],
+      "cliPositional": [
+        "name"
+      ],
+      "cliAliases": {
+        "repo_patterns": "patterns"
+      },
+      "cliOmitFields": [
+        "updated_at"
+      ]
     }
   },
   "exemptions": {

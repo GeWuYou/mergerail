@@ -25,6 +25,7 @@ export function RunnerPoolsTab({ canWritePolicies }: { canWritePolicies: boolean
 
   const formCardRef = useRef<HTMLDivElement | null>(null)
   const poolNameInputRef = useRef<HTMLInputElement | null>(null)
+  const poolMaxInputRef = useRef<HTMLInputElement | null>(null)
   const [editingPoolName, setEditingPoolName] = useState<string | null>(null)
   const [poolName, setPoolName] = useState('')
   const [poolMax, setPoolMax] = useState(1)
@@ -63,9 +64,10 @@ export function RunnerPoolsTab({ canWritePolicies }: { canWritePolicies: boolean
 
   function handleSavePool(e: React.FormEvent) {
     e.preventDefault()
-    if (!poolName.trim()) return
+    const targetName = (editingPoolName ?? poolName).trim()
+    if (!targetName) return
     savePoolMut.mutate({
-      name: poolName.trim(),
+      name: targetName,
       max_active: Math.max(1, Number(poolMax) || 1),
       repo_patterns: csvToList(poolPatterns),
       enabled: poolEnabled,
@@ -99,12 +101,15 @@ export function RunnerPoolsTab({ canWritePolicies }: { canWritePolicies: boolean
                   value={poolName}
                   onChange={(e) => setPoolName(e.target.value)}
                   placeholder="shared-ci"
+                  disabled={Boolean(editingPoolName)}
+                  readOnly={Boolean(editingPoolName)}
                   required
                 />
               </div>
               <div className="space-y-1.5 min-w-0 md:col-span-2">
                 <Label htmlFor="pool-max-active">{t.policies.maxActive}</Label>
                 <Input
+                  ref={poolMaxInputRef}
                   id="pool-max-active"
                   type="number"
                   min={1}
@@ -171,7 +176,7 @@ export function RunnerPoolsTab({ canWritePolicies }: { canWritePolicies: boolean
                         setPoolPatterns(p.repo_patterns.join(', '))
                         setPoolEnabled(p.enabled)
                         formCardRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-                        poolNameInputRef.current?.focus({ preventScroll: true })
+                        poolMaxInputRef.current?.focus({ preventScroll: true })
                       }}
                     >
                       <Pencil className="h-3.5 w-3.5" />

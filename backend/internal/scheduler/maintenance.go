@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
@@ -273,6 +274,9 @@ func (e *Engine) evictCacheEntriesForBudget(
 			}
 			continue
 		}
+		if isReservedAutoResolveCacheDir(entry.DirName) {
+			continue
+		}
 		if !entry.ModTime.IsZero() && runNow.Sub(entry.ModTime) < orphanCacheEvictMinAge {
 			continue
 		}
@@ -304,6 +308,11 @@ func (e *Engine) evictIdleKnownRepoCache(
 		return false
 	}
 	return true
+}
+
+func isReservedAutoResolveCacheDir(dirName string) bool {
+	norm := strings.ToLower(strings.TrimSpace(dirName))
+	return norm == "auto-resolve" || strings.HasPrefix(norm, "mq-resolve-")
 }
 
 func readCacheDirBudget(maintainer gitops.RepoCacheMaintainer) ([]gitops.CacheDirEntry, int64, bool) {

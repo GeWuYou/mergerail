@@ -58,6 +58,7 @@ type rpcResponse struct {
 type rpcError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
 }
 
 type toolAnnotations struct {
@@ -204,7 +205,14 @@ func (s *Server) handleRequest(ctx context.Context, req rpcRequest) (*rpcRespons
 				Error:   &rpcError{Code: -32602, Message: "invalid tools/call params: " + err.Error()},
 			}, ""
 		}
-		res := s.callTool(ctx, params.Name, params.Arguments)
+		res, rpcErr := s.callTool(ctx, params.Name, params.Arguments)
+		if rpcErr != nil {
+			return &rpcResponse{
+				JSONRPC: "2.0",
+				ID:      req.ID,
+				Error:   rpcErr,
+			}, ""
+		}
 		return &rpcResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
@@ -214,7 +222,7 @@ func (s *Server) handleRequest(ctx context.Context, req rpcRequest) (*rpcRespons
 		return &rpcResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
-			Result:  handleResourcesList(),
+			Result:  handleResourcesList(ctx),
 		}, ""
 	case "resources/read":
 		res, rpcErr := s.handleResourcesRead(ctx, req.Params)
@@ -246,40 +254,40 @@ func (s *Server) handleRequest(ctx context.Context, req rpcRequest) (*rpcRespons
 	}
 }
 
-func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMessage) toolCallResult {
+func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMessage) (toolCallResult, *rpcError) {
 	if len(rawArgs) == 0 {
 		rawArgs = json.RawMessage(`{}`)
 	}
 	if err := authorizeTool(ctx, name); err != nil {
-		return toolCallResult{
-			Content: []toolContent{{Type: "text", Text: formatToolError(name, err)}},
-			IsError: true,
-		}
+		return toolCallResult{}, classifyRPCError(name, err)
 	}
 	data, handled, err := s.dispatchTool(ctx, name, rawArgs)
 	if !handled {
 		return toolCallResult{
 			Content: []toolContent{{Type: "text", Text: formatToolError(name, fmt.Errorf("unknown tool: %s", name))}},
 			IsError: true,
-		}
+		}, nil
 	}
 	if err != nil {
+		if isForbiddenError(err) {
+			return toolCallResult{}, classifyRPCError(name, err)
+		}
 		return toolCallResult{
 			Content: []toolContent{{Type: "text", Text: formatToolError(name, err)}},
 			IsError: true,
-		}
+		}, nil
 	}
 	pretty, mErr := json.MarshalIndent(data, "", "  ")
 	if mErr != nil {
 		return toolCallResult{
 			Content: []toolContent{{Type: "text", Text: formatToolError(name, mErr)}},
 			IsError: true,
-		}
+		}, nil
 	}
 	return toolCallResult{
 		Content:           []toolContent{{Type: "text", Text: string(pretty)}},
 		StructuredContent: toStructuredContent(pretty),
-	}
+	}, nil
 }
 
 func toStructuredContent(rawJSON []byte) any {
@@ -296,6 +304,9 @@ func toStructuredContent(rawJSON []byte) any {
 func (s *Server) dispatchTool(ctx context.Context, name string, rawArgs json.RawMessage) (any, bool, error) {
 	if fn, ok := s.coreToolHandlers()[name]; ok {
 		data, err := fn(ctx, rawArgs)
+		return data, true, err
+	}
+	if data, handled, err := s.callQueueOpsTool(ctx, name, rawArgs); handled {
 		return data, true, err
 	}
 	if data, handled, err := s.callAccessTool(ctx, name, rawArgs); handled {
@@ -342,7 +353,6 @@ func (s *Server) coreToolHandlers() map[string]toolHandler {
 		"mq_get_naming":                 s.callGetNaming,
 		"mq_preview_naming":             s.callPreviewNaming,
 		"mq_set_naming":                 s.callSetNaming,
-		"mq_operate_queue":              s.callOperateQueue,
 	}
 }
 
@@ -357,6 +367,7 @@ func splitRepo(full string) (string, string, bool) {
 func toolDefinitions() []toolDefinition {
 	defs := diagnosticsAndQueueToolDefinitions()
 	defs = append(defs, repoAndOperateToolDefinitions()...)
+	defs = append(defs, queueOpsToolDefinitions()...)
 	defs = append(defs, policyToolDefinitions()...)
 	defs = append(defs, namingToolDefinitions()...)
 	defs = append(defs, accessToolDefinitions()...)

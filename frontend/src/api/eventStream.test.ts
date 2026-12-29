@@ -77,14 +77,17 @@ describe('connectEventStream', () => {
   })
 
   it('refreshes session once and reconnects on 401', async () => {
-    vi.spyOn(client, 'refreshSessionOnce').mockImplementation(async () => {
+    vi.spyOn(client, 'refreshSessionWithOutcome').mockImplementation(async () => {
       client.setAccessToken('refreshed-jwt')
       return {
-        authenticated: true,
-        auth_required: true,
-        access_token: 'refreshed-jwt',
-        token_type: 'Bearer',
-        expires_in: 900,
+        status: 'ok',
+        data: {
+          authenticated: true,
+          auth_required: true,
+          access_token: 'refreshed-jwt',
+          token_type: 'Bearer',
+          expires_in: 900,
+        },
       }
     })
     const fetchMock = vi
@@ -106,6 +109,84 @@ describe('connectEventStream', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
     const [, secondInit] = fetchMock.mock.calls[1]
     expect((secondInit?.headers as Record<string, string>).Authorization).toBe('Bearer refreshed-jwt')
+  })
+
+  it('retries with backoff on transient_error refresh outcome instead of dying in idle, and stops on unauthorized', async () => {
+    vi.spyOn(client, 'refreshSessionWithOutcome')
+      .mockResolvedValueOnce({ status: 'transient_error', data: null })
+      .mockResolvedValueOnce({ status: 'unauthorized', data: null })
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('{}', { status: 401 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 401 }))
+
+    const statuses: RealtimeConnectionStatus[] = []
+    const stop = connectEventStream({
+      onStatus: (s) => statuses.push(s),
+      onInvalidate: () => {},
+      initialRetryMs: 250,
+    })
+
+    await vi.waitFor(
+      () => {
+        expect(fetchMock).toHaveBeenCalledTimes(2)
+        expect(statuses).toContain('reconnecting')
+        expect(statuses[statuses.length - 1]).toBe('idle')
+      },
+      { timeout: 2000 },
+    )
+    stop()
+  })
+
+  it('does not abort an active healthy SSE connection on routine JWT refresh', async () => {
+    client.setAccessToken('initial-jwt', 900)
+    const encoder = new TextEncoder()
+    let closeStream: (() => void) | undefined
+    const openStream = new ReadableStream<Uint8Array>({
+      start(ctrl) {
+        closeStream = () => ctrl.close()
+        ctrl.enqueue(encoder.encode('event: connected\ndata: {"topics":["overview"]}\n\n'))
+      },
+    })
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(openStream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+      }),
+    )
+
+    const statuses: RealtimeConnectionStatus[] = []
+    const stop = connectEventStream({
+      onStatus: (s) => statuses.push(s),
+      onInvalidate: () => {},
+      initialRetryMs: 60_000,
+    })
+
+    await vi.waitFor(() => {
+      expect(statuses).toContain('connected')
+    })
+
+    // Trigger routine auth refresh event via login/refresh broadcast
+    const fetchRefreshed = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          authenticated: true,
+          auth_required: true,
+          access_token: 'rotated-jwt',
+          token_type: 'Bearer',
+          expires_in: 900,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    await client.refreshSessionWithOutcome()
+    expect(fetchRefreshed).toHaveBeenCalledTimes(2) // 1 SSE + 1 refresh
+    // No second SSE GET /api/v1/stream should be opened while healthy!
+    const streamCalls = fetchMock.mock.calls.filter(([url]) => String(url) === '/api/v1/stream')
+    expect(streamCalls).toHaveLength(1)
+
+    closeStream?.()
+    stop()
   })
 
   it('proactively refreshes expiring token via ensureFreshAccessToken before opening SSE stream', async () => {

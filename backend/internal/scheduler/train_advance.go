@@ -45,12 +45,12 @@ func (e *Engine) shouldWaitForBatchMembers(
 
 func (e *Engine) recordDeferredMembers(
 	ctx context.Context,
-	fullName, baseBranch, parentSHA string,
+	fullName, baseBranch, lane, parentSHA string,
 	batchID string,
 	deferred []gitops.DeferredMember,
 ) {
 	for _, d := range deferred {
-		if !e.markDeferredConflict(fullName, baseBranch, parentSHA, d.PRNumber, d.HeadSHA) {
+		if !e.markDeferredConflict(fullName, baseBranch, lane, parentSHA, d.PRNumber, d.HeadSHA) {
 			continue
 		}
 		candidateRef := domain.FormatCandidateRef(batchID)
@@ -154,7 +154,7 @@ func isSlot0MergeLanding(
 		}
 	}
 	for _, it := range itemByPR {
-		if it.BaseBranch == batch.BaseBranch && it.BatchID == "" && it.State == domain.StateMerging {
+		if it.BaseBranch == batch.BaseBranch && normalizeLane(it.Lane) == normalizeLane(batch.Lane) && it.BatchID == "" && it.State == domain.StateMerging {
 			if (it.HeadSHA != "" && strings.EqualFold(baseBranch.CommitID, it.HeadSHA)) ||
 				(batch.BaseSHA != "" && strings.EqualFold(baseBranch.CommitID, batch.BaseSHA)) {
 				return true
@@ -253,7 +253,7 @@ func (e *Engine) abortFailedTrailingBatch(
 ) {
 	for _, prNum := range batch.MemberPRs {
 		if it, ok := itemByPR[prNum]; ok {
-			e.markDeferredConflict(batch.RepoFullName, batch.BaseBranch, batch.BaseSHA, prNum, it.HeadSHA)
+			e.markDeferredConflict(batch.RepoFullName, batch.BaseBranch, batch.Lane, batch.BaseSHA, prNum, it.HeadSHA)
 		}
 	}
 	e.cascadeAbortBatchAndDescendants(ctx, owner, repo, batch, itemByPR, reason)
@@ -296,7 +296,7 @@ func matchesParentBatch(batch domain.QueueBatch, branchBatches []domain.QueueBat
 
 func findSerialTrainPredecessor(batch domain.QueueBatch, itemByPR map[int]domain.QueueItem) (string, bool) {
 	for _, it := range itemByPR {
-		if it.BaseBranch != batch.BaseBranch || it.BatchID != "" {
+		if it.BaseBranch != batch.BaseBranch || normalizeLane(it.Lane) != normalizeLane(batch.Lane) || it.BatchID != "" {
 			continue
 		}
 		if (it.State == domain.StateWaitingCI || it.State == domain.StateMerging) && strings.EqualFold(it.HeadSHA, batch.BaseSHA) {

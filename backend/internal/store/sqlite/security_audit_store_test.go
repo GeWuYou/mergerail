@@ -124,7 +124,7 @@ func assertMigration011SecurityAudits(ctx context.Context, t *testing.T, st *Sto
 	}
 
 	// Append-only trigger trg_sec_audit_no_update must abort any UPDATE.
-	_, err = st.db.ExecContext(ctx, `UPDATE security_audit_logs SET summary = 'tampered' WHERE id = ?`, audits[0].ID)
+	_, err = st.writeDB.ExecContext(ctx, `UPDATE security_audit_logs SET summary = 'tampered' WHERE id = ?`, audits[0].ID)
 	if err == nil || !strings.Contains(err.Error(), "security_audit_logs is append-only") {
 		t.Fatalf("expected append-only trigger abort on UPDATE, got err=%v", err)
 	}

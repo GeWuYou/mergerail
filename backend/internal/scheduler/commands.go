@@ -234,8 +234,9 @@ func (e *Engine) queuePosition(ctx context.Context, fullName string, target doma
 		return 0, 0
 	}
 	sameBase := make([]domain.QueueItem, 0, len(items))
+	targetLane := normalizeLane(target.Lane)
 	for _, it := range items {
-		if it.BaseBranch == target.BaseBranch {
+		if it.BaseBranch == target.BaseBranch && normalizeLane(it.Lane) == targetLane {
 			sameBase = append(sameBase, it)
 		}
 	}

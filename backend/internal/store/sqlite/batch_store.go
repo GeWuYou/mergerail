@@ -43,7 +43,7 @@ func (s *Store) CreateBatch(ctx context.Context, batch domain.QueueBatch) (domai
 	membersJSON := marshalInts(batch.MemberPRs)
 	commitsJSON := marshalIntStringMap(batch.MemberCommits)
 
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.writeDB.ExecContext(ctx, `
 		INSERT INTO queue_batches (
 			id, repo_full_name, base_branch, lane, base_sha, parent_batch_id, train_position, initial_train_position,
 			candidate_kind, bisect_parent_id, bisect_side, bisect_depth,
@@ -78,7 +78,7 @@ func (s *Store) UpdateBatch(ctx context.Context, batch domain.QueueBatch) error 
 	if batch.CandidateKind == "" {
 		batch.CandidateKind = domain.CandidateKindBatch
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.writeDB.ExecContext(ctx, `
 		UPDATE queue_batches SET
 			lane = ?, base_sha = ?, parent_batch_id = ?, train_position = ?,
 			candidate_kind = ?, bisect_parent_id = ?, bisect_side = ?, bisect_depth = ?,
@@ -98,7 +98,7 @@ func (s *Store) UpdateBatch(ctx context.Context, batch domain.QueueBatch) error 
 
 // GetActiveBatch returns the lead active batch for a repository and base branch, or nil if none exists.
 func (s *Store) GetActiveBatch(ctx context.Context, repoFullName, baseBranch string) (*domain.QueueBatch, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT `+batchSelectCols+`
 		FROM queue_batches
 		WHERE repo_full_name = ? COLLATE NOCASE AND base_branch = ? AND state IN `+activeBatchStatesSQL+`
@@ -117,11 +117,18 @@ func (s *Store) GetActiveBatch(ctx context.Context, repoFullName, baseBranch str
 
 // ListActiveBatches returns all currently active batches across all repositories.
 func (s *Store) ListActiveBatches(ctx context.Context) ([]domain.QueueBatch, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	return s.ListActiveBatchesScoped(ctx, nil)
+}
+
+// ListActiveBatchesScoped returns currently active batches filtered by allowedRepos in SQL.
+func (s *Store) ListActiveBatchesScoped(ctx context.Context, allowedRepos []string) ([]domain.QueueBatch, error) {
+	scopeParam := encodeAllowedReposSQLParam(allowedRepos)
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT `+batchSelectCols+`
 		FROM queue_batches
 		WHERE state IN `+activeBatchStatesSQL+`
-		ORDER BY train_position ASC, id ASC`)
+		  AND `+allowedRepoFullNameSQL+`
+		ORDER BY train_position ASC, id ASC`, scopeParam, scopeParam)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +138,7 @@ func (s *Store) ListActiveBatches(ctx context.Context) ([]domain.QueueBatch, err
 
 // ListActiveBatchesByRepo returns all currently active batches for a single repository.
 func (s *Store) ListActiveBatchesByRepo(ctx context.Context, repoFullName string) ([]domain.QueueBatch, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT `+batchSelectCols+`
 		FROM queue_batches
 		WHERE repo_full_name = ? COLLATE NOCASE AND state IN `+activeBatchStatesSQL+`
@@ -145,18 +152,25 @@ func (s *Store) ListActiveBatchesByRepo(ctx context.Context, repoFullName string
 
 // ListBatchesSince returns queue batches created on or after since, optionally filtered by repository.
 func (s *Store) ListBatchesSince(ctx context.Context, since *time.Time, repoFullName string) ([]domain.QueueBatch, error) {
+	return s.ListBatchesSinceScoped(ctx, since, repoFullName, nil)
+}
+
+// ListBatchesSinceScoped returns queue batches created on or after since, filtered by repo and allowedRepos in SQL.
+func (s *Store) ListBatchesSinceScoped(ctx context.Context, since *time.Time, repoFullName string, allowedRepos []string) ([]domain.QueueBatch, error) {
 	sinceStr := ""
 	if since != nil && !since.IsZero() {
 		sinceStr = formatTime(since.UTC())
 	}
 	repoFilter := strings.TrimSpace(repoFullName)
-	rows, err := s.db.QueryContext(ctx, `
+	scopeParam := encodeAllowedReposSQLParam(allowedRepos)
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT `+batchSelectCols+`
 		FROM queue_batches
 		WHERE (? = '' OR created_at >= ?)
 		  AND (? = '' OR repo_full_name = ? COLLATE NOCASE)
+		  AND `+allowedRepoFullNameSQL+`
 		ORDER BY id ASC`,
-		sinceStr, sinceStr, repoFilter, repoFilter)
+		sinceStr, sinceStr, repoFilter, repoFilter, scopeParam, scopeParam)
 	if err != nil {
 		return nil, err
 	}

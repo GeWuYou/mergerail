@@ -37,7 +37,7 @@ func (s *Server) CheckSystemUpdate(ctx context.Context, _ generated.CheckSystemU
 
 // ApplySystemUpdate initiates an asynchronous server self-update operation.
 func (s *Server) ApplySystemUpdate(ctx context.Context, req generated.ApplySystemUpdateRequestObject) (generated.ApplySystemUpdateResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapSystemUpdate)
+	actor, err := s.authorizeGlobal(ctx, auth.CapSystemUpdate)
 	if err != nil {
 		return nil, err
 	}

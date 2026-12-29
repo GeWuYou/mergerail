@@ -111,23 +111,23 @@ export interface EjectCategoryMeta {
   colorKey: ChartColorKey
 }
 
-const EJECT_CATEGORY_MAP: Record<EjectCategory, { zh: string; en: string; colorKey: ChartColorKey }> = {
-  ci_failed: { zh: 'CI 检查失败', en: 'CI Check Failed', colorKey: 'chartEjected' },
-  conflict: { zh: '代码合并冲突', en: 'Merge Conflict', colorKey: 'chartSavedCI' },
-  ci_timeout: { zh: 'CI 看门狗超时', en: 'CI Watchdog Timeout', colorKey: 'chartTimeout' },
-  ci_missing: { zh: 'CI 未触发', en: 'CI Never Appeared', colorKey: 'chartMissing' },
-  active_push: { zh: '活跃期推送踢出', en: 'Pushed While Active', colorKey: 'chartPush' },
-  manual: { zh: '人工手动踢出', en: 'Manually Ejected', colorKey: 'chartNeutral' },
-  update_failed: { zh: '更新分支失败', en: 'Branch Update Failed', colorKey: 'chartUpdates' },
-  merge_rejected: { zh: 'Forge 拒绝合并', en: 'Merge Rejected', colorKey: 'chartRejected' },
-  other: { zh: '其他原因', en: 'Other', colorKey: 'chartNeutral' },
+const EJECT_CATEGORY_COLORS: Record<EjectCategory, ChartColorKey> = {
+  ci_failed: 'chartEjected',
+  conflict: 'chartSavedCI',
+  ci_timeout: 'chartTimeout',
+  ci_missing: 'chartMissing',
+  active_push: 'chartPush',
+  manual: 'chartNeutral',
+  update_failed: 'chartUpdates',
+  merge_rejected: 'chartRejected',
+  other: 'chartNeutral',
 }
 
 export function getEjectCategoryMeta(category: EjectCategory | undefined, locale: Locale): EjectCategoryMeta {
-  const rec = category ? EJECT_CATEGORY_MAP[category] : EJECT_CATEGORY_MAP.other
-  const safe = rec ?? EJECT_CATEGORY_MAP.other
+  const safeCategory: EjectCategory = category && category in EJECT_CATEGORY_COLORS ? category : 'other'
+  const labels = getMessages(locale).events.ejectCategories
   return {
-    label: locale === 'zh-CN' ? safe.zh : safe.en,
-    colorKey: safe.colorKey,
+    label: labels[safeCategory] ?? labels.other,
+    colorKey: EJECT_CATEGORY_COLORS[safeCategory],
   }
 }

@@ -105,15 +105,18 @@ function AppContent() {
           capabilities: event.data.capabilities,
         }))
       } else if (event.type === 'expired' || event.type === 'logout') {
-        qc.setQueryData<AuthStatusResponse>(['auth'], (prev) => {
-          if (!prev) return prev
-          return {
-            ...prev,
+        const prevAuth = qc.getQueryData<AuthStatusResponse>(['auth'])
+        if (event.type === 'logout' || prevAuth?.authenticated) {
+          qc.clear()
+        }
+        if (prevAuth) {
+          qc.setQueryData<AuthStatusResponse>(['auth'], {
+            ...prevAuth,
             authenticated: false,
             user: undefined,
             capabilities: [],
-          }
-        })
+          })
+        }
       }
     })
   }, [qc])

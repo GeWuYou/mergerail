@@ -36,7 +36,7 @@ func TestMigration017IndexesAndQueryPlans(t *testing.T) {
 	}
 	for _, idx := range wantIndexes {
 		var name string
-		err := st.db.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`, idx).Scan(&name)
+		err := st.writeDB.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`, idx).Scan(&name)
 		if err != nil || name != idx {
 			t.Fatalf("expected index %s to exist, got name=%q err=%v", idx, name, err)
 		}
@@ -82,7 +82,7 @@ func TestMigration017IndexesAndQueryPlans(t *testing.T) {
 
 	for _, tc := range planQueries {
 		t.Run(tc.name, func(t *testing.T) {
-			rows, err := st.db.QueryContext(ctx, tc.query, tc.args...)
+			rows, err := st.writeDB.QueryContext(ctx, tc.query, tc.args...)
 			if err != nil {
 				t.Fatalf("explain %s: %v", tc.name, err)
 			}
@@ -148,11 +148,11 @@ func TestDeleteExpiredAuthSessionsPrunesConsumedWithFKIntact(t *testing.T) {
 	}
 
 	// Backdate s1's consumed_at beyond 14d cutoff, keep s2 recently consumed (2d ago), s3 still active.
-	if _, err := st.db.ExecContext(ctx, `UPDATE auth_sessions SET consumed_at = ? WHERE id = ?`,
+	if _, err := st.writeDB.ExecContext(ctx, `UPDATE auth_sessions SET consumed_at = ? WHERE id = ?`,
 		formatTime(now.Add(-30*24*time.Hour)), s1.ID); err != nil {
 		t.Fatalf("backdate s1: %v", err)
 	}
-	if _, err := st.db.ExecContext(ctx, `UPDATE auth_sessions SET consumed_at = ? WHERE id = ?`,
+	if _, err := st.writeDB.ExecContext(ctx, `UPDATE auth_sessions SET consumed_at = ? WHERE id = ?`,
 		formatTime(now.Add(-2*24*time.Hour)), s2.ID); err != nil {
 		t.Fatalf("backdate s2: %v", err)
 	}
@@ -239,7 +239,7 @@ func TestEnforceDBSizeCapPrunesSecurityAuditsAndStaleSessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rotate cap session: %v", err)
 	}
-	if _, err := st.db.ExecContext(ctx, `UPDATE auth_sessions SET consumed_at = ? WHERE id = ?`,
+	if _, err := st.writeDB.ExecContext(ctx, `UPDATE auth_sessions SET consumed_at = ? WHERE id = ?`,
 		formatTime(oldTime), staleSess.ID); err != nil {
 		t.Fatalf("backdate stale session: %v", err)
 	}

@@ -2,11 +2,12 @@ import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { CheckCircle2, ShieldAlert } from 'lucide-react'
 import type { EChartsCoreOption } from 'echarts/core'
-import type { EjectionReasonStat } from '@/api/client'
+import type { EjectCategory, EjectionReasonStat } from '@/api/client'
 import { EChart } from '@/components/charts/EChart'
 import { useChartPalette } from '@/components/charts/useChartPalette'
 import { DomainCard } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/controls'
+import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
 import { formatNumber, formatPercent } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -16,9 +17,17 @@ interface EjectionBreakdownCardProps {
   reasons: EjectionReasonStat[]
   selectedRepo: string
   isLoading: boolean
+  isError?: boolean
+  onRetry?: () => void
 }
 
-export function EjectionBreakdownCard({ reasons, selectedRepo, isLoading }: EjectionBreakdownCardProps) {
+export function EjectionBreakdownCard({
+  reasons,
+  selectedRepo,
+  isLoading,
+  isError = false,
+  onRetry,
+}: EjectionBreakdownCardProps) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const navigate = useNavigate()
@@ -43,6 +52,24 @@ export function EjectionBreakdownCard({ reasons, selectedRepo, isLoading }: Ejec
     return {
       animation: true,
       animationDuration: 300,
+      title: {
+        text: formatNumber(total, locale),
+        subtext: t.dashboard.ejectionTotalLabel,
+        left: 'center',
+        top: 'center',
+        itemGap: 2,
+        textStyle: {
+          fontSize: 22,
+          fontWeight: 700,
+          color: palette.fg,
+          fontFamily: palette.fontUi,
+        },
+        subtextStyle: {
+          fontSize: 11,
+          color: palette.fgMuted,
+          fontFamily: palette.fontUi,
+        },
+      },
       tooltip: {
         trigger: 'item',
         confine: true,
@@ -65,45 +92,31 @@ export function EjectionBreakdownCard({ reasons, selectedRepo, isLoading }: Ejec
             borderColor: palette.surface,
             borderWidth: 2,
           },
-          label: {
-            show: true,
-            position: 'center',
-            formatter: `{total|${total}}\n{sub|${t.dashboard.ejectionTotalLabel}}`,
-            rich: {
-              total: {
-                fontSize: 22,
-                fontWeight: 700,
-                color: palette.fg,
-                lineHeight: 28,
-                fontFamily: palette.fontUi,
-              },
-              sub: {
-                fontSize: 11,
-                color: palette.fgMuted,
-                fontFamily: palette.fontUi,
-              },
-            },
-          },
+          label: { show: false },
           labelLine: { show: false },
           data: enriched.map((item) => ({
             name: item.label,
             value: item.count,
+            category: item.category,
             itemStyle: { color: item.color },
           })),
         },
       ],
     }
-  }, [enriched, palette, total, t])
+  }, [enriched, locale, palette, total, t])
 
-  const drillToEvents = () => {
-    const qs = new URLSearchParams({ kind: 'ejected' })
+  const drillToCategory = (category?: EjectCategory) => {
+    const qs = new URLSearchParams({ tab: 'history', state: 'EJECTED' })
     if (selectedRepo) qs.set('repo', selectedRepo)
-    navigate(`/events?${qs.toString()}`)
+    if (category) qs.set('category', category)
+    navigate(`/queues?${qs.toString()}`)
   }
 
   return (
     <DomainCard title={t.dashboard.ejectionTitle} description={t.dashboard.ejectionDesc} icon={ShieldAlert}>
-      {isLoading && reasons.length === 0 ? (
+      {isError && reasons.length === 0 ? (
+        <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
+      ) : isLoading && reasons.length === 0 ? (
         <Skeleton className="h-[220px] w-full rounded-xl" />
       ) : enriched.length === 0 ? (
         <div className="rounded-xl border border-[var(--app-success-border)] bg-[var(--app-success-soft)]/50 px-4 py-5 flex items-center gap-3">
@@ -120,14 +133,26 @@ export function EjectionBreakdownCard({ reasons, selectedRepo, isLoading }: Ejec
       ) : (
         <div className="grid grid-cols-1 @lg/card:grid-cols-[200px_1fr] @lg/card:items-center @4xl/card:grid-cols-1 gap-4">
           <div className="min-w-0">
-            <EChart option={option} height={176} ariaLabel={t.dashboard.ejectionTitle} onPointClick={drillToEvents} />
+            <EChart
+              option={option}
+              height={176}
+              ariaLabel={t.dashboard.ejectionTitle}
+              onPointClick={(params) => {
+                const fromData =
+                  params.data && typeof params.data === 'object' && 'category' in params.data
+                    ? (params.data as { category?: EjectCategory }).category
+                    : undefined
+                const fromIdx = typeof params.dataIndex === 'number' ? enriched[params.dataIndex]?.category : undefined
+                drillToCategory(fromData ?? fromIdx)
+              }}
+            />
           </div>
           <ul className="space-y-2 m-0 p-0 list-none min-w-0">
             {enriched.map((item) => (
               <li key={item.category}>
                 <button
                   type="button"
-                  onClick={drillToEvents}
+                  onClick={() => drillToCategory(item.category)}
                   className="w-full text-left rounded-lg px-2.5 py-2 hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer space-y-1.5"
                 >
                   <div className="flex items-center justify-between gap-2 text-xs">

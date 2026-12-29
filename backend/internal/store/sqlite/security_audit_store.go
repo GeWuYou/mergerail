@@ -35,7 +35,7 @@ func (s *Store) AppendSecurityAudit(ctx context.Context, entry domain.SecurityAu
 	if strings.TrimSpace(entry.MetadataJSON) == "" {
 		entry.MetadataJSON = "{}"
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.writeDB.ExecContext(ctx, `
 		INSERT INTO security_audit_logs (
 			id, category, action, result,
 			actor_type, actor_id, actor_name,
@@ -111,7 +111,7 @@ func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAu
 	}
 
 	var total int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM security_audit_logs `+where, args...).Scan(&total); err != nil {
+	if err := s.readDB.QueryRowContext(ctx, `SELECT COUNT(1) FROM security_audit_logs `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
@@ -122,7 +122,7 @@ func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAu
 		pageConds := append(append([]string(nil), conds...), "(created_at < ? OR (created_at = ? AND id < ?))")
 		pageArgs := append(append([]any(nil), args...), filter.CursorCreatedAt, filter.CursorCreatedAt, filter.CursorID, fetchLimit)
 		//nolint:gosec // G202: WHERE clause composed strictly from static parameterized predicates
-		rows, err = s.db.QueryContext(ctx, `
+		rows, err = s.readDB.QueryContext(ctx, `
 			SELECT
 				id, category, action, result,
 				actor_type, actor_id, actor_name,
@@ -134,7 +134,7 @@ func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAu
 			LIMIT ?`, pageArgs...)
 	} else {
 		queryArgs := append(append([]any{}, args...), fetchLimit, max(filter.Offset, 0))
-		rows, err = s.db.QueryContext(ctx, `
+		rows, err = s.readDB.QueryContext(ctx, `
 			SELECT
 				id, category, action, result,
 				actor_type, actor_id, actor_name,
@@ -192,13 +192,13 @@ func scanSecurityAudits(rows *sql.Rows) ([]domain.SecurityAuditLog, error) {
 
 // PruneSecurityAudits deletes security audit records older than before according to retention policy.
 func (s *Store) PruneSecurityAudits(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM security_audit_logs WHERE created_at < ?`, formatTime(before.UTC()))
+	_, err := s.writeDB.ExecContext(ctx, `DELETE FROM security_audit_logs WHERE created_at < ?`, formatTime(before.UTC()))
 	return err
 }
 
 // CountEjectedByCategory aggregates ejected queue items by root-cause category using SQL GROUP BY.
 func (s *Store) CountEjectedByCategory(ctx context.Context) (map[domain.EjectCategory]int, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT eject_category, CASE WHEN eject_category = '' THEN last_error ELSE '' END, COUNT(1)
 		FROM queue_items
 		WHERE state = 'EJECTED'

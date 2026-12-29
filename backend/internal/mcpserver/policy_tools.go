@@ -86,8 +86,8 @@ func repoOverrideToolDefinitions(namingSchema map[string]any) []toolDefinition {
 				"properties": map[string]any{
 					"repo":                                  map[string]any{"type": "string", "description": "Repository full name (owner/repo)"},
 					"paused":                                map[string]any{"type": "boolean"},
-					"dry_run":                               map[string]any{"type": "boolean", "description": "When true, preview before/after/changes without mutating policy state"},
-					"policy_dry_run":                        map[string]any{"type": "boolean", "description": "Set the repository override's merge-queue dry_run mode"},
+					"preview_only":                          map[string]any{"type": "boolean", "description": "When true, preview before/after/changes without mutating policy state"},
+					"dry_run":                               map[string]any{"type": "boolean", "description": "Set the repository override's merge-queue dry_run mode"},
 					"enrollment_mode":                       map[string]any{"type": "string", "enum": []string{"label", "auto_ready"}},
 					"merge_method":                          map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only"}},
 					"update_style":                          map[string]any{"type": "string", "enum": []string{"merge", "rebase"}},
@@ -147,8 +147,8 @@ func globalPolicyAndPoolToolDefinitions(namingSchema map[string]any) []toolDefin
 				"type": "object",
 				"properties": map[string]any{
 					"enabled":                               map[string]any{"type": "boolean"},
-					"dry_run":                               map[string]any{"type": "boolean", "description": "When true, preview before/after/changes without mutating global policy state"},
-					"policy_dry_run":                        map[string]any{"type": "boolean", "description": "Set the global policy's merge-queue dry_run mode"},
+					"preview_only":                          map[string]any{"type": "boolean", "description": "When true, preview before/after/changes without mutating global policy state"},
+					"dry_run":                               map[string]any{"type": "boolean", "description": "Set the global policy's merge-queue dry_run mode"},
 					"enrollment_mode":                       map[string]any{"type": "string", "enum": []string{"label", "auto_ready"}},
 					"merge_method":                          map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only"}},
 					"update_style":                          map[string]any{"type": "string", "enum": []string{"merge", "rebase"}},
@@ -224,8 +224,8 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 	var a struct {
 		Repo                               string                     `json:"repo"`
 		Paused                             *bool                      `json:"paused"`
+		PreviewOnly                        *bool                      `json:"preview_only"`
 		DryRun                             *bool                      `json:"dry_run"`
-		PolicyDryRun                       *bool                      `json:"policy_dry_run"`
 		EnrollmentMode                     *string                    `json:"enrollment_mode"`
 		MergeMethod                        *string                    `json:"merge_method"`
 		UpdateStyle                        *string                    `json:"update_style"`
@@ -267,14 +267,10 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 	if !ok {
 		return nil, fmt.Errorf("invalid repo %q: expected owner/repo", a.Repo)
 	}
-	preview := a.DryRun != nil && *a.DryRun
-	policyDryRun := a.PolicyDryRun
-	if policyDryRun == nil && a.DryRun != nil && !*a.DryRun {
-		policyDryRun = a.DryRun
-	}
+	preview := a.PreviewOnly != nil && *a.PreviewOnly
 	patch := railclient.RepoOverridePatch{
 		Paused:                             a.Paused,
-		DryRun:                             policyDryRun,
+		DryRun:                             a.DryRun,
 		EnrollmentMode:                     a.EnrollmentMode,
 		MergeMethod:                        a.MergeMethod,
 		UpdateStyle:                        a.UpdateStyle,
@@ -318,8 +314,8 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (any, error) {
 	var a struct {
 		Enabled                            *bool                      `json:"enabled"`
+		PreviewOnly                        *bool                      `json:"preview_only"`
 		DryRun                             *bool                      `json:"dry_run"`
-		PolicyDryRun                       *bool                      `json:"policy_dry_run"`
 		EnrollmentMode                     *string                    `json:"enrollment_mode"`
 		MergeMethod                        *string                    `json:"merge_method"`
 		UpdateStyle                        *string                    `json:"update_style"`
@@ -354,14 +350,10 @@ func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (
 	if err := json.Unmarshal(rawArgs, &a); err != nil {
 		return nil, err
 	}
-	preview := a.DryRun != nil && *a.DryRun
-	policyDryRun := a.PolicyDryRun
-	if policyDryRun == nil && a.DryRun != nil && !*a.DryRun {
-		policyDryRun = a.DryRun
-	}
+	preview := a.PreviewOnly != nil && *a.PreviewOnly
 	patch := railclient.PolicyPatch{
 		Enabled:                            a.Enabled,
-		DryRun:                             policyDryRun,
+		DryRun:                             a.DryRun,
 		EnrollmentMode:                     a.EnrollmentMode,
 		MergeMethod:                        a.MergeMethod,
 		UpdateStyle:                        a.UpdateStyle,

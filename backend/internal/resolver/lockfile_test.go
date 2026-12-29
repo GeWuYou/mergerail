@@ -328,3 +328,88 @@ func TestDeterministicLockfileResolver_RejectsExceedingMaxConflictedFiles(t *tes
 		t.Fatalf("expected rejection when conflicted files exceed max, got %+v", out)
 	}
 }
+
+func TestDeterministicLockfileResolver_FailsSafeWhenCommandRunnerNilForNonGoSum(t *testing.T) {
+	for _, lockfile := range []string{"frontend/package-lock.json", "web/pnpm-lock.yaml", "crates/Cargo.lock"} {
+		t.Run(lockfile, func(t *testing.T) {
+			fix := setupConflictFixture(t,
+				map[string]string{lockfile: "base\n"},
+				map[string]string{lockfile: "main\n"},
+				map[string]string{lockfile: "pr\n"},
+			)
+
+			res := NewDeterministicLockfileResolver(LockfileResolverConfig{
+				Enabled:       true,
+				WorkDir:       t.TempDir(),
+				RemoteURLFunc: func(string) string { return fix.bareDir },
+				CommandRunner: nil,
+			})
+
+			out, err := res.Resolve(context.Background(), Request{
+				RepoFullName:     "acme/app",
+				HeadRepoFullName: "acme/app",
+				PRNumber:         7,
+				BaseBranch:       "main",
+				HeadBranch:       "feat/pr-7",
+				BaseSHA:          fix.baseSHA,
+				HeadSHA:          fix.headSHA,
+			})
+			if err != nil {
+				t.Fatalf("expected clean fail-safe skip without error, got %v", err)
+			}
+			if out.Resolved || out.SkippedBy != "command_runner_unavailable" {
+				t.Fatalf("expected command_runner_unavailable skip when CommandRunner is nil, got %+v", out)
+			}
+			remoteHead := runTestGit(t, fix.bareDir, "rev-parse", "refs/heads/feat/pr-7")
+			if remoteHead != fix.headSHA {
+				t.Fatalf("remote branch must remain untouched (%s), got %s", fix.headSHA, remoteHead)
+			}
+		})
+	}
+}
+
+func TestDeterministicLockfileResolver_RejectsForkPullRequests(t *testing.T) {
+	ctx := context.Background()
+	res := NewDeterministicLockfileResolver(LockfileResolverConfig{
+		Enabled: true,
+		BaseURL: "https://gitea.local",
+	})
+
+	sameRepoReq := Request{
+		RepoFullName:     "Acme/App",
+		HeadRepoFullName: "acme/app",
+		PRNumber:         7,
+		BaseBranch:       "main",
+		HeadBranch:       "feat/pr-7",
+		BaseSHA:          "aaa",
+		HeadSHA:          "bbb",
+	}
+	if ok, reason := res.CanResolve(ctx, sameRepoReq); !ok {
+		t.Fatalf("case-insensitive same-repo PR should be accepted, got reason=%q", reason)
+	}
+
+	forkReq := sameRepoReq
+	forkReq.HeadRepoFullName = "contributor/app"
+	if ok, reason := res.CanResolve(ctx, forkReq); ok || !strings.Contains(strings.ToLower(reason), "fork") {
+		t.Fatalf("fork PR must be rejected by CanResolve, got ok=%v reason=%q", ok, reason)
+	}
+	out, err := res.Resolve(ctx, forkReq)
+	if err != nil || out.Resolved || out.SkippedBy != "disabled_or_invalid" {
+		t.Fatalf("fork PR Resolve must fail safe without touching git, got out=%+v err=%v", out, err)
+	}
+}
+
+func TestDefaultWorkDirIsolatesOutsideGitCacheDir(t *testing.T) {
+	cacheDir := filepath.Join(t.TempDir(), "git-cache")
+	workDir := DefaultWorkDir(cacheDir)
+	rel, err := filepath.Rel(cacheDir, workDir)
+	if err != nil {
+		t.Fatalf("filepath.Rel: %v", err)
+	}
+	if rel == "." || !strings.HasPrefix(rel, "..") {
+		t.Fatalf("expected DefaultWorkDir(%q)=%q to live outside gitCacheDir (rel=%q)", cacheDir, workDir, rel)
+	}
+	if filepath.Dir(workDir) != filepath.Dir(cacheDir) {
+		t.Fatalf("expected sibling auto-resolve dir beside %q, got %q", cacheDir, workDir)
+	}
+}

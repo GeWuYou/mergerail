@@ -38,7 +38,7 @@ func (s *Store) AppendWebhookDelivery(ctx context.Context, d domain.WebhookDeliv
 	if d.ReplayedAt != nil && !d.ReplayedAt.IsZero() {
 		replayedAtStr = formatTime(*d.ReplayedAt)
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.writeDB.ExecContext(ctx, `
 		INSERT INTO webhook_deliveries (
 			delivery_id, event, event_type, action, repo_full_name, outcome,
 			http_status, duration_ms, message, payload_json, replayed_at, replayed_by, created_at
@@ -69,6 +69,10 @@ func (s *Store) ListWebhookDeliveries(ctx context.Context, filter domain.Webhook
 		conds = append(conds, "outcome = ?")
 		args = append(args, outcome)
 	}
+	if scopeParam := encodeAllowedReposSQLParam(filter.AllowedRepos); scopeParam != "" {
+		conds = append(conds, allowedRepoFullNameSQL)
+		args = append(args, scopeParam, scopeParam)
+	}
 
 	where := ""
 	if len(conds) > 0 {
@@ -77,14 +81,14 @@ func (s *Store) ListWebhookDeliveries(ctx context.Context, filter domain.Webhook
 
 	var total int
 	//nolint:gosec // G202: WHERE clause composed strictly from static parameterized predicates
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM webhook_deliveries `+where, args...).Scan(&total); err != nil {
+	if err := s.readDB.QueryRowContext(ctx, `SELECT COUNT(1) FROM webhook_deliveries `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
 	limit := normalizePageLimit(filter.Limit, 50, 200, false)
 	queryArgs := append(append([]any{}, args...), limit, max(filter.Offset, 0))
 	//nolint:gosec // G202: WHERE clause composed strictly from static parameterized predicates
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT `+webhookDeliverySelectCols+`
 		FROM webhook_deliveries `+where+`
 		ORDER BY id DESC
@@ -107,7 +111,7 @@ func (s *Store) ListWebhookDeliveries(ctx context.Context, filter domain.Webhook
 
 // GetWebhookDelivery returns one recorded webhook delivery by ID, or nil when not found.
 func (s *Store) GetWebhookDelivery(ctx context.Context, id int64) (*domain.WebhookDelivery, error) {
-	row := s.db.QueryRowContext(ctx, `
+	row := s.readDB.QueryRowContext(ctx, `
 		SELECT `+webhookDeliverySelectCols+`
 		FROM webhook_deliveries
 		WHERE id = ?
@@ -127,7 +131,7 @@ func (s *Store) MarkWebhookDeliveryReplayed(ctx context.Context, id int64, actor
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.writeDB.ExecContext(ctx, `
 		UPDATE webhook_deliveries
 		SET replayed_at = ?, replayed_by = ?
 		WHERE id = ?`,
@@ -146,7 +150,7 @@ func (s *Store) LatestAcceptedWebhookDelivery(ctx context.Context, repoFullName 
 	if repoFullName == "" {
 		return nil, nil
 	}
-	row := s.db.QueryRowContext(ctx, `
+	row := s.readDB.QueryRowContext(ctx, `
 		SELECT `+webhookDeliverySelectCols+`
 		FROM webhook_deliveries
 		WHERE repo_full_name = ? COLLATE NOCASE AND outcome = 'accepted'
@@ -164,13 +168,19 @@ func (s *Store) LatestAcceptedWebhookDelivery(ctx context.Context, repoFullName 
 
 // GetWebhookStats returns aggregated webhook delivery counts since the given time plus the latest delivery metadata.
 func (s *Store) GetWebhookStats(ctx context.Context, since time.Time) (domain.WebhookStats, error) {
+	return s.GetWebhookStatsScoped(ctx, since, nil)
+}
+
+// GetWebhookStatsScoped returns aggregated webhook delivery counts filtered by allowedRepos in SQL.
+func (s *Store) GetWebhookStatsScoped(ctx context.Context, since time.Time, allowedRepos []string) (domain.WebhookStats, error) {
 	var st domain.WebhookStats
+	scopeParam := encodeAllowedReposSQLParam(allowedRepos)
 	if err := func() error {
-		rows, err := s.db.QueryContext(ctx, `
+		rows, err := s.readDB.QueryContext(ctx, `
 			SELECT outcome, COUNT(1)
 			FROM webhook_deliveries
-			WHERE created_at >= ?
-			GROUP BY outcome`, formatTime(since.UTC()))
+			WHERE created_at >= ? AND `+allowedRepoFullNameSQL+`
+			GROUP BY outcome`, formatTime(since.UTC()), scopeParam, scopeParam)
 		if err != nil {
 			return err
 		}
@@ -199,11 +209,12 @@ func (s *Store) GetWebhookStats(ctx context.Context, since time.Time) (domain.We
 	}
 
 	var lastEvent, lastRepo, lastOutcome, lastAt string
-	err := s.db.QueryRowContext(ctx, `
+	err := s.readDB.QueryRowContext(ctx, `
 		SELECT event, repo_full_name, outcome, created_at
 		FROM webhook_deliveries
+		WHERE `+allowedRepoFullNameSQL+`
 		ORDER BY id DESC
-		LIMIT 1`).Scan(&lastEvent, &lastRepo, &lastOutcome, &lastAt)
+		LIMIT 1`, scopeParam, scopeParam).Scan(&lastEvent, &lastRepo, &lastOutcome, &lastAt)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return st, err
 	}
@@ -221,7 +232,7 @@ func (s *Store) GetWebhookStats(ctx context.Context, since time.Time) (domain.We
 
 // CountWebhookDeliveriesByOutcome returns total recorded webhook deliveries grouped by outcome.
 func (s *Store) CountWebhookDeliveriesByOutcome(ctx context.Context) (map[string]int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT outcome, COUNT(1) FROM webhook_deliveries GROUP BY outcome`)
+	rows, err := s.readDB.QueryContext(ctx, `SELECT outcome, COUNT(1) FROM webhook_deliveries GROUP BY outcome`)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +251,7 @@ func (s *Store) CountWebhookDeliveriesByOutcome(ctx context.Context) (map[string
 
 // PruneWebhookDeliveries deletes webhook delivery records older than before.
 func (s *Store) PruneWebhookDeliveries(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM webhook_deliveries WHERE created_at < ?`, formatTime(before.UTC()))
+	_, err := s.writeDB.ExecContext(ctx, `DELETE FROM webhook_deliveries WHERE created_at < ?`, formatTime(before.UTC()))
 	return err
 }
 
@@ -261,7 +272,7 @@ func (s *Store) UpsertKnownRepoTrackingChange(ctx context.Context, repo domain.K
 	if repo.LastSeenAt.IsZero() {
 		repo.LastSeenAt = now
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
@@ -301,7 +312,15 @@ func (s *Store) UpsertKnownRepoTrackingChange(ctx context.Context, repo domain.K
 
 // ListKnownRepos returns all discovered repositories ordered by full name.
 func (s *Store) ListKnownRepos(ctx context.Context) ([]domain.KnownRepo, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT full_name, default_branch, default_merge_style, html_url, last_seen_at FROM known_repos ORDER BY full_name ASC`)
+	return s.ListKnownReposScoped(ctx, nil)
+}
+
+// ListKnownReposScoped returns discovered repositories filtered by allowedRepos in SQL.
+func (s *Store) ListKnownReposScoped(ctx context.Context, allowedRepos []string) ([]domain.KnownRepo, error) {
+	scopeParam := encodeAllowedReposSQLParam(allowedRepos)
+	rows, err := s.readDB.QueryContext(ctx,
+		`SELECT full_name, default_branch, default_merge_style, html_url, last_seen_at FROM known_repos WHERE `+allowedKnownRepoFullNameSQL+` ORDER BY full_name ASC`,
+		scopeParam, scopeParam)
 	if err != nil {
 		return nil, err
 	}

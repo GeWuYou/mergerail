@@ -35,8 +35,10 @@ func runQueues(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		return runQueuesReconcileAll(ctx, cli, opts, args[1:], stdout, stderr)
 	case "reconcile", "pause", "resume", "abort-batch":
 		return runQueuesRepoAction(ctx, cli, opts, args[0], args[1:], stdout, stderr)
-	case "retry", "rerun-failed", "promote", "eject":
+	case "retry", "rerun-failed", "promote":
 		return runQueuesPRAction(ctx, cli, opts, args[0], args[1:], stdout, stderr)
+	case "eject":
+		return runQueuesEject(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
 		return fmt.Errorf("unknown queues subcommand %q", args[0])
 	}
@@ -155,11 +157,12 @@ func runQueuesHistory(ctx context.Context, cli *railclient.Client, opts globalOp
 	repo := fs.String("repo", "", "Filter owner/repo")
 	state := fs.String("state", "", "Filter MERGED|EJECTED|REMOVED")
 	limit := fs.Int("limit", 25, "Limit")
+	offset := fs.Int("offset", 0, "Pagination offset")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
 	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
-	res, err := cli.ListQueueHistory(ctx, *repo, *state, *limit, 0)
+	res, err := cli.ListQueueHistory(ctx, *repo, *state, *limit, *offset)
 	if err != nil {
 		return err
 	}
@@ -222,13 +225,12 @@ func runQueuesRepoAction(ctx context.Context, cli *railclient.Client, opts globa
 func runQueuesPRAction(ctx context.Context, cli *railclient.Client, opts globalOpts, action string, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("queues "+action, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	reason := fs.String("reason", "", "Ejection reason")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
 	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
 	if fs.NArg() < 2 {
-		return fmt.Errorf("usage: mergerail queues %s <owner/repo> <pr> [--reason ...] [--json]", action)
+		return fmt.Errorf("usage: mergerail queues %s <owner/repo> <pr> [--json]", action)
 	}
 	owner, repo, err := parseRepoArg(fs.Arg(0))
 	if err != nil {
@@ -246,9 +248,33 @@ func runQueuesPRAction(ctx context.Context, cli *railclient.Client, opts globalO
 		res, err = cli.RerunFailedPR(ctx, owner, repo, pr)
 	case "promote":
 		res, err = cli.PromotePR(ctx, owner, repo, pr)
-	case "eject":
-		res, err = cli.EjectPR(ctx, owner, repo, pr, *reason)
 	}
+	if err != nil {
+		return err
+	}
+	return outputAction(stdout, *asJSON, res)
+}
+
+func runQueuesEject(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("queues eject", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	reason := fs.String("reason", "", "Ejection reason")
+	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return err
+	}
+	if fs.NArg() < 2 {
+		return fmt.Errorf("usage: mergerail queues eject <owner/repo> <pr> [--reason ...] [--json]")
+	}
+	owner, repo, err := parseRepoArg(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	pr, err := strconv.Atoi(fs.Arg(1))
+	if err != nil || pr <= 0 {
+		return fmt.Errorf("invalid PR number %q", fs.Arg(1))
+	}
+	res, err := cli.EjectPR(ctx, owner, repo, pr, *reason)
 	if err != nil {
 		return err
 	}

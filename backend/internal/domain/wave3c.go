@@ -4,11 +4,12 @@ import "time"
 
 // WebhookDeliveryFilter filters paginated inbound webhook delivery history queries.
 type WebhookDeliveryFilter struct {
-	Repo    string
-	Event   string
-	Outcome string
-	Limit   int
-	Offset  int
+	Repo         string
+	Event        string
+	Outcome      string
+	AllowedRepos []string
+	Limit        int
+	Offset       int
 }
 
 // FlakyJobStat summarizes flaky retry observations for one CI job within a window.
@@ -34,6 +35,7 @@ type PolicySimulationPR struct {
 	Title          string `json:"title"`
 	Author         string `json:"author"`
 	BaseBranch     string `json:"base_branch"`
+	Lane           string `json:"lane,omitempty"`
 	Eligible       bool   `json:"eligible"`
 	Reason         string `json:"reason,omitempty"`
 	PriorityWeight int    `json:"priority_weight"`
@@ -46,6 +48,7 @@ type PolicySimulationPR struct {
 // PolicySimulationBatch previews how eligible PRs would be grouped into candidates.
 type PolicySimulationBatch struct {
 	BaseBranch    string        `json:"base_branch"`
+	Lane          string        `json:"lane,omitempty"`
 	CandidateKind CandidateKind `json:"candidate_kind"`
 	MemberPRs     []int         `json:"member_prs"`
 }

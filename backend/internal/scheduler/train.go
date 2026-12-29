@@ -41,17 +41,17 @@ func (e *Engine) ensureTrainState() *trainState {
 	return e.train
 }
 
-func (e *Engine) getBisectCap(fullName, baseBranch string) int {
+func (e *Engine) getBisectCap(fullName, baseBranch, lane string) int {
 	ts := e.ensureTrainState()
-	key := strings.ToLower(fullName) + "\x00" + baseBranch
+	key := repoBranchLaneKey(fullName, baseBranch, lane)
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	return ts.bisectCaps[key]
 }
 
-func (e *Engine) setBisectCap(fullName, baseBranch string, capSize int) {
+func (e *Engine) setBisectCap(fullName, baseBranch, lane string, capSize int) {
 	ts := e.ensureTrainState()
-	key := strings.ToLower(fullName) + "\x00" + baseBranch
+	key := repoBranchLaneKey(fullName, baseBranch, lane)
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	if capSize <= 0 {
@@ -62,9 +62,9 @@ func (e *Engine) setBisectCap(fullName, baseBranch string, capSize int) {
 	}
 }
 
-func (e *Engine) setBatchRetryBackoff(fullName, baseBranch string, until time.Time) {
+func (e *Engine) setBatchRetryBackoff(fullName, baseBranch, lane string, until time.Time) {
 	ts := e.ensureTrainState()
-	key := strings.ToLower(fullName) + "\x00" + baseBranch
+	key := repoBranchLaneKey(fullName, baseBranch, lane)
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	if ts.retryNotBefore == nil {
@@ -77,9 +77,9 @@ func (e *Engine) setBatchRetryBackoff(fullName, baseBranch string, until time.Ti
 	}
 }
 
-func (e *Engine) batchRetryBackoffRemaining(fullName, baseBranch string, now time.Time) time.Duration {
+func (e *Engine) batchRetryBackoffRemaining(fullName, baseBranch, lane string, now time.Time) time.Duration {
 	ts := e.ensureTrainState()
-	key := strings.ToLower(fullName) + "\x00" + baseBranch
+	key := repoBranchLaneKey(fullName, baseBranch, lane)
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	until, ok := ts.retryNotBefore[key]
@@ -94,28 +94,28 @@ func (e *Engine) batchRetryBackoffRemaining(fullName, baseBranch string, now tim
 	return rem
 }
 
-func deferredConflictKey(fullName, baseBranch, parentSHA string, prNum int, headSHA string) string {
-	return strings.ToLower(fullName) + "\x00" + baseBranch + "\x00" + strings.ToLower(parentSHA) + "\x00" + strconv.Itoa(prNum) + "\x00" + strings.ToLower(headSHA)
+func deferredConflictKey(fullName, baseBranch, lane, parentSHA string, prNum int, headSHA string) string {
+	return repoBranchLaneKey(fullName, baseBranch, lane) + "\x00" + strings.ToLower(parentSHA) + "\x00" + strconv.Itoa(prNum) + "\x00" + strings.ToLower(headSHA)
 }
 
-func (e *Engine) isDeferredConflict(fullName, baseBranch, parentSHA string, prNum int, headSHA string) bool {
+func (e *Engine) isDeferredConflict(fullName, baseBranch, lane, parentSHA string, prNum int, headSHA string) bool {
 	if parentSHA == "" || headSHA == "" {
 		return false
 	}
 	ts := e.ensureTrainState()
-	key := deferredConflictKey(fullName, baseBranch, parentSHA, prNum, headSHA)
+	key := deferredConflictKey(fullName, baseBranch, lane, parentSHA, prNum, headSHA)
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	_, ok := ts.deferredConflicts[key]
 	return ok
 }
 
-func (e *Engine) markDeferredConflict(fullName, baseBranch, parentSHA string, prNum int, headSHA string) bool {
+func (e *Engine) markDeferredConflict(fullName, baseBranch, lane, parentSHA string, prNum int, headSHA string) bool {
 	if parentSHA == "" || headSHA == "" {
 		return false
 	}
 	ts := e.ensureTrainState()
-	key := deferredConflictKey(fullName, baseBranch, parentSHA, prNum, headSHA)
+	key := deferredConflictKey(fullName, baseBranch, lane, parentSHA, prNum, headSHA)
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	if _, exists := ts.deferredConflicts[key]; exists {
@@ -128,9 +128,9 @@ func (e *Engine) markDeferredConflict(fullName, baseBranch, parentSHA string, pr
 	return true
 }
 
-func (e *Engine) clearDeferredConflictsForBranch(fullName, baseBranch string) {
+func (e *Engine) clearDeferredConflictsForBranch(fullName, baseBranch, lane string) {
 	ts := e.ensureTrainState()
-	prefix := strings.ToLower(fullName) + "\x00" + baseBranch + "\x00"
+	prefix := repoBranchLaneKey(fullName, baseBranch, lane) + "\x00"
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	for k := range ts.deferredConflicts {
@@ -178,33 +178,38 @@ func (e *Engine) tryStartSpeculativeTrainSlot(
 		return false
 	}
 	reloaded = e.applyFreezeFilter(owner, repo, eff, reloaded)
-	byBaseQueued := groupNonSerialQueuedByBase(reloaded)
-	if len(byBaseQueued) == 0 {
+	bySlotQueued := groupNonSerialQueuedBySlot(reloaded)
+	if len(bySlotQueued) == 0 {
 		return false
 	}
-	batchesByBase := groupActiveBatchesByBase(activeBatches)
-	serialHeadByBase := indexActiveSerialHeadsByBase(reloaded)
+	activeLanes := collectActiveBranchLanes(reloaded, activeBatches)
+	batchesBySlot := groupActiveBatchesBySlot(activeBatches)
+	serialHeadBySlot := indexActiveSerialHeadsBySlot(reloaded)
 
-	baseBranches := make([]string, 0, len(byBaseQueued))
-	for baseBranch, queued := range byBaseQueued {
+	slotKeys := make([]string, 0, len(bySlotQueued))
+	for slotKey, queued := range bySlotQueued {
 		sort.Slice(queued, func(i, j int) bool { return domain.PriorityLess(queued[i], queued[j]) })
-		byBaseQueued[baseBranch] = queued
-		baseBranches = append(baseBranches, baseBranch)
+		bySlotQueued[slotKey] = queued
+		slotKeys = append(slotKeys, slotKey)
 	}
-	sort.Slice(baseBranches, func(i, j int) bool {
-		a, b := byBaseQueued[baseBranches[i]][0], byBaseQueued[baseBranches[j]][0]
+	sort.Slice(slotKeys, func(i, j int) bool {
+		a, b := bySlotQueued[slotKeys[i]][0], bySlotQueued[slotKeys[j]][0]
 		if domain.PriorityLess(a, b) {
 			return true
 		}
 		if domain.PriorityLess(b, a) {
 			return false
 		}
-		return baseBranches[i] < baseBranches[j]
+		return slotKeys[i] < slotKeys[j]
 	})
 
 	started := false
-	for _, baseBranch := range baseBranches {
-		if e.tryStartSpeculativeSlotForBranch(ctx, owner, repo, repoInfo, eff, baseBranch, byBaseQueued[baseBranch], batchesByBase[baseBranch], serialHeadByBase[baseBranch]) {
+	for _, slotKey := range slotKeys {
+		baseBranch, lane := splitBranchLaneKey(slotKey)
+		if activeLanes.hasOtherConflictingLane(baseBranch, lane) {
+			continue
+		}
+		if e.tryStartSpeculativeSlotForBranch(ctx, owner, repo, repoInfo, eff, baseBranch, lane, bySlotQueued[slotKey], batchesBySlot[slotKey], serialHeadBySlot[slotKey]) {
 			started = true
 		}
 	}
@@ -216,7 +221,7 @@ func (e *Engine) tryStartSpeculativeSlotForBranch(
 	owner, repo string,
 	repoInfo forge.Repository,
 	eff domain.EffectivePolicy,
-	baseBranch string,
+	baseBranch, lane string,
 	queued []domain.QueueItem,
 	branchBatches []domain.QueueBatch,
 	serialHead *domain.QueueItem,
@@ -226,7 +231,7 @@ func (e *Engine) tryStartSpeculativeSlotForBranch(
 	if !ok {
 		return false
 	}
-	eligible := e.selectEligibleTrainCandidates(eff, owner+"/"+repo, baseBranch, parent.parentSHA, queued, eff.EffectiveBatchMaxSize())
+	eligible := e.selectEligibleTrainCandidates(eff, owner+"/"+repo, baseBranch, lane, parent.parentSHA, queued, eff.EffectiveBatchMaxSize())
 	if len(eligible) == 0 {
 		return false
 	}
@@ -236,6 +241,7 @@ func (e *Engine) tryStartSpeculativeSlotForBranch(
 	}
 	return e.startCandidateWithOpts(ctx, owner, repo, eff, eligible, candidateOpts{
 		BaseBranch:             baseBranch,
+		Lane:                   lane,
 		BaseSHA:                parent.parentSHA,
 		BaseRef:                parent.parentRef,
 		ParentBatchID:          parent.parentBatchID,
@@ -247,33 +253,35 @@ func (e *Engine) tryStartSpeculativeSlotForBranch(
 	})
 }
 
-func groupNonSerialQueuedByBase(items []domain.QueueItem) map[string][]domain.QueueItem {
-	byBase := make(map[string][]domain.QueueItem)
+func groupNonSerialQueuedBySlot(items []domain.QueueItem) map[string][]domain.QueueItem {
+	bySlot := make(map[string][]domain.QueueItem)
 	for _, it := range items {
 		if it.State == domain.StateQueued && !it.ForceSerial {
-			byBase[it.BaseBranch] = append(byBase[it.BaseBranch], it)
+			key := branchLaneKey(it.BaseBranch, it.Lane)
+			bySlot[key] = append(bySlot[key], it)
 		}
 	}
-	return byBase
+	return bySlot
 }
 
-func groupActiveBatchesByBase(activeBatches []domain.QueueBatch) map[string][]domain.QueueBatch {
-	byBase := make(map[string][]domain.QueueBatch)
+func groupActiveBatchesBySlot(activeBatches []domain.QueueBatch) map[string][]domain.QueueBatch {
+	bySlot := make(map[string][]domain.QueueBatch)
 	for _, b := range activeBatches {
 		if b.State.IsActive() {
-			byBase[b.BaseBranch] = append(byBase[b.BaseBranch], b)
+			key := branchLaneKey(b.BaseBranch, b.Lane)
+			bySlot[key] = append(bySlot[key], b)
 		}
 	}
-	return byBase
+	return bySlot
 }
 
-func indexActiveSerialHeadsByBase(items []domain.QueueItem) map[string]*domain.QueueItem {
+func indexActiveSerialHeadsBySlot(items []domain.QueueItem) map[string]*domain.QueueItem {
 	heads := make(map[string]*domain.QueueItem)
 	for i := range items {
 		it := items[i]
 		if it.BatchID == "" && it.State.IsActive() {
 			cp := it
-			heads[it.BaseBranch] = &cp
+			heads[branchLaneKey(it.BaseBranch, it.Lane)] = &cp
 		}
 	}
 	return heads
@@ -320,11 +328,11 @@ func resolveSpeculativeTrainParent(branchBatches []domain.QueueBatch, serialHead
 	}, true
 }
 
-func (e *Engine) selectEligibleTrainCandidates(eff domain.EffectivePolicy, fullName, baseBranch, parentSHA string, queued []domain.QueueItem, maxSize int) []domain.QueueItem {
+func (e *Engine) selectEligibleTrainCandidates(eff domain.EffectivePolicy, fullName, baseBranch, lane, parentSHA string, queued []domain.QueueItem, maxSize int) []domain.QueueItem {
 	sort.Slice(queued, func(i, j int) bool { return domain.PriorityLess(queued[i], queued[j]) })
 	eligible := make([]domain.QueueItem, 0, len(queued))
 	for _, cand := range queued {
-		if !e.isDeferredConflict(fullName, baseBranch, parentSHA, cand.PRNumber, cand.HeadSHA) {
+		if !e.isDeferredConflict(fullName, baseBranch, lane, parentSHA, cand.PRNumber, cand.HeadSHA) {
 			eligible = append(eligible, cand)
 		}
 	}
@@ -351,17 +359,17 @@ func (e *Engine) ensureRepoItemMap(ctx context.Context, fullName string, itemByP
 	return out
 }
 
-// promoteSpeculativeTrain advances remaining active batches on (repo, baseBranch)
+// promoteSpeculativeTrain advances remaining active batches on (repo, baseBranch, lane)
 // by decrementing TrainPosition after slot 0 merges into main at mergedSHA.
 func (e *Engine) promoteSpeculativeTrain(
 	ctx context.Context,
-	owner, repo, baseBranch, mergedSHA string,
+	owner, repo, baseBranch, lane, mergedSHA string,
 	itemByPR map[int]domain.QueueItem,
 ) {
 	fullName := owner + "/" + repo
-	e.clearDeferredConflictsForBranch(fullName, baseBranch)
-	e.clearBatchTimeoutRetriesForBranch(fullName, baseBranch)
-	trailing := e.listTrailingBatches(ctx, fullName, baseBranch, 0)
+	e.clearDeferredConflictsForBranch(fullName, baseBranch, lane)
+	e.clearBatchTimeoutRetriesForBranch(fullName, baseBranch, lane)
+	trailing := e.listTrailingBatches(ctx, fullName, baseBranch, lane, 0)
 	if len(trailing) == 0 {
 		return
 	}
@@ -369,7 +377,7 @@ func (e *Engine) promoteSpeculativeTrain(
 	itemByPR = e.ensureRepoItemMap(ctx, fullName, itemByPR)
 
 	if mergedSHA != "" && !strings.EqualFold(trailing[0].BaseSHA, mergedSHA) {
-		e.abortSpeculativeDescendants(ctx, owner, repo, baseBranch, 0, itemByPR,
+		e.abortSpeculativeDescendants(ctx, owner, repo, baseBranch, lane, 0, itemByPR,
 			fmt.Sprintf("Head merged at %s but trailing %s expected %s; rebuilding train", shortSHA(mergedSHA), domain.FormatCandidateRef(trailing[0].ID), shortSHA(trailing[0].BaseSHA)))
 		return
 	}
@@ -401,14 +409,15 @@ func (e *Engine) promoteSpeculativeTrain(
 	e.NotifyRepo(owner, repo)
 }
 
-func (e *Engine) listTrailingBatches(ctx context.Context, fullName, baseBranch string, minPosition int) []domain.QueueBatch {
+func (e *Engine) listTrailingBatches(ctx context.Context, fullName, baseBranch, lane string, minPosition int) []domain.QueueBatch {
 	batches, err := e.store.ListActiveBatchesByRepo(ctx, fullName)
 	if err != nil || len(batches) == 0 {
 		return nil
 	}
+	normLane := normalizeLane(lane)
 	var trailing []domain.QueueBatch
 	for _, b := range batches {
-		if b.BaseBranch == baseBranch && b.TrainPosition > minPosition && b.CandidateKind != domain.CandidateKindBisect {
+		if b.BaseBranch == baseBranch && normalizeLane(b.Lane) == normLane && b.TrainPosition > minPosition && b.CandidateKind != domain.CandidateKindBisect {
 			trailing = append(trailing, b)
 		}
 	}
@@ -422,7 +431,7 @@ func (e *Engine) cascadeAbortBatchAndDescendants(
 	itemByPR map[int]domain.QueueItem,
 	reason string,
 ) bool {
-	e.abortSpeculativeDescendants(ctx, owner, repo, batch.BaseBranch, batch.TrainPosition, itemByPR, reason)
+	e.abortSpeculativeDescendants(ctx, owner, repo, batch.BaseBranch, batch.Lane, batch.TrainPosition, itemByPR, reason)
 	return e.abortBatch(ctx, owner, repo, batch, itemByPR, reason, false)
 }
 
@@ -430,14 +439,14 @@ func (e *Engine) cascadeAbortBatchAndDescendants(
 // (TrainPosition > fromPosition) in descending position order, returning members to QUEUED.
 func (e *Engine) abortSpeculativeDescendants(
 	ctx context.Context,
-	owner, repo, baseBranch string,
+	owner, repo, baseBranch, lane string,
 	fromPosition int,
 	itemByPR map[int]domain.QueueItem,
 	reason string,
 ) {
 	fullName := owner + "/" + repo
-	e.clearDeferredConflictsForBranch(fullName, baseBranch)
-	descendants := e.listTrailingBatches(ctx, fullName, baseBranch, fromPosition)
+	e.clearDeferredConflictsForBranch(fullName, baseBranch, lane)
+	descendants := e.listTrailingBatches(ctx, fullName, baseBranch, lane, fromPosition)
 	if len(descendants) == 0 {
 		return
 	}

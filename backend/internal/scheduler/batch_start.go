@@ -68,7 +68,7 @@ func (e *Engine) tryStartBatchForBase(
 	prByNum map[int]forge.PullRequest, commitStyle string, now time.Time,
 ) (batchAttemptResult, bool) {
 	chosenBase, chosenCandidates := g.base, g.candidates
-	if retryWait := e.batchRetryBackoffRemaining(fullName, chosenBase, now); retryWait > 0 {
+	if retryWait := e.batchRetryBackoffRemaining(fullName, chosenBase, g.lane, now); retryWait > 0 {
 		e.scheduleDelayedWake(owner, repo, retryWait)
 		return batchAttemptNone, true
 	}
@@ -92,11 +92,11 @@ func (e *Engine) tryStartBatchForBase(
 	opts := candidateOpts{
 		BaseBranch: chosenBase, Lane: g.lane, AllowManualMerge: repoInfo.AllowManualMerge, ReserveSlot: true,
 	}
-	if bisectCap := e.getBisectCap(fullName, chosenBase); bisectCap >= 2 && bisectCap < maxSize {
+	if bisectCap := e.getBisectCap(fullName, chosenBase, g.lane); bisectCap >= 2 && bisectCap < maxSize {
 		maxSize = bisectCap
 		opts.CandidateKind = domain.CandidateKindBisect
 		opts.BisectSide = "left"
-		if meta, ok := e.getSerialBisectMeta(fullName, chosenBase); ok {
+		if meta, ok := e.getSerialBisectMeta(fullName, chosenBase, g.lane); ok {
 			opts.BisectParentID = meta.parentID
 			opts.BisectDepth = meta.depth
 		}
@@ -180,7 +180,7 @@ func (e *Engine) startCandidateWithOpts(
 		return e.handleCandidateBuildError(ctx, owner, repo, batchRow, candByPR, err)
 	}
 
-	e.handleCandidateBuildFeedback(ctx, owner, repo, eff, batchRow.ID, opts.BaseBranch, baseSHA, candByPR, buildRes)
+	e.handleCandidateBuildFeedback(ctx, owner, repo, eff, batchRow.ID, opts.BaseBranch, opts.Lane, baseSHA, candByPR, buildRes)
 	if !hasEnoughCandidateMembers(opts, len(buildRes.Included)) {
 		return e.abortInsufficientCandidateMembers(ctx, owner, repo, batchRow, candByPR, opts)
 	}
@@ -340,7 +340,7 @@ func (e *Engine) handleCandidateBuildError(
 func (e *Engine) handleCandidateBuildFeedback(
 	ctx context.Context, owner, repo string,
 	eff domain.EffectivePolicy,
-	batchID, chosenBase, baseSHA string,
+	batchID, chosenBase, lane, baseSHA string,
 	candByPR map[int]domain.QueueItem,
 	buildRes gitops.BuildBatchResult,
 ) {
@@ -366,7 +366,7 @@ func (e *Engine) handleCandidateBuildFeedback(
 		}
 	}
 	if len(buildRes.Deferred) > 0 {
-		e.recordDeferredMembers(ctx, fullName, chosenBase, baseSHA, batchID, buildRes.Deferred)
+		e.recordDeferredMembers(ctx, fullName, chosenBase, lane, baseSHA, batchID, buildRes.Deferred)
 	}
 }
 

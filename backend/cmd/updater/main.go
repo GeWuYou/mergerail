@@ -54,6 +54,7 @@ func main() {
 	}
 	healthTimeout := parseHealthTimeout(os.Getenv("MERGERAIL_UPDATER_HEALTH_TIMEOUT"), logger)
 	stateDir := envOr("MERGERAIL_UPDATER_STATE_DIR", "/data/update")
+	dbPath := strings.TrimSpace(os.Getenv("MERGERAIL_UPDATER_DB_PATH"))
 	socketPath := envOr("MERGERAIL_UPDATER_DOCKER_SOCKET", "/var/run/docker.sock")
 	cleanupDefault := envBoolOr("MERGERAIL_UPDATER_CLEANUP_DEFAULT", true)
 
@@ -65,6 +66,7 @@ func main() {
 		healthURL:       healthURL,
 		readyURL:        readyURL,
 		stateDir:        stateDir,
+		dbPath:          dbPath,
 		cleanupDefault:  &cleanupDefault,
 		healthTimeout:   healthTimeout,
 		pollInterval:    time.Second,

@@ -5,12 +5,13 @@ import "context"
 
 // Request describes a merge conflict encountered on an active head PR.
 type Request struct {
-	RepoFullName string
-	PRNumber     int
-	BaseBranch   string
-	HeadBranch   string
-	BaseSHA      string
-	HeadSHA      string
+	RepoFullName     string
+	HeadRepoFullName string
+	PRNumber         int
+	BaseBranch       string
+	HeadBranch       string
+	BaseSHA          string
+	HeadSHA          string
 }
 
 // Result reports the outcome of an automated conflict resolution attempt.

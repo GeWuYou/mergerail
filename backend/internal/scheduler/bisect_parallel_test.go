@@ -254,3 +254,38 @@ func TestParallelBisect_FallsBackToSerialWhenPoolCapacityOneOrBackpressured(t *t
 		}
 	})
 }
+
+func TestHasActiveMergingBisectSibling_RecognizesTrainPositionGEZero(t *testing.T) {
+	current := domain.QueueBatch{
+		ID:            "b-right",
+		BaseBranch:    "main",
+		Lane:          "backend",
+		CandidateKind: domain.CandidateKindBisect,
+		TrainPosition: 2,
+		State:         domain.BatchWaitingCI,
+	}
+
+	// Merging bisect sibling at TrainPosition=1 (non-zero!) must block current.
+	if !hasActiveMergingBisectSibling([]domain.QueueBatch{
+		{ID: "b-mid", BaseBranch: "main", Lane: "backend", CandidateKind: domain.CandidateKindBisect, TrainPosition: 1, State: domain.BatchMerging},
+		current,
+	}, current) {
+		t.Fatal("expected merging bisect sibling at TrainPosition=1 to block concurrent merge")
+	}
+
+	// Merging speculative train candidate at TrainPosition>=0 must also block current.
+	if !hasActiveMergingBisectSibling([]domain.QueueBatch{
+		{ID: "b-train", BaseBranch: "main", Lane: "backend", CandidateKind: domain.CandidateKindTrain, TrainPosition: 0, State: domain.BatchMerging},
+		current,
+	}, current) {
+		t.Fatal("expected merging speculative train candidate at TrainPosition=0 to block concurrent merge")
+	}
+
+	// Disjoint lane merging batch must NOT block current.
+	if hasActiveMergingBisectSibling([]domain.QueueBatch{
+		{ID: "b-fe", BaseBranch: "main", Lane: "frontend", CandidateKind: domain.CandidateKindTrain, TrainPosition: 0, State: domain.BatchMerging},
+		current,
+	}, current) {
+		t.Fatal("disjoint frontend lane merging batch must not block backend bisect sibling")
+	}
+}

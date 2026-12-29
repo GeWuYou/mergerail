@@ -62,7 +62,7 @@ func (s *Store) CreateAuthSession(ctx context.Context, sess domain.AuthSession) 
 	sess.SessionKind = normalizeSessionKind(sess.SessionKind)
 	scopesJSON := marshalStringSlice(sess.Scopes)
 	allowedReposJSON := marshalStringSlice(sess.AllowedRepos)
-	if _, err := s.db.ExecContext(ctx, `
+	if _, err := s.writeDB.ExecContext(ctx, `
 		INSERT INTO auth_sessions (
 			id, family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at,
 			expires_at, user_agent, ip, created_at,
@@ -85,7 +85,7 @@ func (s *Store) FindAuthSessionByTokenHash(ctx context.Context, tokenHash string
 	var cur domain.AuthSession
 	var rotatedFrom sql.NullString
 	var consumedAt, revokedAt, expiresAt, createdAt, scopesRaw, allowedReposRaw string
-	err := s.db.QueryRowContext(ctx, `
+	err := s.readDB.QueryRowContext(ctx, `
 		SELECT id, family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at,
 		       expires_at, user_agent, ip, created_at, session_kind, client_name, role_cap, scopes_json, allowed_repos_json
 		FROM auth_sessions WHERE token_hash = ? LIMIT 1`, tokenHash).Scan(
@@ -118,7 +118,7 @@ func (s *Store) GetAuthSessionFamilyStatus(ctx context.Context, familyID string)
 	nowStr := formatTime(time.Now().UTC())
 	var st domain.AuthSessionFamilyStatus
 	var scopesRaw, allowedReposRaw string
-	err := s.db.QueryRowContext(ctx, `
+	err := s.readDB.QueryRowContext(ctx, `
 		SELECT family_id, user_id, session_kind, client_name, role_cap, scopes_json, allowed_repos_json
 		FROM auth_sessions
 		WHERE family_id = ? AND consumed_at = '' AND revoked_at = '' AND expires_at > ?
@@ -145,7 +145,7 @@ func (s *Store) RotateAuthSession(
 	newExpiresAt time.Time,
 	userAgent, ip string,
 ) (domain.AuthSession, string, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.AuthSession{}, "", err
 	}
@@ -260,7 +260,7 @@ func revokeSessionFamilyTx(ctx context.Context, tx *sql.Tx, familyID string, now
 
 // RevokeAuthSessionFamily revokes all unrevoked sessions belonging to familyID.
 func (s *Store) RevokeAuthSessionFamily(ctx context.Context, familyID string) error {
-	_, err := s.db.ExecContext(ctx,
+	_, err := s.writeDB.ExecContext(ctx,
 		`UPDATE auth_sessions SET revoked_at = ? WHERE family_id = ? AND revoked_at = ''`,
 		formatTime(time.Now().UTC()), familyID)
 	return err
@@ -283,7 +283,7 @@ func (s *Store) ListActiveAuthSessions(ctx context.Context, userID string) ([]do
 	}
 	query += ` ORDER BY s.created_at DESC`
 
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.readDB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -314,7 +314,7 @@ func (s *Store) ListActiveAuthSessions(ctx context.Context, userID string) ([]do
 // DeleteExpiredAuthSessions removes auth sessions expired, revoked, or consumed before the cutoff time.
 func (s *Store) DeleteExpiredAuthSessions(ctx context.Context, before time.Time) error {
 	cutoff := formatTime(before.UTC())
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

@@ -16,6 +16,7 @@ func TestLoadValidation(t *testing.T) {
 	t.Setenv("MERGERAIL_FORGE_TYPE", "forgejo")
 	t.Setenv("MERGERAIL_FORGE_URL", "http://forge:3000/")
 	t.Setenv("MERGERAIL_FORGE_TOKEN", "secret-token")
+	t.Setenv("MERGERAIL_WEBHOOK_SECRET", "wh-secret")
 	t.Setenv("MERGERAIL_HTTP_ADDR", ":9090")
 	t.Setenv("MERGERAIL_WEB_ENABLED", "false")
 	cfg, err := Load()
@@ -38,6 +39,7 @@ func TestLoadValidation(t *testing.T) {
 func TestPRStatusReposRequiresExactOptIn(t *testing.T) {
 	t.Setenv("MERGERAIL_FORGE_URL", "http://forge.example")
 	t.Setenv("MERGERAIL_FORGE_TOKEN", "local-fixture")
+	t.Setenv("MERGERAIL_WEBHOOK_SECRET", "wh-secret")
 	t.Setenv("MERGERAIL_PR_STATUS_REPOS", "")
 	cfg, err := Load()
 	if err != nil || len(cfg.PRStatusRepos) != 0 {
@@ -94,6 +96,7 @@ func TestLoadFailFastOnMalformedEnvValues(t *testing.T) {
 		t.Helper()
 		t.Setenv("MERGERAIL_FORGE_URL", "http://forge.example")
 		t.Setenv("MERGERAIL_FORGE_TOKEN", "local-fixture")
+		t.Setenv("MERGERAIL_WEBHOOK_SECRET", "wh-secret")
 	}
 
 	boolCases := []struct {
@@ -166,6 +169,7 @@ func TestConfigTokenTTLBoundsMatchSystemSettings(t *testing.T) {
 		t.Helper()
 		t.Setenv("MERGERAIL_FORGE_URL", "http://forge.example")
 		t.Setenv("MERGERAIL_FORGE_TOKEN", "local-fixture")
+		t.Setenv("MERGERAIL_WEBHOOK_SECRET", "wh-secret")
 	}
 
 	for _, badAccess := range []string{"4", "121"} {
@@ -233,6 +237,7 @@ func TestTrustedProxiesConfig(t *testing.T) {
 		t.Run("reject_invalid_"+badVal, func(t *testing.T) {
 			t.Setenv("MERGERAIL_FORGE_URL", "http://forge.example")
 			t.Setenv("MERGERAIL_FORGE_TOKEN", "local-fixture")
+			t.Setenv("MERGERAIL_WEBHOOK_SECRET", "wh-secret")
 			t.Setenv("MERGERAIL_TRUSTED_PROXIES", badVal)
 			if _, err := Load(); err == nil {
 				t.Fatalf("expected validation error for MERGERAIL_TRUSTED_PROXIES=%q", badVal)
@@ -245,6 +250,7 @@ func loadConfigWithProxies(t *testing.T, proxies string) Config {
 	t.Helper()
 	t.Setenv("MERGERAIL_FORGE_URL", "http://forge.example")
 	t.Setenv("MERGERAIL_FORGE_TOKEN", "local-fixture")
+	t.Setenv("MERGERAIL_WEBHOOK_SECRET", "wh-secret")
 	t.Setenv("MERGERAIL_TRUSTED_PROXIES", proxies)
 	cfg, err := Load()
 	if err != nil {
@@ -258,6 +264,7 @@ func TestConflictResolverConfig(t *testing.T) {
 		t.Helper()
 		t.Setenv("MERGERAIL_FORGE_URL", "http://forge.example")
 		t.Setenv("MERGERAIL_FORGE_TOKEN", "local-fixture")
+		t.Setenv("MERGERAIL_WEBHOOK_SECRET", "wh-secret")
 	}
 
 	t.Run("defaults to disabled", func(t *testing.T) {
@@ -299,4 +306,92 @@ func TestConflictResolverConfig(t *testing.T) {
 			t.Fatal("expected error for malformed MERGERAIL_AUTO_RESOLVE_LOCKFILES")
 		}
 	})
+}
+
+func TestWebhookSecretMandatoryAndOptIn(t *testing.T) {
+	setBase := func(t *testing.T) {
+		t.Helper()
+		t.Setenv("MERGERAIL_FORGE_URL", "http://forge.example")
+		t.Setenv("MERGERAIL_FORGE_TOKEN", "local-fixture")
+		t.Setenv("MERGERAIL_WEBHOOK_SECRET", "")
+		t.Setenv("MERGERAIL_ALLOW_UNSIGNED_WEBHOOKS", "")
+	}
+
+	t.Run("fails closed when webhook secret missing", func(t *testing.T) {
+		setBase(t)
+		if _, err := Load(); err == nil {
+			t.Fatal("expected fail-closed error when MERGERAIL_WEBHOOK_SECRET is missing")
+		}
+	})
+
+	t.Run("allows missing secret when MERGERAIL_ALLOW_UNSIGNED_WEBHOOKS=true", func(t *testing.T) {
+		setBase(t)
+		t.Setenv("MERGERAIL_ALLOW_UNSIGNED_WEBHOOKS", "true")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("expected env opt-in to succeed: %v", err)
+		}
+		if !cfg.AllowUnsignedWebhooks || cfg.WebhookSecret != "" {
+			t.Fatalf("unexpected config: %+v", cfg)
+		}
+	})
+
+	t.Run("allows missing secret when CLI LoadOptions opts in", func(t *testing.T) {
+		setBase(t)
+		cfg, err := LoadWithOptions(LoadOptions{AllowUnsignedWebhooks: true})
+		if err != nil {
+			t.Fatalf("expected CLI opt-in to succeed: %v", err)
+		}
+		if !cfg.AllowUnsignedWebhooks {
+			t.Fatalf("expected AllowUnsignedWebhooks=true, got %+v", cfg)
+		}
+	})
+
+	t.Run("rejects malformed MERGERAIL_ALLOW_UNSIGNED_WEBHOOKS", func(t *testing.T) {
+		setBase(t)
+		t.Setenv("MERGERAIL_ALLOW_UNSIGNED_WEBHOOKS", "maybe")
+		if _, err := Load(); err == nil {
+			t.Fatal("expected error for malformed MERGERAIL_ALLOW_UNSIGNED_WEBHOOKS")
+		}
+	})
+}
+
+func TestNotifyAllowedHostsConfig(t *testing.T) {
+	setBase := func(t *testing.T) {
+		t.Helper()
+		t.Setenv("MERGERAIL_FORGE_URL", "http://forge.example")
+		t.Setenv("MERGERAIL_FORGE_TOKEN", "local-fixture")
+		t.Setenv("MERGERAIL_WEBHOOK_SECRET", "wh-secret")
+	}
+
+	t.Run("defaults empty", func(t *testing.T) {
+		setBase(t)
+		t.Setenv("MERGERAIL_NOTIFY_ALLOWED_HOSTS", "")
+		cfg, err := Load()
+		if err != nil || len(cfg.NotifyAllowedHosts) != 0 {
+			t.Fatalf("expected empty default allowlist, got %v err=%v", cfg.NotifyAllowedHosts, err)
+		}
+	})
+
+	t.Run("accepts hostnames IPs and CIDRs", func(t *testing.T) {
+		setBase(t)
+		t.Setenv("MERGERAIL_NOTIFY_ALLOWED_HOSTS", "localhost, 127.0.0.1, [::1], 127.0.0.0/8, fd00::/8, hooks.internal.local")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(cfg.NotifyAllowedHosts) != 6 || cfg.NotifyAllowedHosts[2] != "::1" {
+			t.Fatalf("unexpected NotifyAllowedHosts: %v", cfg.NotifyAllowedHosts)
+		}
+	})
+
+	for _, bad := range []string{"http://localhost", "127.0.0.0/99", "host:8080", "bad host", "foo/bar", "a..b"} {
+		t.Run("rejects_"+bad, func(t *testing.T) {
+			setBase(t)
+			t.Setenv("MERGERAIL_NOTIFY_ALLOWED_HOSTS", bad)
+			if _, err := Load(); err == nil {
+				t.Fatalf("expected validation error for MERGERAIL_NOTIFY_ALLOWED_HOSTS=%q", bad)
+			}
+		})
+	}
 }

@@ -198,4 +198,33 @@ describe('WorkspaceTabBar & workspaceTabsStore', () => {
       expect(screen.queryByTestId('workspace-tab-bar')).not.toBeInTheDocument()
     })
   })
+
+  it('returns remaining tabs from closeOtherTabs/closeRightTabs and navigates cleanly when active tab is closed', async () => {
+    const { container } = renderTabs(['/'])
+
+    fireEvent.click(screen.getByText('go-queues-history'))
+    fireEvent.click(screen.getByText('go-repos'))
+    fireEvent.click(screen.getByText('go-audit'))
+    expect(container.querySelectorAll('[data-workspace-tab]')).toHaveLength(4)
+
+    // Store helpers return remaining tabs so callers can navigate if active route was removed.
+    const afterRight = useWorkspaceTabsStore.getState().closeRightTabs('repos')
+    expect(afterRight.map((tab) => tab.id)).toEqual(['dashboard', 'queues', 'repos'])
+
+    const afterOthers = useWorkspaceTabsStore.getState().closeOtherTabs('queues')
+    expect(afterOthers.map((tab) => tab.id)).toEqual(['dashboard', 'queues'])
+
+    // Verify actions menu Close Right & Close Others keep navigation synced with the active tab.
+    fireEvent.click(screen.getByText('go-repos'))
+    fireEvent.click(screen.getByText('go-audit'))
+    fireEvent.click(screen.getByRole('button', { name: /^Live Queues/i }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/queues?tab=history')
+
+    const actionsBtn = screen.getByRole('button', { name: 'Tab bar actions' })
+    fireEvent.pointerDown(actionsBtn)
+    fireEvent.click(actionsBtn)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Close tabs to the right' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/queues?tab=history')
+    expect(container.querySelectorAll('[data-workspace-tab]')).toHaveLength(2)
+  })
 })

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { AppSegmentedControl } from '@gewuyou/gkit-ui'
 import { AlertTriangle, ArrowRight, Cpu, RefreshCw, Sliders } from 'lucide-react'
 import { api } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
@@ -44,7 +45,11 @@ export function DashboardPage() {
   const eventsPollMs = useAdaptiveRefetchInterval(8000)
   const analyticsPollMs = useAdaptiveRefetchInterval(10_000)
 
-  const { data: overview, isError: overviewError } = useQuery({
+  const {
+    data: overview,
+    isError: overviewError,
+    refetch: refetchOverview,
+  } = useQuery({
     queryKey: ['overview'],
     queryFn: api.getOverview,
     refetchInterval: fastPollMs,
@@ -53,6 +58,7 @@ export function DashboardPage() {
     data: analytics,
     isLoading: loadingAnalytics,
     isError: analyticsError,
+    refetch: refetchAnalytics,
   } = useQuery({
     queryKey: ['analytics', timeWindow, selectedRepo, tzOffsetMin],
     queryFn: () => api.getAnalytics({ window: timeWindow, repo: selectedRepo || undefined, tzOffsetMin }),
@@ -62,13 +68,19 @@ export function DashboardPage() {
     data: queuesData,
     isLoading: loadingQueues,
     isError: queuesError,
+    refetch: refetchQueues,
   } = useQuery({
     queryKey: ['queues'],
     queryFn: api.listQueues,
     enabled: canReadQueues,
     refetchInterval: fastPollMs,
   })
-  const { data: eventsData, isLoading: loadingEvents } = useQuery({
+  const {
+    data: eventsData,
+    isLoading: loadingEvents,
+    isError: eventsError,
+    refetch: refetchEvents,
+  } = useQuery({
     queryKey: ['dashboard-recent-events', selectedRepo],
     queryFn: () => api.listEvents({ repo: selectedRepo || undefined, limit: 8 }),
     enabled: canReadEvents,
@@ -79,7 +91,12 @@ export function DashboardPage() {
     queryFn: api.getSystemUpdate,
     staleTime: 60_000,
   })
-  const { data: runnersData, isLoading: loadingRunners } = useQuery({
+  const {
+    data: runnersData,
+    isLoading: loadingRunners,
+    isError: runnersError,
+    refetch: refetchRunners,
+  } = useQuery({
     queryKey: ['runners'],
     queryFn: api.listRunners,
     refetchInterval: analyticsPollMs,
@@ -114,13 +131,13 @@ export function DashboardPage() {
     return [{ value: '', label: t.dashboard.allRepos }, ...[...names].sort().map((n) => ({ value: n, label: n }))]
   }, [queues, analytics?.repos, selectedRepo, t.dashboard.allRepos])
 
-  const windowTabs: { id: TimeWindow; label: string }[] = [
-    { id: '24h', label: t.dashboard.window24h },
-    { id: '7d', label: t.dashboard.window7d },
-    { id: '30d', label: t.dashboard.window30d },
-    { id: 'all', label: t.dashboard.windowAll },
+  const windowOptions: { value: TimeWindow; label: string }[] = [
+    { value: '24h', label: t.dashboard.window24h },
+    { value: '7d', label: t.dashboard.window7d },
+    { value: '30d', label: t.dashboard.window30d },
+    { value: 'all', label: t.dashboard.windowAll },
   ]
-  const activeWindowLabel = windowTabs.find((w) => w.id === timeWindow)?.label ?? timeWindow
+  const activeWindowLabel = windowOptions.find((w) => w.value === timeWindow)?.label ?? timeWindow
 
   const hasCoreError =
     (overviewError && !overview) || (analyticsError && !analytics) || (canReadQueues && queuesError && !queuesData)
@@ -148,8 +165,8 @@ export function DashboardPage() {
       key: 'webhook_sig',
       tone: 'danger',
       text: t.dashboard.bannerWebhookSig.replace('{count}', String(analytics?.webhook.invalid_sig_24h ?? 0)),
-      to: '/events',
-      linkLabel: t.dashboard.viewAllEvents,
+      to: '/settings?section=diagnostics',
+      linkLabel: t.dashboard.bannerGoDiagnostics,
     })
   }
   if ((analytics?.runtime.unprotected_repos ?? 0) > 0) {
@@ -183,33 +200,17 @@ export function DashboardPage() {
         }
       />
 
-      {/* Aruhaia-style Filter Toolbar: equal 4-col segmented control + full-width repo select on mobile */}
+      {/* Responsive Filter Toolbar: equal 4-col segmented control + full-width repo select on mobile */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 min-w-0">
-        <div
-          role="group"
-          aria-label={t.dashboard.timeWindow}
-          className="grid grid-cols-4 sm:inline-flex items-center rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-1 shadow-2xs w-full sm:w-auto"
-        >
-          {windowTabs.map((w) => {
-            const active = timeWindow === w.id
-            return (
-              <button
-                key={w.id}
-                type="button"
-                onClick={() => setTimeWindow(w.id)}
-                aria-pressed={active}
-                className={cn(
-                  'rounded-lg px-2 sm:px-3 min-h-9 sm:min-h-8 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
-                  active
-                    ? 'bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] shadow-2xs'
-                    : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
-                )}
-              >
-                {w.label}
-              </button>
-            )
-          })}
-        </div>
+        <AppSegmentedControl
+          value={timeWindow}
+          onValueChange={setTimeWindow}
+          options={windowOptions}
+          size="sm"
+          scrollable
+          ariaLabel={t.dashboard.timeWindow}
+          className="w-full sm:w-auto"
+        />
 
         <AppSelect
           layout="compact"
@@ -272,6 +273,12 @@ export function DashboardPage() {
         analytics={analytics}
         overview={overview}
         isLoading={loadingAnalytics}
+        isError={analyticsError && !analytics}
+        onRetry={() => {
+          void refetchAnalytics()
+          void refetchOverview()
+        }}
+        selectedRepo={selectedRepo}
         windowLabel={activeWindowLabel}
       />
 
@@ -279,16 +286,24 @@ export function DashboardPage() {
       <div className="grid grid-cols-1 @5xl/main:grid-cols-12 gap-4 sm:gap-6 items-start">
         {/* Left Primary Analytics & Live Operations Column (8 cols) */}
         <div className="@5xl/main:col-span-8 space-y-4 sm:space-y-6 min-w-0">
-          <ThroughputTrendCard trends={analytics?.trends ?? []} isLoading={loadingAnalytics} />
+          <ThroughputTrendCard
+            trends={analytics?.trends ?? []}
+            isLoading={loadingAnalytics}
+            isError={analyticsError && !analytics}
+            onRetry={() => void refetchAnalytics()}
+          />
 
           <LiveQueuePreviewCard
             queues={filteredQueues}
             repoStats={analytics?.repos ?? []}
             isLoading={loadingQueues}
+            isError={canReadQueues && queuesError && !queuesData}
+            onRetry={() => void refetchQueues()}
             canOperate={canOperateQueues}
             onReconcile={(full) => reconcileMut.mutate(full)}
             onEject={setEjectTarget}
             reconciling={reconcileMut.isPending}
+            reconcilingRepo={reconcileMut.isPending ? (reconcileMut.variables ?? null) : null}
           />
 
           <RepoImpactCard
@@ -296,6 +311,8 @@ export function DashboardPage() {
             selectedRepo={selectedRepo}
             onSelectRepo={setSelectedRepo}
             isLoading={loadingAnalytics}
+            isError={analyticsError && !analytics}
+            onRetry={() => void refetchAnalytics()}
           />
 
           <FlakyJobsCard timeWindow={timeWindow} selectedRepo={selectedRepo} refetchInterval={analyticsPollMs} />
@@ -308,6 +325,8 @@ export function DashboardPage() {
               reasons={analytics?.ejection_reasons ?? []}
               selectedRepo={selectedRepo}
               isLoading={loadingAnalytics}
+              isError={analyticsError && !analytics}
+              onRetry={() => void refetchAnalytics()}
             />
           </div>
 
@@ -379,7 +398,12 @@ export function DashboardPage() {
             )}
           </DomainCard>
 
-          <RunnerPulseCard topology={runnersData} isLoading={loadingRunners} />
+          <RunnerPulseCard
+            topology={runnersData}
+            isLoading={loadingRunners}
+            isError={runnersError && !runnersData}
+            onRetry={() => void refetchRunners()}
+          />
 
           <EnginePulseCard
             overview={overview}
@@ -393,6 +417,8 @@ export function DashboardPage() {
             <RecentActivityCard
               events={recentEvents}
               loading={loadingEvents}
+              isError={canReadEvents && eventsError && !eventsData}
+              onRetry={() => void refetchEvents()}
               selectedRepo={selectedRepo}
               locale={locale}
             />
@@ -403,13 +429,9 @@ export function DashboardPage() {
       {/* Safe Eject Confirmation Dialog */}
       <EjectConfirmDialog
         target={ejectTarget}
-        title={t.dashboard.ejectConfirmTitle}
-        description={t.dashboard.ejectConfirmDesc}
-        confirmLabel={t.dashboard.eject}
-        cancelLabel={t.status.cancel}
         loading={ejectMut.isPending}
         onClose={() => setEjectTarget(null)}
-        onConfirm={(target) => ejectMut.mutate(target)}
+        onConfirm={(target, reason) => ejectMut.mutate({ ...target, reason })}
       />
     </div>
   )

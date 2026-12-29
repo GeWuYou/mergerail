@@ -12,9 +12,10 @@ func (s *Server) populateBatchAnalytics(
 	ctx context.Context,
 	since *time.Time,
 	repoFilter string,
+	allowedRepos []string,
 	summary *generated.AnalyticsSummary,
 ) {
-	batches, err := s.store.ListBatchesSince(ctx, since, repoFilter)
+	batches, err := s.store.ListBatchesSinceScoped(ctx, since, repoFilter, allowedRepos)
 	if err != nil {
 		return
 	}

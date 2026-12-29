@@ -33,6 +33,9 @@ type Client struct {
 
 	labelMu   sync.RWMutex
 	labelName map[string]string // lower(owner/repo):id -> label name
+
+	mergeBaseMu    sync.RWMutex
+	mergeBaseCache map[string]string // lower(owner/repo)\x00baseSHA\x00headSHA -> merge base SHA
 }
 
 var (
@@ -50,10 +53,11 @@ func NewClient(baseURL, token string, httpClient *http.Client) *Client {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	}
 	return &Client{
-		baseURL:    normalizeBaseURL(baseURL),
-		token:      strings.TrimSpace(token),
-		httpClient: httpClient,
-		labelName:  make(map[string]string),
+		baseURL:        normalizeBaseURL(baseURL),
+		token:          strings.TrimSpace(token),
+		httpClient:     httpClient,
+		labelName:      make(map[string]string),
+		mergeBaseCache: make(map[string]string),
 	}
 }
 
@@ -353,8 +357,23 @@ func classifyHTTPError(provider, method, path string, statusCode int, msg string
 
 func extractErrorMessage(raw []byte, fallback string) string {
 	var eb apiErrorBody
-	if json.Unmarshal(raw, &eb) == nil && strings.TrimSpace(eb.Message) != "" {
-		return strings.TrimSpace(eb.Message)
+	if json.Unmarshal(raw, &eb) == nil {
+		msg := strings.TrimSpace(eb.Message)
+		var details []string
+		for _, d := range eb.Errors {
+			if dm := strings.TrimSpace(d.Message); dm != "" && !strings.EqualFold(dm, msg) {
+				details = append(details, dm)
+			}
+		}
+		if msg != "" && len(details) > 0 {
+			return msg + ": " + strings.Join(details, "; ")
+		}
+		if msg != "" {
+			return msg
+		}
+		if len(details) > 0 {
+			return strings.Join(details, "; ")
+		}
 	}
 	text := strings.TrimSpace(string(raw))
 	if len(text) > 240 {

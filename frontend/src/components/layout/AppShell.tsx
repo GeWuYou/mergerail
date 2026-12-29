@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCommandPaletteShortcut, useMediaQuery } from '@gewuyou/gkit-ui'
-import { ArrowUpCircle } from 'lucide-react'
+import { ArrowUpCircle, Info } from 'lucide-react'
 import { api, type UserProfile } from '@/api/client'
 import { CONSOLE_ROUTES } from '@/app/routeManifest'
 import { Button } from '@/components/ui/button'
@@ -47,7 +47,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   const t = getMessages(locale)
   const qc = useQueryClient()
   const location = useLocation()
-  const { isAdmin } = useAuthCapabilities()
+  const { isAdmin, isReadOnly } = useAuthCapabilities()
   const isDesktop = useMediaQuery('(min-width: 1024px)', true)
   const isTablet = useMediaQuery('(min-width: 768px) and (max-width: 1023px)', false)
   const [tabletExpanded, setTabletExpanded] = useState(false)
@@ -85,6 +85,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
 
   async function handleLogout() {
     await api.logout()
+    qc.clear()
     await qc.invalidateQueries({ queryKey: ['auth'] })
   }
 
@@ -244,6 +245,16 @@ export function AppShell({ authRequired, user }: AppShellProps) {
           <main className="flex-1 min-h-0 overflow-hidden flex flex-col">
             <AppScrollArea className="flex-1 min-h-0" viewportRef={mainScrollRef}>
               <div className="@container/main max-w-[92rem] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
+                {isReadOnly && (
+                  <div
+                    role="status"
+                    data-testid="viewer-readonly-banner"
+                    className="mb-4 rounded-xl border border-[var(--app-info-border)] bg-[var(--app-info-soft)] px-3.5 py-2.5 flex items-center gap-2 text-xs text-[var(--app-fg)]"
+                  >
+                    <Info className="h-4 w-4 text-[var(--app-info)] shrink-0" aria-hidden="true" />
+                    <span>{t.access.readOnlyHint}</span>
+                  </div>
+                )}
                 <Outlet />
               </div>
             </AppScrollArea>

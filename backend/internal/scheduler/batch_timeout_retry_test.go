@@ -54,7 +54,7 @@ func TestBatchTimeout_MultiMemberRetriesOnceThenFallsBackToBisectAndSerial(t *te
 	// Timeout #1 on 4-PR batch -> retries once without bisecting.
 	now = now.Add(16 * time.Minute)
 	mustReconcileStep(ctx, t, eng, "4-PR timeout #1")
-	if capSize := eng.getBisectCap("acme/app", "main"); capSize != 0 {
+	if capSize := eng.getBisectCap("acme/app", "main", ""); capSize != 0 {
 		t.Fatalf("first timeout must retry without bisectCap, got %d", capSize)
 	}
 
@@ -65,7 +65,7 @@ func TestBatchTimeout_MultiMemberRetriesOnceThenFallsBackToBisectAndSerial(t *te
 	// Timeout #2 on exact same 4-PR member set -> falls back to bisect (size=2).
 	now = now.Add(16 * time.Minute)
 	mustReconcileStep(ctx, t, eng, "4-PR timeout #2 -> bisect")
-	if capSize := eng.getBisectCap("acme/app", "main"); capSize != 2 {
+	if capSize := eng.getBisectCap("acme/app", "main", ""); capSize != 2 {
 		t.Fatalf("second timeout on same 4-PR batch must set bisectCap=2, got %d", capSize)
 	}
 

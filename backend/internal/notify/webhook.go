@@ -5,15 +5,13 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
 	"net"
 	"net/http"
-	"net/netip"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -29,12 +27,6 @@ const (
 	defaultRetryBase   = 200 * time.Millisecond
 	// SignatureHeader is the HTTP header carrying the HMAC-SHA256 payload signature.
 	SignatureHeader = "X-MergeRail-Signature-256"
-)
-
-var (
-	errBlockedWebhookTarget = errors.New("notification webhook target is blocked")
-	linkLocalIPv4Prefix     = netip.MustParsePrefix("169.254.0.0/16")
-	linkLocalIPv6Prefix     = netip.MustParsePrefix("fe80::/10")
 )
 
 // Payload is the JSON body posted to the configured notification webhook endpoint.
@@ -58,22 +50,27 @@ type deliveryJob struct {
 	dispatchChannels bool
 	targetURL        string
 	secret           string
+	updateVersion    string
 	payload          Payload
 }
 
 // WebhookNotifier delivers outbound operational notifications asynchronously
 // over a bounded queue so scheduler and inbound webhook hot paths are never blocked.
 type WebhookNotifier struct {
-	client *http.Client
-	logger *slog.Logger
-	queue  chan deliveryJob
+	customClient bool
+	logger       *slog.Logger
+	queue        chan deliveryJob
 
-	mu                 sync.RWMutex
-	store              store.Store
-	url                string
-	secret             string
-	events             map[string]bool
-	sentUpdateVersions map[string]bool
+	mu                     sync.RWMutex
+	client                 *http.Client
+	allowlist              *hostAllowlist
+	smtpTLSConfig          *tls.Config
+	store                  store.Store
+	url                    string
+	secret                 string
+	events                 map[string]bool
+	sentUpdateVersions     map[string]bool
+	inFlightUpdateVersions map[string]bool
 
 	startOnce      sync.Once
 	stopCh         chan struct{}
@@ -92,19 +89,55 @@ func NewWebhookNotifierWithQueue(logger *slog.Logger, client *http.Client, queue
 	if logger == nil {
 		logger = slog.Default()
 	}
-	hardened := hardenHTTPClient(client)
+	hardened := hardenHTTPClient(client, nil)
 	if queueSize <= 0 {
 		queueSize = defaultQueueSize
 	}
 	return &WebhookNotifier{
-		client:             hardened,
-		logger:             logger,
-		queue:              make(chan deliveryJob, queueSize),
-		events:             make(map[string]bool),
-		sentUpdateVersions: make(map[string]bool),
-		stopCh:             make(chan struct{}),
-		retryBaseDelay:     defaultRetryBase,
+		customClient:           client != nil,
+		client:                 hardened,
+		logger:                 logger,
+		queue:                  make(chan deliveryJob, queueSize),
+		events:                 make(map[string]bool),
+		sentUpdateVersions:     make(map[string]bool),
+		inFlightUpdateVersions: make(map[string]bool),
+		stopCh:                 make(chan struct{}),
+		retryBaseDelay:         defaultRetryBase,
 	}
+}
+
+// WithAllowedHosts configures an opt-in allowlist of hostnames, IPs, or CIDRs
+// permitted to bypass default loopback/link-local/ULA SSRF blocking.
+func (n *WebhookNotifier) WithAllowedHosts(hosts []string) *WebhookNotifier {
+	if n == nil {
+		return nil
+	}
+	al := parseHostAllowlist(hosts)
+	n.mu.Lock()
+	n.allowlist = al
+	if !n.customClient {
+		n.client = hardenHTTPClient(nil, al)
+	}
+	n.mu.Unlock()
+	return n
+}
+
+func (n *WebhookNotifier) getClient() *http.Client {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return n.client
+}
+
+func (n *WebhookNotifier) getAllowlist() *hostAllowlist {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return n.allowlist
+}
+
+func (n *WebhookNotifier) getSMTPTLSConfig() *tls.Config {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return n.smtpTLSConfig
 }
 
 // WithStore attaches a persistence store so Notify also fans out to configured
@@ -125,7 +158,7 @@ func (n *WebhookNotifier) getStore() store.Store {
 	return n.store
 }
 
-func hardenHTTPClient(client *http.Client) *http.Client {
+func hardenHTTPClient(client *http.Client, allowlist *hostAllowlist) *http.Client {
 	noRedirect := func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
@@ -139,90 +172,12 @@ func hardenHTTPClient(client *http.Client) *http.Client {
 		KeepAlive: 30 * time.Second,
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.DialContext = safeDialContext(dialer)
+	tr.DialContext = safeDialContext(dialer, allowlist)
 	return &http.Client{
 		Timeout:       defaultHTTPTimeout,
 		Transport:     tr,
 		CheckRedirect: noRedirect,
 	}
-}
-
-func safeDialContext(dialer *net.Dialer) func(ctx context.Context, network, addr string) (net.Conn, error) {
-	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(addr)
-		if err != nil {
-			return nil, err
-		}
-		if ip, parseErr := netip.ParseAddr(host); parseErr == nil {
-			if isBlockedTargetAddr(ip) {
-				return nil, fmt.Errorf("%w: link-local or metadata IP %s", errBlockedWebhookTarget, ip)
-			}
-			return dialer.DialContext(ctx, network, addr)
-		}
-		ips, err := resolveSafeTargetIPs(ctx, host)
-		if err != nil {
-			return nil, err
-		}
-		return dialResolvedIPs(ctx, dialer, network, port, ips)
-	}
-}
-
-func resolveSafeTargetIPs(ctx context.Context, host string) ([]netip.Addr, error) {
-	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil {
-		return nil, err
-	}
-	if len(ips) == 0 {
-		return nil, fmt.Errorf("no IP addresses resolved for %q", host)
-	}
-	for _, ip := range ips {
-		if isBlockedTargetAddr(ip) {
-			return nil, fmt.Errorf("%w: host %q resolved to link-local or metadata IP %s", errBlockedWebhookTarget, host, ip)
-		}
-	}
-	return ips, nil
-}
-
-func dialResolvedIPs(ctx context.Context, dialer *net.Dialer, network, port string, ips []netip.Addr) (net.Conn, error) {
-	var lastErr error
-	for _, ip := range ips {
-		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-		if err == nil {
-			return conn, nil
-		}
-		lastErr = err
-	}
-	return nil, lastErr
-}
-
-func isBlockedTargetAddr(addr netip.Addr) bool {
-	if !addr.IsValid() {
-		return true
-	}
-	norm := addr.WithZone("").Unmap()
-	return linkLocalIPv4Prefix.Contains(norm) ||
-		linkLocalIPv6Prefix.Contains(norm) ||
-		norm.IsLinkLocalUnicast() ||
-		norm.IsLinkLocalMulticast()
-}
-
-func validateTargetURL(rawURL string) error {
-	u, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil {
-		return fmt.Errorf("invalid notification webhook url: %w", err)
-	}
-	scheme := strings.ToLower(u.Scheme)
-	if scheme != "http" && scheme != "https" {
-		return fmt.Errorf("%w: unsupported scheme %q", errBlockedWebhookTarget, u.Scheme)
-	}
-	host := strings.TrimSpace(u.Hostname())
-	if host == "" {
-		return fmt.Errorf("%w: missing host", errBlockedWebhookTarget)
-	}
-	if ip, err := netip.ParseAddr(host); err == nil && isBlockedTargetAddr(ip) {
-		return fmt.Errorf("%w: link-local or metadata IP %s", errBlockedWebhookTarget, ip)
-	}
-	return nil
 }
 
 // Start launches the background delivery goroutine bound to ctx.
@@ -286,18 +241,9 @@ func (n *WebhookNotifier) Notify(event, summary string, details map[string]any) 
 	secret := n.secret
 	sendLegacy := targetURL != "" && n.events[ev]
 	hasStore := n.store != nil
-	if (sendLegacy || hasStore) && ev == domain.NotifyEventUpdateAvailable && details != nil {
-		if v, ok := details["version"].(string); ok && strings.TrimSpace(v) != "" {
-			if n.sentUpdateVersions[v] {
-				n.mu.Unlock()
-				return
-			}
-			n.sentUpdateVersions[v] = true
-		}
-	}
+	updateVersion, skip := n.reserveUpdateVersionLocked(sendLegacy || hasStore, ev, details)
 	n.mu.Unlock()
-
-	if !sendLegacy && !hasStore {
+	if skip || (!sendLegacy && !hasStore) {
 		return
 	}
 
@@ -309,6 +255,7 @@ func (n *WebhookNotifier) Notify(event, summary string, details map[string]any) 
 		dispatchChannels: hasStore,
 		targetURL:        targetURL,
 		secret:           secret,
+		updateVersion:    updateVersion,
 		payload: Payload{
 			Event:     ev,
 			Timestamp: time.Now().UTC(),
@@ -320,8 +267,32 @@ func (n *WebhookNotifier) Notify(event, summary string, details map[string]any) 
 	select {
 	case n.queue <- job:
 	default:
+		if updateVersion != "" {
+			n.mu.Lock()
+			delete(n.inFlightUpdateVersions, updateVersion)
+			n.mu.Unlock()
+		}
 		n.logger.Warn("notification webhook queue full; dropping event", "event", ev)
 	}
+}
+
+func (n *WebhookNotifier) reserveUpdateVersionLocked(hasTarget bool, ev string, details map[string]any) (string, bool) {
+	if !hasTarget || ev != domain.NotifyEventUpdateAvailable || details == nil {
+		return "", false
+	}
+	v, ok := details["version"].(string)
+	if !ok {
+		return "", false
+	}
+	trimmed := strings.TrimSpace(v)
+	if trimmed == "" {
+		return "", false
+	}
+	if n.sentUpdateVersions[trimmed] || n.inFlightUpdateVersions[trimmed] {
+		return "", true
+	}
+	n.inFlightUpdateVersions[trimmed] = true
+	return trimmed, false
 }
 
 // SendTest synchronously posts a test notification using the current saved legacy settings.
@@ -383,9 +354,22 @@ func (n *WebhookNotifier) worker(ctx context.Context) {
 }
 
 func (n *WebhookNotifier) processJob(ctx context.Context, job deliveryJob) {
+	succeeded := 0
+	defer func() {
+		if job.updateVersion != "" {
+			n.mu.Lock()
+			delete(n.inFlightUpdateVersions, job.updateVersion)
+			if succeeded > 0 {
+				n.sentUpdateVersions[job.updateVersion] = true
+			}
+			n.mu.Unlock()
+		}
+	}()
 	if job.sendLegacy {
 		res := n.deliverLegacy(ctx, job)
-		if !res.OK {
+		if res.OK {
+			succeeded++
+		} else {
 			n.logger.Warn("notification webhook delivery failed",
 				"event", job.payload.Event,
 				"status_code", res.StatusCode,
@@ -402,6 +386,6 @@ func (n *WebhookNotifier) processJob(ctx context.Context, job deliveryJob) {
 		}
 	}
 	if job.dispatchChannels {
-		n.dispatchDBChannels(ctx, job.payload)
+		succeeded += n.dispatchDBChannels(ctx, job.payload)
 	}
 }

@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
+import { useCopyWithFeedback } from '@gewuyou/gkit-ui'
 import { Check, Copy, Flame } from 'lucide-react'
 import { api } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { EmptyState, Skeleton } from '@/components/ui/controls'
-import { useCopyWithFeedback } from '@/lib/useCopyWithFeedback'
+import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
 import { formatNumber, formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -17,11 +18,14 @@ interface FlakyJobsCardProps {
 }
 
 export function FlakyJobsCard({ timeWindow, selectedRepo, refetchInterval }: FlakyJobsCardProps) {
-  const locale = useUIStore((s) => s.locale)
+  const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
-  const { copiedKey, handleCopy } = useCopyWithFeedback(t.status.copied, t.status.clipboardUnavailable)
+  const { copiedKey, copy } = useCopyWithFeedback({
+    onSuccess: () => showToast('success', t.status.copied),
+    onError: () => showToast('error', t.status.clipboardUnavailable),
+  })
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['flaky-jobs', timeWindow, selectedRepo],
     queryFn: () =>
       api.getFlakyJobs({
@@ -47,7 +51,9 @@ export function FlakyJobsCard({ timeWindow, selectedRepo, refetchInterval }: Fla
         ) : undefined
       }
     >
-      {isLoading && !data ? (
+      {isError && !data ? (
+        <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={() => void refetch()} />
+      ) : isLoading && !data ? (
         <div className="space-y-2.5">
           <Skeleton className="h-14 w-full rounded-xl" />
           <Skeleton className="h-14 w-full rounded-xl" />
@@ -95,7 +101,7 @@ export function FlakyJobsCard({ timeWindow, selectedRepo, refetchInterval }: Fla
                     variant="outline"
                     className="h-9 sm:h-7 px-2 text-xs shrink-0"
                     aria-label={t.dashboard.flakyCopyGlobAria.replace('{glob}', job.suggested_glob)}
-                    onClick={() => void handleCopy(copyKey, job.suggested_glob)}
+                    onClick={() => void copy(copyKey, job.suggested_glob)}
                   >
                     {copied ? (
                       <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />

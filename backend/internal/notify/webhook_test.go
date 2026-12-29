@@ -45,7 +45,7 @@ func TestWebhookNotifierHMACFilteringDedupAndSendTest(t *testing.T) {
 	defer srv.Close()
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	n := notify.NewWebhookNotifier(logger, srv.Client())
+	n := notify.NewWebhookNotifier(logger, srv.Client()).WithAllowedHosts([]string{"127.0.0.1", "::1"})
 
 	// Unconfigured URL returns ErrInvalidPolicy on SendTest.
 	if _, err := n.SendTest(context.Background()); !errors.Is(err, domain.ErrInvalidPolicy) {
@@ -152,7 +152,7 @@ func TestWebhookNotifierBlocksRedirects(t *testing.T) {
 	defer redirectSrv.Close()
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	n := notify.NewWebhookNotifier(logger, redirectSrv.Client())
+	n := notify.NewWebhookNotifier(logger, redirectSrv.Client()).WithAllowedHosts([]string{"127.0.0.1", "::1"})
 	s := domain.DefaultSystemSettings()
 	s.NotifyWebhookURL = redirectSrv.URL
 	s.NotifyEvents = []string{domain.NotifyEventPREjected}
@@ -182,6 +182,14 @@ func TestWebhookNotifierBlocksLinkLocalAndMetadataIPs(t *testing.T) {
 		"http://169.254.0.1/hook",
 		"http://[fe80::1]/hook",
 		"http://[::ffff:169.254.169.254]/hook",
+		"http://127.0.0.1:8080/hook",
+		"http://[::1]:8080/hook",
+		"http://0.0.0.0/hook",
+		"http://[::]/hook",
+		"http://224.0.0.1/hook",
+		"http://[ff02::1]/hook",
+		"http://[fd00:ec2::254]/latest/meta-data/",
+		"http://[fc00::1]/hook",
 	} {
 		s := domain.DefaultSystemSettings()
 		s.NotifyWebhookURL = rawURL
@@ -210,7 +218,7 @@ func TestWebhookNotifierRetriesTransient5xxAndRespectsContext(t *testing.T) {
 	defer flakySrv.Close()
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	n := notify.NewWebhookNotifier(logger, flakySrv.Client())
+	n := notify.NewWebhookNotifier(logger, flakySrv.Client()).WithAllowedHosts([]string{"127.0.0.1", "::1"})
 	s := domain.DefaultSystemSettings()
 	s.NotifyWebhookURL = flakySrv.URL
 	n.ApplySettings(s)
@@ -273,7 +281,7 @@ func TestWebhookNotifierWaitDrainsInFlightDelivery(t *testing.T) {
 	defer srv.Close()
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	n := notify.NewWebhookNotifier(logger, srv.Client())
+	n := notify.NewWebhookNotifier(logger, srv.Client()).WithAllowedHosts([]string{"127.0.0.1", "::1"})
 	s := domain.DefaultSystemSettings()
 	s.NotifyWebhookURL = srv.URL
 	s.NotifyEvents = []string{domain.NotifyEventPREjected}

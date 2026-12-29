@@ -29,7 +29,7 @@ var streamTopicCapabilities = []streamTopicCapability{
 	{topic: realtime.TopicRepos, cap: auth.CapReposRead},
 	{topic: realtime.TopicPolicies, cap: auth.CapPoliciesRead},
 	{topic: realtime.TopicSettings, cap: auth.CapUsersManage},
-	{topic: realtime.TopicAccess, cap: auth.CapDashboardRead},
+	{topic: realtime.TopicAccess, cap: auth.CapUsersManage},
 	{topic: realtime.TopicUpdate, cap: auth.CapDashboardRead},
 }
 

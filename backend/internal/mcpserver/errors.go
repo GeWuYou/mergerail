@@ -11,6 +11,12 @@ import (
 	"github.com/GeWuYou/mergerail/internal/railclient"
 )
 
+const (
+	rpcErrCodeUnauthorized     = -32001
+	rpcErrCodeResourceNotFound = -32002
+	rpcErrCodeForbidden        = -32003
+)
+
 type structuredToolError struct {
 	Code              string `json:"code"`
 	Message           string `json:"message"`
@@ -146,12 +152,12 @@ func classifyHTTPStatusError(toolName string, status int, msg, missingCap string
 
 func buildForbiddenToolError(toolName, msg, missingCap string) structuredToolError {
 	remediation := "Request a credential with sufficient role/scopes and matching allowed_repos for this operation."
-	if missingCap != "" {
+	if strings.Contains(strings.ToLower(msg), "interactive web session") {
+		remediation = "Perform this credential lifecycle operation from an interactive MergeRail web console session."
+	} else if missingCap != "" {
 		remediation = "Grant the `" + missingCap + "` capability to the caller's role or token scopes before invoking " + toolName + "."
 	} else if strings.Contains(strings.ToLower(msg), "repository") {
 		remediation = "Use a credential whose `allowed_repos` scope includes the target owner/repo."
-	} else if strings.Contains(strings.ToLower(msg), "interactive web session") {
-		remediation = "Perform this credential lifecycle operation from an interactive MergeRail web console session."
 	}
 	return structuredToolError{
 		Code:              "forbidden",
@@ -159,5 +165,40 @@ func buildForbiddenToolError(toolName, msg, missingCap string) structuredToolErr
 		Retryable:         false,
 		MissingCapability: missingCap,
 		Remediation:       remediation,
+	}
+}
+
+func isForbiddenError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var apiErr *railclient.APIError
+	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden {
+		return true
+	}
+	if errors.Is(err, domain.ErrForbidden) {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "403 forbidden") || missingCapRe.MatchString(lower)
+}
+
+func classifyRPCError(target string, err error) *rpcError {
+	structured := classifyToolError(target, err)
+	code := -32603
+	switch structured.Code {
+	case "forbidden":
+		code = rpcErrCodeForbidden
+	case "unauthorized":
+		code = rpcErrCodeUnauthorized
+	case "not_found":
+		code = rpcErrCodeResourceNotFound
+	case "invalid_argument":
+		code = -32602
+	}
+	return &rpcError{
+		Code:    code,
+		Message: structured.Message,
+		Data:    structured,
 	}
 }

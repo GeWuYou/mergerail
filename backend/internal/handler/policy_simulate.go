@@ -89,6 +89,7 @@ func toPolicySimulationDTO(res domain.PolicySimulationResult) generated.PolicySi
 		}
 		batches = append(batches, generated.PolicySimulationBatch{
 			BaseBranch:    b.BaseBranch,
+			Lane:          strPtrOrNil(b.Lane),
 			CandidateKind: generated.PolicySimulationBatchCandidateKind(b.CandidateKind),
 			MemberPrs:     members,
 		})
@@ -97,6 +98,7 @@ func toPolicySimulationDTO(res domain.PolicySimulationResult) generated.PolicySi
 		RepoFullName:     res.RepoFullName,
 		BaseBranch:       res.BaseBranch,
 		EffectivePolicy:  toGlobalPolicyDTO(res.EffectivePolicy.GlobalPolicy),
+		Lanes:            toQueueLanesDTO(res.EffectivePolicy.Lanes),
 		Provenance:       prov,
 		OpenPrsEvaluated: res.OpenPRsEvaluated,
 		EligiblePrs:      eligible,
@@ -126,6 +128,7 @@ func toPolicySimulationPRDTO(pr domain.PolicySimulationPR) generated.PolicySimul
 		Title:          pr.Title,
 		Author:         pr.Author,
 		BaseBranch:     pr.BaseBranch,
+		Lane:           strPtrOrNil(pr.Lane),
 		Eligible:       pr.Eligible,
 		Reason:         strPtrOrNil(pr.Reason),
 		PriorityWeight: pr.PriorityWeight,

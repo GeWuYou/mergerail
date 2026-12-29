@@ -75,7 +75,7 @@ func wave3CToolDefinitions() []toolDefinition {
 		},
 		{
 			Name:        "mq_rotate_api_token",
-			Description: "Rotate an active non-revoked service API token by UUIDv7 ID, minting a new secret inheriting role/scopes/allowed_repos and revoking the old token.",
+			Description: "Rotate an active non-revoked service API token by UUIDv7 ID, minting a new secret inheriting role/scopes/allowed_repos and revoking the old token (requires an interactive web session or break-glass admin token — unavailable to non-interactive MCP/CLI/API-token credentials).",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"id"},

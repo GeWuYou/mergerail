@@ -14,7 +14,8 @@ import (
 
 // GetNamingCatalog returns effective naming templates, variable specs, presets, and reference registries.
 func (s *Server) GetNamingCatalog(ctx context.Context, request generated.GetNamingCatalogRequestObject) (generated.GetNamingCatalogResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapPoliciesRead); err != nil {
+	actor, err := s.authorize(ctx, auth.CapPoliciesRead)
+	if err != nil {
 		return nil, err
 	}
 	reqCtx := requestContext(ctx)
@@ -26,13 +27,17 @@ func (s *Server) GetNamingCatalog(ctx context.Context, request generated.GetNami
 			RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
 		}, nil
 	}
+	if fullName != "" && !actor.AllowsRepo(fullName) {
+		return nil, fmt.Errorf("%w: credential is not permitted to access repository %s", domain.ErrForbidden, fullName)
+	}
 	resolved := s.policy.ResolveNaming(reqCtx, owner, repo, "")
 	return generated.GetNamingCatalog200JSONResponse(buildNamingCatalogResponse(resolved, fullName)), nil
 }
 
 // PreviewNaming validates and renders a naming template against a live or built-in sample context.
 func (s *Server) PreviewNaming(ctx context.Context, request generated.PreviewNamingRequestObject) (generated.PreviewNamingResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapPoliciesRead); err != nil {
+	actor, err := s.authorize(ctx, auth.CapPoliciesRead)
+	if err != nil {
 		return nil, err
 	}
 	if request.Body == nil {
@@ -41,6 +46,11 @@ func (s *Server) PreviewNaming(ctx context.Context, request generated.PreviewNam
 			Message:   "missing request body",
 			RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
 		}, nil
+	}
+	if request.Body.Repo != nil {
+		if _, _, fullName, invalidMsg := parseOptionalRepoParam(request.Body.Repo); invalidMsg == "" && fullName != "" && !actor.AllowsRepo(fullName) {
+			return nil, fmt.Errorf("%w: credential is not permitted to access repository %s", domain.ErrForbidden, fullName)
+		}
 	}
 	reqCtx := requestContext(ctx)
 	slot := domain.NamingSlot(request.Body.Slot)
@@ -89,6 +99,10 @@ func (s *Server) UpdateNaming(ctx context.Context, request generated.UpdateNamin
 
 	switch body.Scope {
 	case generated.UpdateNamingRequestScopeGlobal:
+		actor, err = s.authorizeGlobal(ctx, auth.CapPoliciesWrite)
+		if err != nil {
+			return nil, err
+		}
 		return s.updateGlobalNaming(ctx, reqCtx, actor, body, dryRun)
 	case generated.UpdateNamingRequestScopeRepo:
 		return s.updateRepoNaming(ctx, reqCtx, actor, body, dryRun)
@@ -183,6 +197,9 @@ func (s *Server) updateRepoNaming(
 			RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
 			Errors:    []generated.NamingValidationError{},
 		}, nil
+	}
+	if _, err := s.authorizeRepo(ctx, auth.CapPoliciesWrite, fullName); err != nil {
+		return nil, err
 	}
 
 	curOv := domain.RepoOverride{RepoFullName: fullName}

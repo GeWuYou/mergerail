@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
@@ -179,24 +180,26 @@ func (s *Service) minRoleDynamic(ctx context.Context, a, b Role) Role {
 	return b
 }
 
-func (s *Service) resolveEffectiveSessionRoleDynamic(ctx context.Context, u domain.User, roleCap string) Role {
+func (s *Service) resolveEffectiveSessionRoleDynamic(ctx context.Context, u domain.User, roleCap string) (Role, error) {
 	cache := s.loadRoleCache(ctx)
 	normUser := domain.NormalizeRoleSlug(u.Role)
 	effRole := Role(normUser)
 	if _, ok := cache[normUser]; !ok {
 		effRole = RoleViewer
 	}
-	normCap := domain.NormalizeRoleSlug(roleCap)
-	if normCap != "" {
-		if _, ok := cache[normCap]; ok {
-			effRole = s.minRoleDynamic(ctx, Role(normCap), effRole)
+	if strings.TrimSpace(roleCap) != "" {
+		normCap := domain.NormalizeRoleSlug(roleCap)
+		if _, ok := cache[normCap]; !ok {
+			return "", fmt.Errorf("%w: credential role %q is no longer defined", domain.ErrForbidden, roleCap)
 		}
+		effRole = s.minRoleDynamic(ctx, Role(normCap), effRole)
 	}
-	return effRole
+	return effRole, nil
 }
 
 func (s *Service) resolveActorFromUser(ctx context.Context, u domain.User, authMethod, familyID string, scopes []string) Actor {
-	return s.resolveActorFromUserWithCap(ctx, u, authMethod, familyID, "", "", scopes)
+	a, _ := s.resolveActorFromUserWithScope(ctx, u, authMethod, familyID, "", "", scopes, nil)
+	return a
 }
 
 func (s *Service) resolveActorFromUserWithCap(
@@ -204,7 +207,7 @@ func (s *Service) resolveActorFromUserWithCap(
 	u domain.User,
 	authMethod, familyID, sessionKind, roleCap string,
 	scopes []string,
-) Actor {
+) (Actor, error) {
 	return s.resolveActorFromUserWithScope(ctx, u, authMethod, familyID, sessionKind, roleCap, scopes, nil)
 }
 
@@ -214,7 +217,7 @@ func (s *Service) resolveActorFromUserWithScope(
 	authMethod, familyID, sessionKind, roleCap string,
 	scopes []string,
 	allowedRepos []string,
-) Actor {
+) (Actor, error) {
 	cache := s.loadRoleCache(ctx)
 	normUser := domain.NormalizeRoleSlug(u.Role)
 	userRole := Role(normUser)
@@ -223,13 +226,14 @@ func (s *Service) resolveActorFromUserWithScope(
 	}
 	caps := s.RoleCapabilities(ctx, userRole)
 	effRole := userRole
-	normCap := domain.NormalizeRoleSlug(roleCap)
-	if normCap != "" {
-		if _, ok := cache[normCap]; ok {
-			capRole := Role(normCap)
-			effRole = s.minRoleDynamic(ctx, capRole, userRole)
-			caps = intersectCapabilitySlices(caps, s.RoleCapabilities(ctx, capRole))
+	if strings.TrimSpace(roleCap) != "" {
+		normCap := domain.NormalizeRoleSlug(roleCap)
+		if _, ok := cache[normCap]; !ok {
+			return Actor{}, fmt.Errorf("%w: credential role %q is no longer defined", domain.ErrForbidden, roleCap)
 		}
+		capRole := Role(normCap)
+		effRole = s.minRoleDynamic(ctx, capRole, userRole)
+		caps = intersectCapabilitySlices(caps, s.RoleCapabilities(ctx, capRole))
 	}
 	caps = intersectCapabilities(caps, scopes)
 	var reposCopy []string
@@ -249,5 +253,5 @@ func (s *Service) resolveActorFromUserWithScope(
 		Scopes:          caps,
 		Capabilities:    caps,
 		AllowedRepos:    reposCopy,
-	}
+	}, nil
 }

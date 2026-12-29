@@ -19,7 +19,7 @@ import (
 
 func TestNotificationChannelsCRUDTestDeliveriesAndAudit(t *testing.T) {
 	fx := newSystemSettingsTestFixture(t)
-	notifier := notify.NewWebhookNotifier(nil, http.DefaultClient).WithStore(fx.st)
+	notifier := notify.NewWebhookNotifier(nil, http.DefaultClient).WithStore(fx.st).WithAllowedHosts([]string{"127.0.0.1", "::1"})
 	fx.srv.WithNotifier(notifier)
 	ctx := context.Background()
 

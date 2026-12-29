@@ -133,6 +133,7 @@ func (e *Engine) evaluateSimulatedPulls(
 	for _, pr := range filteredPRs {
 		weight, prioLabel := eff.ResolvePriorityForPR(pr.LabelNames(), pr.Author)
 		urgent := weight <= domain.PriorityUrgent
+		lane := e.classifyPRLane(ctx, owner, repo, eff, pr.Number)
 		deps := depsByPR[pr.Number]
 		cycleReason, hasCycle := cycleReasons[pr.Number]
 
@@ -146,6 +147,7 @@ func (e *Engine) evaluateSimulatedPulls(
 			Title:          pr.Title,
 			Author:         pr.Author,
 			BaseBranch:     pr.BaseBranch,
+			Lane:           lane,
 			Eligible:       eligible,
 			Reason:         reason,
 			PriorityWeight: weight,
@@ -163,6 +165,7 @@ func (e *Engine) evaluateSimulatedPulls(
 			readyForBatch = append(readyForBatch, domain.QueueItem{
 				PRNumber:       pr.Number,
 				BaseBranch:     pr.BaseBranch,
+				Lane:           lane,
 				Author:         pr.Author,
 				PriorityWeight: weight,
 				PriorityLabel:  prioLabel,
@@ -237,7 +240,7 @@ func (e *Engine) simulateAutoReadyEligibility(
 		}
 	}
 	if eff.AutoReadySkipFailedCI {
-		if failed, failReason := e.isHeadCIDefinitivelyFailed(ctx, owner, repo, pr, runsCache); failed {
+		if failed, failReason := e.isHeadCIDefinitivelyFailed(ctx, owner, repo, eff, pr, runsCache); failed {
 			return false, failReason
 		}
 	}
@@ -257,53 +260,55 @@ func buildSimulationBatchPreview(eff domain.EffectivePolicy, ready []domain.Queu
 	if len(ready) == 0 {
 		return []domain.PolicySimulationBatch{}
 	}
-	byBase, bases := groupAndOrderSimulationReady(ready)
+	bySlot, slots := groupAndOrderSimulationReady(ready)
 	maxSize := eff.EffectiveBatchMaxSize()
 	if !eff.BatchEnabled {
 		maxSize = 1
 	}
 	preview := make([]domain.PolicySimulationBatch, 0)
-	for _, base := range bases {
-		preview = append(preview, buildBaseSimulationBatches(eff, base, byBase[base], maxSize)...)
+	for _, slot := range slots {
+		base, lane := splitBranchLaneKey(slot)
+		preview = append(preview, buildBaseSimulationBatches(eff, base, lane, bySlot[slot], maxSize)...)
 	}
 	return preview
 }
 
 func groupAndOrderSimulationReady(ready []domain.QueueItem) (map[string][]domain.QueueItem, []string) {
-	byBase := make(map[string][]domain.QueueItem)
+	bySlot := make(map[string][]domain.QueueItem)
 	for _, it := range ready {
-		byBase[it.BaseBranch] = append(byBase[it.BaseBranch], it)
+		key := branchLaneKey(it.BaseBranch, it.Lane)
+		bySlot[key] = append(bySlot[key], it)
 	}
-	bases := make([]string, 0, len(byBase))
-	for base, list := range byBase {
+	slots := make([]string, 0, len(bySlot))
+	for slot, list := range bySlot {
 		sort.Slice(list, func(i, j int) bool {
 			if list[i].PriorityWeight != list[j].PriorityWeight {
 				return list[i].PriorityWeight < list[j].PriorityWeight
 			}
 			return list[i].PRNumber < list[j].PRNumber
 		})
-		byBase[base] = list
-		bases = append(bases, base)
+		bySlot[slot] = list
+		slots = append(slots, slot)
 	}
-	sort.Slice(bases, func(i, j int) bool {
-		a, b := byBase[bases[i]][0], byBase[bases[j]][0]
+	sort.Slice(slots, func(i, j int) bool {
+		a, b := bySlot[slots[i]][0], bySlot[slots[j]][0]
 		if a.PriorityWeight != b.PriorityWeight {
 			return a.PriorityWeight < b.PriorityWeight
 		}
 		if a.PRNumber != b.PRNumber {
 			return a.PRNumber < b.PRNumber
 		}
-		return bases[i] < bases[j]
+		return slots[i] < slots[j]
 	})
-	return byBase, bases
+	return bySlot, slots
 }
 
-func buildBaseSimulationBatches(eff domain.EffectivePolicy, base string, items []domain.QueueItem, maxSize int) []domain.PolicySimulationBatch {
+func buildBaseSimulationBatches(eff domain.EffectivePolicy, base, lane string, items []domain.QueueItem, maxSize int) []domain.PolicySimulationBatch {
 	remaining := append([]domain.QueueItem(nil), items...)
 	preview := make([]domain.PolicySimulationBatch, 0)
 	for len(remaining) > 0 {
-		lane, urgent := isolatePriorityLaneCandidates(remaining)
-		chunk := isolateBatchCandidatesByAuthorClass(eff, lane)
+		prioLane, urgent := isolatePriorityLaneCandidates(remaining)
+		chunk := isolateBatchCandidatesByAuthorClass(eff, prioLane)
 		if len(chunk) > maxSize {
 			chunk = chunk[:maxSize]
 		}
@@ -316,6 +321,7 @@ func buildBaseSimulationBatches(eff domain.EffectivePolicy, base string, items [
 		memberPRs := extractPRNumbers(chunk)
 		preview = append(preview, domain.PolicySimulationBatch{
 			BaseBranch:    base,
+			Lane:          lane,
 			CandidateKind: kind,
 			MemberPRs:     memberPRs,
 		})

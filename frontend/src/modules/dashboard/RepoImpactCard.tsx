@@ -27,9 +27,18 @@ interface RepoImpactCardProps {
   selectedRepo: string
   onSelectRepo: (repo: string) => void
   isLoading: boolean
+  isError?: boolean
+  onRetry?: () => void
 }
 
-export function RepoImpactCard({ repos, selectedRepo, onSelectRepo, isLoading }: RepoImpactCardProps) {
+export function RepoImpactCard({
+  repos,
+  selectedRepo,
+  onSelectRepo,
+  isLoading,
+  isError = false,
+  onRetry,
+}: RepoImpactCardProps) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
 
@@ -187,6 +196,8 @@ export function RepoImpactCard({ repos, selectedRepo, onSelectRepo, isLoading }:
         rows={repos}
         rowKey={(r) => r.repo_full_name}
         loading={isLoading && repos.length === 0}
+        error={isError && repos.length === 0 ? t.status.loadFailed : undefined}
+        onRetry={onRetry}
         empty={<EmptyState icon={FolderGit2} title={t.dashboard.repoImpactEmpty} />}
         responsiveBreakpoint="md"
         mobileCardsTestId="repo-impact-mobile-cards"

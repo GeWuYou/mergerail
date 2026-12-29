@@ -79,7 +79,7 @@ func (s *Store) applyMigration013(ctx context.Context, version string) error {
 		return err
 	}
 
-	conn, err := s.db.Conn(ctx)
+	conn, err := s.writeDB.Conn(ctx)
 	if err != nil {
 		return fmt.Errorf("acquire sqlite conn for migration 013: %w", err)
 	}
@@ -112,7 +112,7 @@ func (s *Store) backupBeforeMigration013(ctx context.Context) error {
 	if !isRealFileDB(s.dbPath) {
 		return nil
 	}
-	nonEmpty, err := hasAnyEntityRows(ctx, s.db)
+	nonEmpty, err := hasAnyEntityRows(ctx, s.writeDB)
 	if err != nil {
 		return fmt.Errorf("check entity rows before migration 013: %w", err)
 	}

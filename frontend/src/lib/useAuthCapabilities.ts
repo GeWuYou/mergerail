@@ -10,11 +10,19 @@ export function useAuthCapabilities() {
   const caps = new Set(data?.capabilities ?? [])
   const authRequired = Boolean(data?.auth_required)
   const can = (cap: string) => !authRequired || caps.has(cap)
+  const isReadOnly =
+    authRequired &&
+    Boolean(data?.authenticated) &&
+    !can('queues.operate') &&
+    !can('repos.write') &&
+    !can('policies.write') &&
+    !can('users.manage')
   return {
     auth: data,
     authRequired,
     user: data?.user,
     can,
     isAdmin: can('users.manage'),
+    isReadOnly,
   }
 }

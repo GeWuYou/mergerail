@@ -245,9 +245,9 @@ func assertDashboardReadStreamTopics(t *testing.T, r http.Handler, srv *handler.
 	defer func() { _ = streamResp.Body.Close() }()
 
 	reader := bufio.NewReader(streamResp.Body)
-	assertSSEFrameTopics(t, readNextSSEFrame(t, reader), "", []string{"access", "analytics", "overview", "update"})
+	assertSSEFrameTopics(t, readNextSSEFrame(t, reader), "", []string{"analytics", "overview", "update"})
 	broker.Publish(realtime.TopicAccess, realtime.TopicUpdate)
-	assertSSEFrameTopics(t, readNextSSEFrame(t, reader), "", []string{"access", "update"})
+	assertSSEFrameTopics(t, readNextSSEFrame(t, reader), "", []string{"update"})
 }
 
 func TestReposGetDoesNotSelfTriggerSSEAndMutationsPublishTopics(t *testing.T) {

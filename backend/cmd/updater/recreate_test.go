@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/updater"
+	_ "modernc.org/sqlite"
 )
 
 type happyPathDockerMock struct {
@@ -733,5 +735,203 @@ func TestExecutorStartAsyncAndWaitDrainsInFlightUpdate(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Wait timed out after releasing in-flight update")
+	}
+}
+
+func seedTestSQLite(t *testing.T, dbPath, marker string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite %s: %v", dbPath, err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`); err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+	if _, err := db.Exec(`INSERT OR REPLACE INTO meta(k, v) VALUES ('ver', ?)`, marker); err != nil {
+		t.Fatalf("insert marker: %v", err)
+	}
+}
+
+func readTestSQLiteMarker(t *testing.T, dbPath string) string {
+	t.Helper()
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite %s: %v", dbPath, err)
+	}
+	defer func() { _ = db.Close() }()
+	var marker string
+	if err := db.QueryRow(`SELECT v FROM meta WHERE k = 'ver'`).Scan(&marker); err != nil {
+		t.Fatalf("read marker: %v", err)
+	}
+	return marker
+}
+
+func TestExecutorStopGracePeriod40sAndRollbackRestoresSQLiteBackup(t *testing.T) {
+	dataDir := t.TempDir()
+	stateDir := filepath.Join(dataDir, "update")
+	backupDir := filepath.Join(dataDir, "backups")
+	if err := os.MkdirAll(backupDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(dataDir, "mergerail.db")
+	backupPath := filepath.Join(backupDir, "mergerail-pre-v0.2.0.db")
+
+	seedTestSQLite(t, dbPath, "v0.1.0-clean")
+	rawBackup, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(backupPath, rawBackup, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stopTimeouts []string
+	var startCount atomic.Int32
+	var markerAtOldRestart string
+	dockerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/version":
+			_, _ = w.Write([]byte(`{"ApiVersion":"1.51"}`))
+		case r.URL.Path == "/v1.51/images/create":
+			_, _ = w.Write([]byte(`{"status":"ok"}` + "\n"))
+		case strings.HasSuffix(r.URL.Path, "/tag"):
+			w.WriteHeader(http.StatusCreated)
+		case r.URL.Path == "/v1.51/containers/mergerail/json":
+			_, _ = w.Write([]byte(`{"Id":"abc123456789","Config":{"Image":"old","Env":["MERGERAIL_DB_PATH=` + filepath.ToSlash(dbPath) + `"]},"HostConfig":{},"NetworkSettings":{"Networks":{}}}`))
+		case strings.HasSuffix(r.URL.Path, "/stop"):
+			stopTimeouts = append(stopTimeouts, r.URL.Query().Get("t"))
+			w.WriteHeader(http.StatusNoContent)
+		case strings.HasSuffix(r.URL.Path, "/rename"):
+			w.WriteHeader(http.StatusNoContent)
+		case r.URL.Path == "/v1.51/containers/create":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"Id":"badnew"}`))
+		case strings.HasSuffix(r.URL.Path, "/start"):
+			switch startCount.Add(1) {
+			case 1:
+				// Simulate new container mutating SQLite schema/data before failing health check.
+				seedTestSQLite(t, dbPath, "v0.2.0-migrated")
+				_ = os.WriteFile(dbPath+"-wal", []byte("stale-wal"), 0o600)
+			case 2:
+				// Old container restart must see the restored pre-update backup!
+				markerAtOldRestart = readTestSQLiteMarker(t, dbPath)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer dockerSrv.Close()
+
+	badHealth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer badHealth.Close()
+
+	digest := "sha256:" + strings.Repeat("5", 64)
+	exec := &Executor{
+		docker:          NewDockerClientWithHTTP(dockerSrv.URL, dockerSrv.Client()),
+		healthClient:    badHealth.Client(),
+		targetContainer: "mergerail",
+		allowedImage:    "ghcr.io/gewuyou/mergerail",
+		healthURL:       badHealth.URL,
+		stateDir:        stateDir,
+		healthTimeout:   100 * time.Millisecond,
+		pollInterval:    20 * time.Millisecond,
+		logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	res := exec.Execute(context.Background(), updater.ApplyPayload{
+		OperationID:   "op-rb-backup",
+		FromVersion:   "v0.1.0",
+		TargetVersion: "0.2.0",
+		TargetTag:     "v0.2.0",
+		ImageRef:      "ghcr.io/gewuyou/mergerail@" + digest,
+		ImageDigest:   digest,
+		BackupPath:    backupPath,
+	})
+	if res.State != updater.StateRolledBack {
+		t.Fatalf("expected StateRolledBack, got %+v", res)
+	}
+	if len(stopTimeouts) < 1 || stopTimeouts[0] != "40" {
+		t.Fatalf("expected initial StopContainer grace period 40s, got %v", stopTimeouts)
+	}
+	if markerAtOldRestart != "v0.1.0-clean" {
+		t.Fatalf("expected pre-update backup restored before restarting old container, got marker=%q", markerAtOldRestart)
+	}
+	if _, err := os.Stat(dbPath + "-wal"); !os.IsNotExist(err) {
+		t.Fatalf("expected stale -wal sidecar removed on backup restore, stat err=%v", err)
+	}
+	if !strings.Contains(res.Message, "restored SQLite backup") {
+		t.Fatalf("expected backup restore noted in status message, got %q", res.Message)
+	}
+}
+
+func TestExecutorRollbackFailsClosedWhenSQLiteBackupCorrupt(t *testing.T) {
+	dataDir := t.TempDir()
+	dbPath := filepath.Join(dataDir, "mergerail.db")
+	corruptBackup := filepath.Join(dataDir, "corrupt.db")
+	seedTestSQLite(t, dbPath, "v0.1.0-clean")
+	if err := os.WriteFile(corruptBackup, []byte("not-a-sqlite-db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var startCount atomic.Int32
+	dockerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/version":
+			_, _ = w.Write([]byte(`{"ApiVersion":"1.51"}`))
+		case r.URL.Path == "/v1.51/images/create":
+			_, _ = w.Write([]byte(`{"status":"ok"}` + "\n"))
+		case strings.HasSuffix(r.URL.Path, "/tag"):
+			w.WriteHeader(http.StatusCreated)
+		case r.URL.Path == "/v1.51/containers/mergerail/json":
+			_, _ = w.Write([]byte(`{"Id":"abc123456789","Config":{"Image":"old"},"HostConfig":{},"NetworkSettings":{"Networks":{}}}`))
+		case strings.HasSuffix(r.URL.Path, "/stop"), strings.HasSuffix(r.URL.Path, "/rename"):
+			w.WriteHeader(http.StatusNoContent)
+		case r.URL.Path == "/v1.51/containers/create":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"Id":"badnew"}`))
+		case strings.HasSuffix(r.URL.Path, "/start"):
+			startCount.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer dockerSrv.Close()
+
+	badHealth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer badHealth.Close()
+
+	digest := "sha256:" + strings.Repeat("6", 64)
+	exec := &Executor{
+		docker:          NewDockerClientWithHTTP(dockerSrv.URL, dockerSrv.Client()),
+		healthClient:    badHealth.Client(),
+		targetContainer: "mergerail",
+		allowedImage:    "ghcr.io/gewuyou/mergerail",
+		healthURL:       badHealth.URL,
+		stateDir:        filepath.Join(dataDir, "update"),
+		dbPath:          dbPath,
+		healthTimeout:   80 * time.Millisecond,
+		pollInterval:    20 * time.Millisecond,
+		logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	res := exec.Execute(context.Background(), updater.ApplyPayload{
+		OperationID:   "op-rb-corrupt",
+		FromVersion:   "v0.1.0",
+		TargetVersion: "0.2.0",
+		TargetTag:     "v0.2.0",
+		ImageRef:      "ghcr.io/gewuyou/mergerail@" + digest,
+		ImageDigest:   digest,
+		BackupPath:    corruptBackup,
+	})
+	if res.State != updater.StateFailed || !strings.Contains(res.Message, "SQLite backup restore failed") {
+		t.Fatalf("expected fail-closed StateFailed when backup restore fails, got %+v", res)
+	}
+	if startCount.Load() != 1 {
+		t.Fatalf("old container must NOT be restarted when backup restore fails, startCount=%d", startCount.Load())
 	}
 }

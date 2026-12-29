@@ -25,7 +25,7 @@ export function EventDetailPanel({ resolvedMessage, conflictDetails, locale }: E
   const pathsCopied = copiedKey === 'conflict-files'
 
   async function handleCopyPaths() {
-    const ok = await copy(conflictFiles.join('\n'), 'conflict-files')
+    const ok = await copy('conflict-files', conflictFiles.join('\n'))
     if (ok) {
       showToast('success', t.events.copied)
     }

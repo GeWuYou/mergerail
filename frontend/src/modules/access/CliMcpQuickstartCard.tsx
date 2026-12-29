@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react'
+import { AppSegmentedControl, useCopyWithFeedback } from '@gewuyou/gkit-ui'
 import { Check, ChevronDown, Copy, ExternalLink, Laptop, Terminal } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { AppCollapsible } from '@/components/ui/collapsible'
 import { AppScrollArea } from '@/components/ui/controls'
-import { useCopyWithFeedback } from '@/lib/useCopyWithFeedback'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -32,7 +32,7 @@ interface CliMcpQuickstartCardProps {
 }
 
 export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstartCardProps) {
-  const locale = useUIStore((s) => s.locale)
+  const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
 
   const [collapsed, setCollapsed] = useState<boolean>(readInitialQuickstartCollapsed)
@@ -42,7 +42,10 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
   const [installOS, setInstallOS] = useState<InstallOS>(() => detectDefaultInstallOS())
   const [authEnv, setAuthEnv] = useState<AuthEnv>('browser')
   const [localClient, setLocalClient] = useState<ClientSnippetTab>('claude')
-  const { copiedKey, handleCopy } = useCopyWithFeedback(t.status.copied, t.status.clipboardUnavailable)
+  const { copiedKey, copy } = useCopyWithFeedback({
+    onSuccess: () => showToast('success', t.status.copied),
+    onError: () => showToast('error', t.status.clipboardUnavailable),
+  })
 
   const mcpUrl = `${origin}/mcp`
   const remoteSnippets = buildRemoteMcpSnippets(mcpUrl)
@@ -57,14 +60,6 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
       return next
     })
   }
-
-  const pillClass = (active: boolean) =>
-    cn(
-      'rounded-md px-2 sm:px-2.5 py-1 text-xs font-medium transition-all cursor-pointer whitespace-nowrap text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
-      active
-        ? 'bg-[var(--app-surface)] text-[var(--app-primary-text)] shadow-2xs'
-        : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
-    )
 
   return (
     <section data-testid="cli-mcp-quickstart-card" className="app-surface-card overflow-hidden">
@@ -134,36 +129,18 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
         >
           <div className="mt-4 space-y-4">
             {/* Segmented Mode Switcher */}
-            <div
-              data-testid="quickstart-mode-switcher"
-              className="grid grid-cols-2 sm:inline-flex items-center gap-1 w-full sm:w-auto max-w-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)] p-1"
-            >
-              <button
-                type="button"
-                aria-pressed={mode === 'remote_mcp'}
-                onClick={() => setMode('remote_mcp')}
-                className={cn(
-                  'rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
-                  mode === 'remote_mcp'
-                    ? 'bg-[var(--app-surface)] text-[var(--app-primary-text)] shadow-xs'
-                    : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
-                )}
-              >
-                {t.access.quickstartModeRemoteMcp}
-              </button>
-              <button
-                type="button"
-                aria-pressed={mode === 'local_cli'}
-                onClick={() => setMode('local_cli')}
-                className={cn(
-                  'rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
-                  mode === 'local_cli'
-                    ? 'bg-[var(--app-surface)] text-[var(--app-primary-text)] shadow-xs'
-                    : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
-                )}
-              >
-                {t.access.quickstartModeLocalCli}
-              </button>
+            <div data-testid="quickstart-mode-switcher">
+              <AppSegmentedControl
+                value={mode}
+                onValueChange={setMode}
+                size="sm"
+                scrollable
+                ariaLabel={t.access.quickstartTitle}
+                options={[
+                  { value: 'remote_mcp', label: t.access.quickstartModeRemoteMcp },
+                  { value: 'local_cli', label: t.access.quickstartModeLocalCli },
+                ]}
+              />
             </div>
 
             {mode === 'remote_mcp' ? (
@@ -185,7 +162,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                       variant="ghost"
                       className="h-6 w-6 shrink-0"
                       aria-label={t.access.quickstartCopyEndpoint}
-                      onClick={() => void handleCopy('remote-endpoint', mcpUrl)}
+                      onClick={() => void copy('remote-endpoint', mcpUrl)}
                     >
                       {copiedKey === 'remote-endpoint' ? (
                         <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />
@@ -221,9 +198,8 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                   snippets={remoteSnippets}
                   copiedKey={copiedKey}
                   keyPrefix="remote"
-                  pillClass={pillClass}
                   onSelect={setRemoteClient}
-                  onCopy={(k, v) => void handleCopy(k, v)}
+                  onCopy={(k, v) => void copy(k, v)}
                   labels={{
                     claude: t.access.quickstartClientClaudeCode,
                     codex: t.access.quickstartClientCodex,
@@ -248,30 +224,22 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                       <span className="text-xs font-semibold text-[var(--app-fg)]">
                         {t.access.quickstartStepInstall}
                       </span>
-                      <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-[var(--app-surface-muted)] p-0.5 border border-[var(--app-border)]/70">
-                        <button
-                          type="button"
-                          aria-pressed={installOS === 'unix'}
-                          onClick={() => setInstallOS('unix')}
-                          className={pillClass(installOS === 'unix')}
-                        >
-                          {t.access.quickstartOsUnix}
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={installOS === 'windows'}
-                          onClick={() => setInstallOS('windows')}
-                          className={pillClass(installOS === 'windows')}
-                        >
-                          {t.access.quickstartOsWindows}
-                        </button>
-                      </div>
+                      <AppSegmentedControl
+                        value={installOS}
+                        onValueChange={setInstallOS}
+                        size="xs"
+                        ariaLabel={t.access.quickstartStepInstall}
+                        options={[
+                          { value: 'unix', label: t.access.quickstartOsUnix },
+                          { value: 'windows', label: t.access.quickstartOsWindows },
+                        ]}
+                      />
                     </div>
                     <CopySnippetRow
                       text={installCmd}
                       copied={copiedKey === `install-${installOS}`}
                       ariaLabel={t.access.quickstartCopyCommand}
-                      onCopy={() => void handleCopy(`install-${installOS}`, installCmd)}
+                      onCopy={() => void copy(`install-${installOS}`, installCmd)}
                     />
                   </div>
                 </li>
@@ -287,30 +255,22 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                   <div className="min-w-0 flex-1 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[var(--app-fg)]">{t.access.quickstartStepLogin}</span>
-                      <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-[var(--app-surface-muted)] p-0.5 border border-[var(--app-border)]/70">
-                        <button
-                          type="button"
-                          aria-pressed={authEnv === 'browser'}
-                          onClick={() => setAuthEnv('browser')}
-                          className={pillClass(authEnv === 'browser')}
-                        >
-                          {t.access.quickstartAuthBrowser}
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={authEnv === 'device'}
-                          onClick={() => setAuthEnv('device')}
-                          className={pillClass(authEnv === 'device')}
-                        >
-                          {t.access.quickstartAuthDevice}
-                        </button>
-                      </div>
+                      <AppSegmentedControl
+                        value={authEnv}
+                        onValueChange={setAuthEnv}
+                        size="xs"
+                        ariaLabel={t.access.quickstartStepLogin}
+                        options={[
+                          { value: 'browser', label: t.access.quickstartAuthBrowser },
+                          { value: 'device', label: t.access.quickstartAuthDevice },
+                        ]}
+                      />
                     </div>
                     <CopySnippetRow
                       text={loginCmd}
                       copied={copiedKey === `login-${authEnv}`}
                       ariaLabel={t.access.quickstartCopyCommand}
-                      onCopy={() => void handleCopy(`login-${authEnv}`, loginCmd)}
+                      onCopy={() => void copy(`login-${authEnv}`, loginCmd)}
                     />
                   </div>
                 </li>
@@ -354,9 +314,8 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                       snippets={localSnippets}
                       copiedKey={copiedKey}
                       keyPrefix="local"
-                      pillClass={pillClass}
                       onSelect={setLocalClient}
-                      onCopy={(k, v) => void handleCopy(k, v)}
+                      onCopy={(k, v) => void copy(k, v)}
                       labels={{
                         claude: t.access.quickstartClientClaudeCode,
                         codex: t.access.quickstartClientCodex,

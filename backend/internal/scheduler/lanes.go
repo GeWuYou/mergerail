@@ -16,6 +16,15 @@ func branchLaneKey(baseBranch, lane string) string {
 	return baseBranch + "\x00" + normalizeLane(lane)
 }
 
+func splitBranchLaneKey(key string) (string, string) {
+	base, lane, _ := strings.Cut(key, "\x00")
+	return base, lane
+}
+
+func repoBranchLaneKey(fullName, baseBranch, lane string) string {
+	return strings.ToLower(fullName) + "\x00" + baseBranch + "\x00" + normalizeLane(lane)
+}
+
 // lanesConflict reports whether two lanes on the same (repo, base_branch) cannot run concurrently.
 // Empty lanes preserve legacy single-lane exclusivity, and LaneShared acts as a strict barrier
 // against all other lanes on the same base branch.
@@ -51,6 +60,16 @@ func collectActiveBranchLanes(items []domain.QueueItem, batches []domain.QueueBa
 func (a activeBranchLanes) blocks(baseBranch, lane string) bool {
 	for _, activeLane := range a[baseBranch] {
 		if lanesConflict(activeLane, lane) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a activeBranchLanes) hasOtherConflictingLane(baseBranch, lane string) bool {
+	norm := normalizeLane(lane)
+	for _, activeLane := range a[baseBranch] {
+		if activeLane != norm && lanesConflict(activeLane, norm) {
 			return true
 		}
 	}

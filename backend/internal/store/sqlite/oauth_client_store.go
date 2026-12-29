@@ -22,7 +22,7 @@ func (s *Store) CreateOAuthClient(ctx context.Context, client domain.OAuthClient
 	if strings.TrimSpace(client.TokenEndpointAuthMethod) == "" {
 		client.TokenEndpointAuthMethod = "none"
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.writeDB.ExecContext(ctx, `
 		INSERT INTO oauth_clients (
 			client_id, client_name, redirect_uris_json, token_endpoint_auth_method, created_at, last_used_at
 		) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -43,7 +43,7 @@ func (s *Store) CreateOAuthClient(ctx context.Context, client domain.OAuthClient
 func (s *Store) GetOAuthClientByID(ctx context.Context, clientID string) (*domain.OAuthClient, error) {
 	var c domain.OAuthClient
 	var urisRaw, createdStr, lastUsedStr string
-	err := s.db.QueryRowContext(ctx, `
+	err := s.readDB.QueryRowContext(ctx, `
 		SELECT client_id, client_name, redirect_uris_json, token_endpoint_auth_method, created_at, last_used_at
 		FROM oauth_clients WHERE client_id = ? LIMIT 1`, clientID,
 	).Scan(&c.ClientID, &c.ClientName, &urisRaw, &c.TokenEndpointAuthMethod, &createdStr, &lastUsedStr)
@@ -64,7 +64,7 @@ func (s *Store) TouchOAuthClient(ctx context.Context, clientID string, at time.T
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE oauth_clients SET last_used_at = ? WHERE client_id = ?`, formatTime(at.UTC()), clientID)
+	_, err := s.writeDB.ExecContext(ctx, `UPDATE oauth_clients SET last_used_at = ? WHERE client_id = ?`, formatTime(at.UTC()), clientID)
 	return err
 }
 
@@ -73,7 +73,7 @@ func (s *Store) TouchOAuthClient(ctx context.Context, clientID string, at time.T
 func (s *Store) PruneOAuthClients(ctx context.Context, before time.Time, maxKeep int) error {
 	now := time.Now().UTC()
 	if !before.IsZero() {
-		if _, err := s.db.ExecContext(ctx, `
+		if _, err := s.writeDB.ExecContext(ctx, `
 			DELETE FROM oauth_clients
 			WHERE last_used_at < ?
 			  AND NOT EXISTS (
@@ -90,7 +90,7 @@ func (s *Store) PruneOAuthClients(ctx context.Context, before time.Time, maxKeep
 		if recentCutoff.IsZero() {
 			recentCutoff = now.Add(-24 * time.Hour)
 		}
-		if _, err := s.db.ExecContext(ctx, `
+		if _, err := s.writeDB.ExecContext(ctx, `
 			DELETE FROM oauth_clients
 			WHERE client_id NOT IN (
 				SELECT c.client_id

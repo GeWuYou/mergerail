@@ -87,9 +87,10 @@ func diagnosticsAndQueueToolDefinitions() []toolDefinition {
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"repo":  map[string]any{"type": "string"},
-					"state": map[string]any{"type": "string", "enum": []string{"MERGED", "EJECTED", "REMOVED"}},
-					"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
+					"repo":   map[string]any{"type": "string"},
+					"state":  map[string]any{"type": "string", "enum": []string{"MERGED", "EJECTED", "REMOVED"}},
+					"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
+					"offset": map[string]any{"type": "integer", "minimum": 0},
 				},
 			},
 		},
@@ -140,8 +141,8 @@ func repoAndOperateToolDefinitions() []toolDefinition {
 					"bot_permission":             map[string]any{"type": "string", "enum": []string{"write", "admin"}},
 					"enrollment_mode":            map[string]any{"type": "string", "enum": []string{"", "label", "auto_ready"}},
 					"pool_name":                  map[string]any{"type": "string"},
-					"dry_run":                    map[string]any{"type": "boolean", "description": "When true, preview linking changes without mutating policy or Forge state"},
-					"policy_dry_run":             map[string]any{"type": "boolean", "description": "Set the linked repository's merge-queue dry_run override"},
+					"preview_only":               map[string]any{"type": "boolean", "description": "When true, preview linking changes without mutating policy or Forge state"},
+					"dry_run":                    map[string]any{"type": "boolean", "description": "Set the linked repository's merge-queue dry_run override"},
 					"sync_labels":                map[string]any{"type": "boolean"},
 					"enable_batch_prerequisites": map[string]any{"type": "boolean"},
 				},
@@ -155,23 +156,6 @@ func repoAndOperateToolDefinitions() []toolDefinition {
 				"required": []string{"repo"},
 				"properties": map[string]any{
 					"repo": map[string]any{"type": "string", "description": "Repository full name (owner/repo)"},
-				},
-			},
-		},
-		{
-			Name:        "mq_operate_queue",
-			Description: "Perform a queue or repository operation: reconcile, pause, resume, abort_batch, retry, rerun_failed, promote, eject, sync_labels, or enable_batch_prereqs.",
-			InputSchema: map[string]any{
-				"type":     "object",
-				"required": []string{"action", "repo"},
-				"properties": map[string]any{
-					"action": map[string]any{
-						"type": "string",
-						"enum": []string{"reconcile", "pause", "resume", "abort_batch", "retry", "rerun_failed", "promote", "eject", "sync_labels", "enable_batch_prereqs"},
-					},
-					"repo":   map[string]any{"type": "string", "description": "Repository full name (owner/repo)"},
-					"pr":     map[string]any{"type": "integer", "description": "PR number (required for retry, rerun_failed, promote, eject)"},
-					"reason": map[string]any{"type": "string", "description": "Optional reason for eject"},
 				},
 			},
 		},
@@ -273,14 +257,15 @@ func clampMCPWaitTimeoutSec(sec int) int {
 
 func (s *Server) callListQueueHistory(ctx context.Context, rawArgs json.RawMessage) (any, error) {
 	var a struct {
-		Repo  string `json:"repo"`
-		State string `json:"state"`
-		Limit int    `json:"limit"`
+		Repo   string `json:"repo"`
+		State  string `json:"state"`
+		Limit  int    `json:"limit"`
+		Offset int    `json:"offset"`
 	}
 	if err := json.Unmarshal(rawArgs, &a); err != nil {
 		return nil, err
 	}
-	return s.client.ListQueueHistory(ctx, a.Repo, a.State, a.Limit, 0)
+	return s.client.ListQueueHistory(ctx, a.Repo, a.State, a.Limit, a.Offset)
 }
 
 func (s *Server) callListEvents(ctx context.Context, rawArgs json.RawMessage) (any, error) {
@@ -315,8 +300,8 @@ func (s *Server) callLinkRepo(ctx context.Context, rawArgs json.RawMessage) (any
 		BotPermission            *string `json:"bot_permission"`
 		EnrollmentMode           *string `json:"enrollment_mode"`
 		PoolName                 *string `json:"pool_name"`
+		PreviewOnly              *bool   `json:"preview_only"`
 		DryRun                   *bool   `json:"dry_run"`
-		PolicyDryRun             *bool   `json:"policy_dry_run"`
 		SyncLabels               *bool   `json:"sync_labels"`
 		EnableBatchPrerequisites *bool   `json:"enable_batch_prerequisites"`
 	}
@@ -327,15 +312,11 @@ func (s *Server) callLinkRepo(ctx context.Context, rawArgs json.RawMessage) (any
 	if !ok {
 		return nil, fmt.Errorf("invalid repo %q: expected owner/repo", a.Repo)
 	}
-	preview := a.DryRun != nil && *a.DryRun
-	policyDryRun := a.PolicyDryRun
-	if policyDryRun == nil && a.DryRun != nil && !*a.DryRun {
-		policyDryRun = a.DryRun
-	}
+	preview := a.PreviewOnly != nil && *a.PreviewOnly
 	req := generated.LinkRepoRequest{
 		GrantBotCollaborator:     a.GrantBotCollaborator,
 		PoolName:                 a.PoolName,
-		DryRun:                   policyDryRun,
+		DryRun:                   a.DryRun,
 		SyncLabels:               a.SyncLabels,
 		EnableBatchPrerequisites: a.EnableBatchPrerequisites,
 	}
@@ -379,60 +360,4 @@ func (s *Server) callDeleteRepoOverride(ctx context.Context, rawArgs json.RawMes
 		return nil, fmt.Errorf("invalid repo %q: expected owner/repo", a.Repo)
 	}
 	return s.client.DeleteRepoOverride(ctx, owner, repo)
-}
-
-func (s *Server) callOperateQueue(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var a struct {
-		Action string `json:"action"`
-		Repo   string `json:"repo"`
-		PR     int    `json:"pr"`
-		Reason string `json:"reason"`
-	}
-	if err := json.Unmarshal(rawArgs, &a); err != nil {
-		return nil, err
-	}
-	owner, repo, ok := splitRepo(a.Repo)
-	if !ok {
-		return nil, fmt.Errorf("invalid repo %q: expected owner/repo", a.Repo)
-	}
-	switch strings.ToLower(strings.TrimSpace(a.Action)) {
-	case "reconcile":
-		return s.client.ReconcileRepo(ctx, owner, repo)
-	case "pause":
-		return s.client.PauseRepo(ctx, owner, repo)
-	case "resume":
-		return s.client.ResumeRepo(ctx, owner, repo)
-	case "abort_batch":
-		return s.client.AbortRepoBatch(ctx, owner, repo)
-	case "retry":
-		return s.callOperateQueuePR(ctx, owner, repo, a.PR, "retry", a.Reason)
-	case "rerun_failed":
-		return s.callOperateQueuePR(ctx, owner, repo, a.PR, "rerun_failed", a.Reason)
-	case "promote":
-		return s.callOperateQueuePR(ctx, owner, repo, a.PR, "promote", a.Reason)
-	case "eject":
-		return s.callOperateQueuePR(ctx, owner, repo, a.PR, "eject", a.Reason)
-	case "sync_labels":
-		return s.client.SyncRepoLabels(ctx, owner, repo)
-	case "enable_batch_prereqs":
-		return s.client.EnableRepoBatchPrerequisites(ctx, owner, repo)
-	default:
-		return nil, fmt.Errorf("unsupported action %q", a.Action)
-	}
-}
-
-func (s *Server) callOperateQueuePR(ctx context.Context, owner, repo string, pr int, action, reason string) (any, error) {
-	if pr <= 0 {
-		return nil, fmt.Errorf("pr number > 0 is required for %s", action)
-	}
-	switch action {
-	case "retry":
-		return s.client.RetryPR(ctx, owner, repo, pr)
-	case "rerun_failed":
-		return s.client.RerunFailedPR(ctx, owner, repo, pr)
-	case "promote":
-		return s.client.PromotePR(ctx, owner, repo, pr)
-	default:
-		return s.client.EjectPR(ctx, owner, repo, pr, reason)
-	}
 }

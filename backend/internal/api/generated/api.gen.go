@@ -2463,6 +2463,7 @@ type PolicySimulateRequest struct {
 type PolicySimulationBatch struct {
 	BaseBranch    string                             `json:"base_branch"`
 	CandidateKind PolicySimulationBatchCandidateKind `json:"candidate_kind"`
+	Lane          *string                            `json:"lane,omitempty"`
 	MemberPrs     []int                              `json:"member_prs"`
 }
 
@@ -2476,6 +2477,7 @@ type PolicySimulationPR struct {
 	CycleDetected  *bool   `json:"cycle_detected,omitempty"`
 	DependsOn      *[]int  `json:"depends_on,omitempty"`
 	Eligible       bool    `json:"eligible"`
+	Lane           *string `json:"lane,omitempty"`
 	PrNumber       int     `json:"pr_number"`
 	PriorityLabel  *string `json:"priority_label,omitempty"`
 	PriorityWeight int     `json:"priority_weight"`
@@ -2492,6 +2494,7 @@ type PolicySimulationResponse struct {
 	EligiblePrs      []PolicySimulationPR    `json:"eligible_prs"`
 	FreezeActive     bool                    `json:"freeze_active"`
 	FreezeWindowName *string                 `json:"freeze_window_name,omitempty"`
+	Lanes            *[]QueueLane            `json:"lanes,omitempty"`
 	OpenPrsEvaluated int                     `json:"open_prs_evaluated"`
 	Provenance       []PolicyFieldProvenance `json:"provenance"`
 	RejectedPrs      []PolicySimulationPR    `json:"rejected_prs"`

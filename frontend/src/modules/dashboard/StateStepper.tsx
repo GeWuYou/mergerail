@@ -1,19 +1,29 @@
 import { Check } from 'lucide-react'
-import type { QueueState } from '@/api/client'
+import type { ActiveBatchView, QueueState } from '@/api/client'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
-export function StateStepper({ state }: { state: QueueState }) {
+export type StepperState = QueueState | ActiveBatchView['state']
+
+export function StateStepper({ state, variant = 'serial' }: { state: StepperState; variant?: 'serial' | 'batch' }) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
-  const steps: { key: QueueState; label: string }[] = [
-    { key: 'CHECKING_HEAD', label: t.dashboard.stepperCheck },
-    { key: 'UPDATING', label: t.dashboard.stepperUpdate },
-    { key: 'WAITING_CI', label: t.dashboard.stepperCI },
-    { key: 'MERGING', label: t.dashboard.stepperMerge },
-  ]
-  const activeIdx = steps.findIndex((s) => s.key === state)
+  const isBatch = variant === 'batch' || state === 'BUILDING'
+  const steps: { key: StepperState; label: string }[] = isBatch
+    ? [
+        { key: 'BUILDING', label: t.dashboard.stepperBuild },
+        { key: 'WAITING_CI', label: t.dashboard.stepperCI },
+        { key: 'MERGING', label: t.dashboard.stepperMerge },
+      ]
+    : [
+        { key: 'CHECKING_HEAD', label: t.dashboard.stepperCheck },
+        { key: 'UPDATING', label: t.dashboard.stepperUpdate },
+        { key: 'WAITING_CI', label: t.dashboard.stepperCI },
+        { key: 'MERGING', label: t.dashboard.stepperMerge },
+      ]
+  const normalizedState: StepperState = !isBatch && state === 'AUTO_RESOLVE' ? 'UPDATING' : state
+  const activeIdx = steps.findIndex((s) => s.key === normalizedState)
   const activeLabel = steps[activeIdx]?.label ?? state
   return (
     <div

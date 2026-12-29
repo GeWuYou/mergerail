@@ -42,13 +42,20 @@ func TestWebhookDeliveryTelemetryRedactionAndTruncation(t *testing.T) {
 	if d.DeliveryID != "dlv-redact-1" || d.HTTPStatus != http.StatusAccepted || d.DurationMS < 0 {
 		t.Fatalf("unexpected delivery metadata: %+v", d)
 	}
+	if !strings.HasPrefix(d.PayloadJSON, compressedPayloadPrefix) {
+		t.Fatalf("expected compressed payload_json prefix %q, got %q", compressedPayloadPrefix, d.PayloadJSON)
+	}
+	decodedPayload, err := DecodeStoredPayload(d.PayloadJSON)
+	if err != nil {
+		t.Fatalf("DecodeStoredPayload failed: %v", err)
+	}
 	for _, leak := range []string{"s3cr3t", "tok123", `"pw"`, "Bearer xyz", `"pem"`} {
-		if strings.Contains(d.PayloadJSON, leak) {
-			t.Fatalf("expected sensitive value %s redacted from payload_json: %s", leak, d.PayloadJSON)
+		if strings.Contains(decodedPayload, leak) {
+			t.Fatalf("expected sensitive value %s redacted from payload_json: %s", leak, decodedPayload)
 		}
 	}
-	if !strings.Contains(d.PayloadJSON, "[REDACTED]") || !strings.Contains(d.PayloadJSON, "acme/app") {
-		t.Fatalf("expected redacted markers and non-sensitive fields preserved: %s", d.PayloadJSON)
+	if !strings.Contains(decodedPayload, "[REDACTED]") || !strings.Contains(decodedPayload, "acme/app") {
+		t.Fatalf("expected redacted markers and non-sensitive fields preserved: %s", decodedPayload)
 	}
 
 	// 2. Invalid signature -> payload_json omitted.
@@ -66,7 +73,7 @@ func TestWebhookDeliveryTelemetryRedactionAndTruncation(t *testing.T) {
 		t.Fatalf("expected empty payload_json on invalid_signature, got %+v", badSig)
 	}
 
-	// 3. Payload > 32 KiB -> stored as valid truncated JSON envelope.
+	// 3. Payload > 256 KiB -> stored as valid truncated JSON envelope.
 	bigText := strings.Repeat("x", maxStoredPayloadBytes+1024)
 	largeBody := []byte(`{"action":"opened","description":"` + bigText + `","repository":{"full_name":"acme/app"},"sender":{"login":"alice"}}`)
 	req = httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader(largeBody))
@@ -76,7 +83,7 @@ func TestWebhookDeliveryTelemetryRedactionAndTruncation(t *testing.T) {
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusAccepted {
-		t.Fatalf("expected 202 for valid 33KiB payload, got %d", rec.Code)
+		t.Fatalf("expected 202 for valid >256KiB payload, got %d", rec.Code)
 	}
 	bigDelivery := recSpy.deliveries[2]
 	var env struct {
@@ -84,7 +91,40 @@ func TestWebhookDeliveryTelemetryRedactionAndTruncation(t *testing.T) {
 		Bytes     int  `json:"bytes"`
 	}
 	if err := json.Unmarshal([]byte(bigDelivery.PayloadJSON), &env); err != nil || !env.Truncated || env.Bytes != len(largeBody) {
-		t.Fatalf("expected truncated JSON envelope for >32KiB payload, got %q err=%v", bigDelivery.PayloadJSON, err)
+		t.Fatalf("expected truncated JSON envelope for >256KiB payload, got %q err=%v", bigDelivery.PayloadJSON, err)
+	}
+}
+
+func TestWebhookDLQCompressionCapAndReplay(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	spy := &spyNotifier{bot: "mergerail-bot"}
+	recSpy := &spyRecorder{}
+	h := NewHandler("top-secret", spy, httpresponse.NewWriter(nil), nil).WithRecorder(recSpy)
+
+	r := gin.New()
+	r.POST("/webhook", h.Handle)
+
+	// Payload between 32 KiB and 256 KiB (64 KiB) -> compressed and replayable without truncation.
+	mediumText := strings.Repeat("m", 64<<10)
+	mediumBody := []byte(`{"action":"opened","description":"` + mediumText + `","repository":{"full_name":"acme/app"},"sender":{"login":"alice"}}`)
+	req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader(mediumBody))
+	req.Header.Set("X-Gitea-Event", "pull_request")
+	req.Header.Set("X-Gitea-Delivery", "dlv-med-1")
+	req.Header.Set("X-Gitea-Signature", sign("top-secret", mediumBody))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("expected 202 for valid 64KiB payload, got %d", rec.Code)
+	}
+	medDelivery := recSpy.deliveries[0]
+	if !strings.HasPrefix(medDelivery.PayloadJSON, compressedPayloadPrefix) {
+		t.Fatalf("expected 64KiB payload stored compressed, got prefix %q", medDelivery.PayloadJSON[:min(len(medDelivery.PayloadJSON), 16)])
+	}
+	if len(medDelivery.PayloadJSON) >= len(mediumBody)/4 {
+		t.Fatalf("expected gzip compression to shrink repetitive 64KiB payload, stored=%d raw=%d", len(medDelivery.PayloadJSON), len(mediumBody))
+	}
+	if err := h.ReplayDelivery(context.Background(), medDelivery); err != nil {
+		t.Fatalf("expected compressed 64KiB payload to replay cleanly: %v", err)
 	}
 }
 

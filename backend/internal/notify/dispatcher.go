@@ -65,23 +65,26 @@ func (n *WebhookNotifier) SendChannelTest(ctx context.Context, ch domain.Notific
 	return nil
 }
 
-func (n *WebhookNotifier) dispatchDBChannels(ctx context.Context, payload Payload) {
+func (n *WebhookNotifier) dispatchDBChannels(ctx context.Context, payload Payload) int {
 	st := n.getStore()
 	if st == nil {
-		return
+		return 0
 	}
 	channels, err := st.ListNotificationChannels(ctx)
 	if err != nil {
 		n.logger.Warn("failed to load notification channels for dispatch", "event", payload.Event, "error", err)
-		return
+		return 0
 	}
 	repo := extractPayloadRepo(payload.Details)
+	succeeded := 0
 	for _, ch := range channels {
 		if !channelMatchesEvent(ch, payload.Event, repo) {
 			continue
 		}
 		res := n.deliverChannel(ctx, ch, payload)
-		if !res.OK {
+		if res.OK {
+			succeeded++
+		} else {
 			n.logger.Warn("notification channel delivery failed",
 				"channel_id", ch.ID,
 				"channel_name", ch.Name,
@@ -94,6 +97,7 @@ func (n *WebhookNotifier) dispatchDBChannels(ctx context.Context, payload Payloa
 		}
 		n.recordDelivery(ctx, ch, payload, res)
 	}
+	return succeeded
 }
 
 func channelMatchesEvent(ch domain.NotificationChannel, event, repo string) bool {
@@ -130,30 +134,32 @@ func (n *WebhookNotifier) deliverLegacy(ctx context.Context, job deliveryJob) ch
 
 func (n *WebhookNotifier) deliverChannel(ctx context.Context, ch domain.NotificationChannel, payload Payload) channelDeliveryResult {
 	if ch.Kind == domain.NotifyKindSMTP {
-		return deliverSMTP(ctx, ch, payload, n.retryBaseDelay)
+		return deliverSMTP(ctx, ch, payload, n.retryBaseDelay, n.getAllowlist(), n.getSMTPTLSConfig())
 	}
 	start := time.Now()
 	prepared, err := formatChannelHTTPRequest(ch, payload, time.Now().UTC())
 	if err != nil {
+		safeErr := sanitizeError(err)
 		return channelDeliveryResult{
 			OK:        false,
 			Attempts:  1,
 			LatencyMs: time.Since(start).Milliseconds(),
-			Error:     err.Error(),
-			Err:       err,
+			Error:     safeErr.Error(),
+			Err:       safeErr,
 		}
 	}
 	return n.deliverHTTPWithRetry(ctx, prepared, start)
 }
 
 func (n *WebhookNotifier) deliverHTTPWithRetry(ctx context.Context, prepared preparedHTTPRequest, start time.Time) channelDeliveryResult {
-	if err := validateTargetURL(prepared.TargetURL); err != nil {
+	if err := validateTargetURL(prepared.TargetURL, n.getAllowlist()); err != nil {
+		safeErr := sanitizeError(err)
 		return channelDeliveryResult{
 			OK:        false,
 			Attempts:  1,
 			LatencyMs: time.Since(start).Milliseconds(),
-			Error:     err.Error(),
-			Err:       err,
+			Error:     safeErr.Error(),
+			Err:       safeErr,
 		}
 	}
 
@@ -192,28 +198,30 @@ func (n *WebhookNotifier) deliverHTTPAttempt(
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, prepared.TargetURL, bytes.NewReader(prepared.Body))
 	if err != nil {
+		safeErr := sanitizeError(err)
 		return channelDeliveryResult{
 			OK:        false,
 			Attempts:  attemptNum,
 			LatencyMs: time.Since(start).Milliseconds(),
-			Error:     err.Error(),
-			Err:       err,
+			Error:     safeErr.Error(),
+			Err:       safeErr,
 		}, false
 	}
 	for k, v := range prepared.Headers {
 		req.Header.Set(k, v)
 	}
 
-	resp, err := n.client.Do(req)
+	resp, err := n.getClient().Do(req)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
-		retryable := !errors.Is(err, errBlockedWebhookTarget) && ctx.Err() == nil
+		safeErr := sanitizeError(err)
+		retryable := !errors.Is(safeErr, errBlockedWebhookTarget) && ctx.Err() == nil
 		return channelDeliveryResult{
 			OK:        false,
 			Attempts:  attemptNum,
 			LatencyMs: latency,
-			Error:     err.Error(),
-			Err:       err,
+			Error:     safeErr.Error(),
+			Err:       safeErr,
 		}, retryable
 	}
 	defer func() { _ = resp.Body.Close() }()

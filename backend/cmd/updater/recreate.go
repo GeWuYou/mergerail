@@ -20,6 +20,8 @@ import (
 
 var shaDigestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
+const targetStopGraceSeconds = 40
+
 // Executor performs single-flight pull, clone-recreate, health verification, and rollback.
 type Executor struct {
 	docker          *DockerClient
@@ -29,6 +31,7 @@ type Executor struct {
 	healthURL       string
 	readyURL        string
 	stateDir        string
+	dbPath          string
 	cleanupDefault  *bool
 	healthTimeout   time.Duration
 	pollInterval    time.Duration
@@ -142,11 +145,15 @@ func (e *Executor) Execute(ctx context.Context, p updater.ApplyPayload) updater.
 		return e.failStatus(status, "Pre-flight health check failed", err)
 	}
 
-	if err := e.docker.StopContainer(opCtx, e.targetContainer, 15); err != nil {
+	if err := e.docker.StopContainer(opCtx, e.targetContainer, targetStopGraceSeconds); err != nil {
 		return e.failStatus(status, "Failed to stop running container", err)
 	}
 
-	state := &recreateState{rollbackName: rollbackName}
+	state := &recreateState{
+		rollbackName: rollbackName,
+		backupPath:   strings.TrimSpace(p.BackupPath),
+		targetDBPath: e.resolveTargetDBPath(inspect),
+	}
 	if reason, err := e.swapAndStartContainer(opCtx, createBody, extraNets, state); err != nil {
 		return e.rollbackContainer(status, p.FromVersion, state, reason, err)
 	}
@@ -165,8 +172,11 @@ func (e *Executor) Execute(ctx context.Context, p updater.ApplyPayload) updater.
 
 type recreateState struct {
 	rollbackName string
+	backupPath   string
+	targetDBPath string
 	renamed      bool
 	newCreated   bool
+	newStarted   bool
 }
 
 func (e *Executor) pullAndTagImage(ctx context.Context, p updater.ApplyPayload) error {
@@ -207,6 +217,7 @@ func (e *Executor) swapAndStartContainer(
 		}
 	}
 
+	state.newStarted = true
 	if err := e.docker.StartContainer(ctx, e.targetContainer); err != nil {
 		return "Failed to start updated container", err
 	}
@@ -221,7 +232,7 @@ func (e *Executor) rollbackContainer(
 	cause error,
 ) updater.OperationStatus {
 	e.logger.Error("self-update failed; executing automatic rollback", "reason", reason, "error", cause)
-	rbCtx, cancelRB := context.WithTimeout(context.Background(), 45*time.Second)
+	rbCtx, cancelRB := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancelRB()
 	if state.newCreated {
 		if err := e.docker.StopContainer(rbCtx, e.targetContainer, 5); err != nil {
@@ -230,6 +241,14 @@ func (e *Executor) rollbackContainer(
 		if err := e.docker.RemoveContainer(rbCtx, e.targetContainer, true); err != nil {
 			e.logger.Warn("rollback failed to remove unhealthy container", "container", e.targetContainer, "error", err)
 		}
+	}
+	restoredBackup := false
+	if state.newStarted && state.backupPath != "" && state.targetDBPath != "" {
+		if _, restoreErr := e.restoreRollbackBackup(state.backupPath, state.targetDBPath); restoreErr != nil {
+			e.logger.Error("rollback failed to restore pre-update sqlite backup", "backup", state.backupPath, "target_db", state.targetDBPath, "error", restoreErr)
+			return e.failStatus(status, reason+" (SQLite backup restore failed)", fmt.Errorf("%w; backup restore: %w", cause, restoreErr))
+		}
+		restoredBackup = true
 	}
 	if state.renamed {
 		if renameErr := e.docker.RenameContainer(rbCtx, state.rollbackName, e.targetContainer); renameErr != nil {
@@ -242,7 +261,11 @@ func (e *Executor) rollbackContainer(
 	}
 	recordFailedStage(&status)
 	status.State = updater.StateRolledBack
-	status.Message = fmt.Sprintf("%s; automatically rolled back to %s", reason, fromVersion)
+	if restoredBackup {
+		status.Message = fmt.Sprintf("%s; restored SQLite backup and automatically rolled back to %s", reason, fromVersion)
+	} else {
+		status.Message = fmt.Sprintf("%s; automatically rolled back to %s", reason, fromVersion)
+	}
 	status.Error = cause.Error()
 	status.UpdatedAt = time.Now().UTC()
 	e.writeStatus(status)

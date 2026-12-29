@@ -99,7 +99,7 @@ func (e *Engine) validateActiveHeadPR(
 			e.transitionLocalized(ctx, item, domain.StateWaitingDep, domain.QueueEventDependenciesChanged,
 				"PR dependencies changed while active; waiting for Depends-On pull requests", "event_msg.dependencies_changed", nil)
 			if e.usesVerifiedFastForward(eff) {
-				e.abortSpeculativeDescendants(ctx, owner, repo, item.BaseBranch, 0, nil,
+				e.abortSpeculativeDescendants(ctx, owner, repo, item.BaseBranch, item.Lane, 0, nil,
 					fmt.Sprintf("Predecessor PR #%d waiting on dependencies; rebuilding speculative train", pr.Number))
 			}
 			e.NotifyRepo(owner, repo)

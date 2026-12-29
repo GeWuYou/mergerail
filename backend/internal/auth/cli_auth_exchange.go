@@ -155,7 +155,14 @@ func (s *Service) RefreshCLI(ctx context.Context, rawRefreshToken, userAgent, ip
 		return TokenPair{}, domain.ErrUnauthorized
 	}
 
-	effRole := s.resolveEffectiveSessionRoleDynamic(ctx, *user, rotated.RoleCap)
+	effRole, err := s.resolveEffectiveSessionRoleDynamic(ctx, *user, rotated.RoleCap)
+	if err != nil {
+		return TokenPair{}, err
+	}
+	actor, err := s.resolveActorFromUserWithScope(ctx, *user, "jwt", rotated.FamilyID, "cli", rotated.RoleCap, rotated.Scopes, rotated.AllowedRepos)
+	if err != nil {
+		return TokenPair{}, err
+	}
 	accessTTL := s.accessTokenTTL()
 	accessJWT, err := IssueAccessToken(s.jwtSecret, user.ID, user.Username, string(effRole), rotated.FamilyID, now, accessTTL)
 	if err != nil {
@@ -166,7 +173,7 @@ func (s *Service) RefreshCLI(ctx context.Context, rawRefreshToken, userAgent, ip
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     newRaw,
 		RefreshExpiresAt: rotated.ExpiresAt,
-		Actor:            s.resolveActorFromUserWithScope(ctx, *user, "jwt", rotated.FamilyID, "cli", rotated.RoleCap, rotated.Scopes, rotated.AllowedRepos),
+		Actor:            actor,
 	}, nil
 }
 
@@ -216,7 +223,14 @@ func (s *Service) issueCLISessionFromRequest(ctx context.Context, req domain.CLI
 		return TokenPair{}, err
 	}
 
-	effRole := s.resolveEffectiveSessionRoleDynamic(ctx, *user, req.ApprovedRole)
+	effRole, err := s.resolveEffectiveSessionRoleDynamic(ctx, *user, req.ApprovedRole)
+	if err != nil {
+		return TokenPair{}, err
+	}
+	actor, err := s.resolveActorFromUserWithScope(ctx, *user, "jwt", familyID, "cli", req.ApprovedRole, req.ApprovedScopes, req.AllowedRepos)
+	if err != nil {
+		return TokenPair{}, err
+	}
 	accessTTL := s.accessTokenTTL()
 	accessJWT, err := IssueAccessToken(s.jwtSecret, user.ID, user.Username, string(effRole), familyID, now, accessTTL)
 	if err != nil {
@@ -249,7 +263,7 @@ func (s *Service) issueCLISessionFromRequest(ctx context.Context, req domain.CLI
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     rawRefresh,
 		RefreshExpiresAt: refreshExp,
-		Actor:            s.resolveActorFromUserWithScope(ctx, *user, "jwt", familyID, "cli", req.ApprovedRole, req.ApprovedScopes, req.AllowedRepos),
+		Actor:            actor,
 	}, nil
 }
 
