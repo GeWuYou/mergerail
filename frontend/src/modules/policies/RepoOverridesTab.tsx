@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AppDataTable,
@@ -7,6 +8,7 @@ import {
   AppListPanel,
   AppTableColumnSettings,
   Button,
+  ConfirmDialog,
   EmptyState,
   type AppDataTableSort,
 } from '@gewuyou/gkit-ui'
@@ -20,14 +22,10 @@ import { exportRowsAsCsv, exportRowsAsJson, sortRowsByAccessor } from '@/lib/tab
 import { splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+import { EffectivePolicyDrawer } from './EffectivePolicyDrawer'
 import { PolicySimulatorDialog } from './PolicySimulatorDialog'
 import { RepoOverrideDrawer } from './RepoOverrideDrawer'
-import {
-  buildRepoOverrideColumns,
-  RepoOverrideRow,
-  RepoOverridesConfirmDialogs,
-  type PendingBulkPauseOverrides,
-} from './RepoOverrideRow'
+import { buildRepoOverrideColumns, RepoOverrideRow, type PendingBulkPauseOverrides } from './RepoOverrideRow'
 import { useRepoOverrideForm } from './useRepoOverrideForm'
 
 export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boolean }) {
@@ -35,6 +33,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
   const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
   const qc = useQueryClient()
+  const [searchParams, setSearchParams] = useSearchParams()
   const {
     data: overridesData,
     isLoading,
@@ -53,6 +52,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
   const [selectedRows, setSelectedRows] = useState<readonly RepoOverride[]>([])
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [editingRepoName, setEditingRepoName] = useState<string | null>(null)
+  const [effectivePolicyRepo, setEffectivePolicyRepo] = useState<string | null>(null)
   const [deleteOvTarget, setDeleteOvTarget] = useState<{ owner: string; repo: string } | null>(null)
   const [pendingBulkPause, setPendingBulkPause] = useState<PendingBulkPauseOverrides | null>(null)
   const [simState, setSimState] = useState<{ open: boolean; repo: string; draftOverride?: RepoOverride }>({
@@ -138,6 +138,35 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
     [draft],
   )
 
+  const openEditOrCreateForRepo = useCallback(
+    (repoFullName: string) => {
+      const existing = overrides.find((item) => item.repo_full_name.toLowerCase() === repoFullName.toLowerCase())
+      if (existing) {
+        openEditDrawer(existing)
+        return
+      }
+      setEditingRepoName(null)
+      draft.reset()
+      draft.setRepo(repoFullName)
+      setDrawerOpen(true)
+    },
+    [draft, openEditDrawer, overrides],
+  )
+
+  const urlEditRepo = searchParams.get('edit_repo')
+  useEffect(() => {
+    if (!urlEditRepo || !canWritePolicies || isLoading) return
+    openEditOrCreateForRepo(urlEditRepo)
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('edit_repo')
+        return next
+      },
+      { replace: true },
+    )
+  }, [canWritePolicies, isLoading, openEditOrCreateForRepo, setSearchParams, urlEditRepo])
+
   function buildValidatedPayload(): { owner: string; repo: string; payload: RepoOverride } | null {
     const parsed = splitRepoPath(draft.repo)
     if (!parsed) {
@@ -197,6 +226,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
       buildRepoOverrideColumns({
         locale,
         canWritePolicies,
+        onInspectPolicy: setEffectivePolicyRepo,
         onEdit: openEditDrawer,
         onDelete: setDeleteOvTarget,
       }),
@@ -278,6 +308,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
               override={ov}
               canWritePolicies={canWritePolicies}
               t={t}
+              onInspectPolicy={setEffectivePolicyRepo}
               onEdit={openEditDrawer}
               onDelete={setDeleteOvTarget}
             />
@@ -338,22 +369,49 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
         onSubmit={handleSaveOverride}
         onSimulateDraft={handleSimulateDraft}
       />
+      <EffectivePolicyDrawer
+        repoFullName={effectivePolicyRepo}
+        onClose={() => setEffectivePolicyRepo(null)}
+        onEditRepoOverride={canWritePolicies ? openEditOrCreateForRepo : undefined}
+      />
       <PolicySimulatorDialog
         open={simState.open}
         onOpenChange={(open) => setSimState((prev) => ({ ...prev, open }))}
         initialRepo={simState.repo}
         initialDraftOverride={simState.draftOverride}
       />
-      <RepoOverridesConfirmDialogs
-        t={t}
-        deleteTarget={deleteOvTarget}
-        deleting={deleteOverrideMut.isPending}
-        onCloseDelete={() => setDeleteOvTarget(null)}
-        onConfirmDelete={(target) => deleteOverrideMut.mutate(target)}
-        pendingBulkPause={pendingBulkPause}
-        bulkPending={bulkPauseMut.isPending}
-        onCloseBulkPause={() => setPendingBulkPause(null)}
-        onConfirmBulkPause={(bulk) => bulkPauseMut.mutate(bulk)}
+      <ConfirmDialog
+        open={Boolean(deleteOvTarget)}
+        onOpenChange={(open) => !open && setDeleteOvTarget(null)}
+        title={t.policies.deleteOverrideConfirmTitle}
+        description={
+          deleteOvTarget
+            ? `${deleteOvTarget.owner}/${deleteOvTarget.repo} — ${t.policies.deleteOverrideConfirmDesc}`
+            : t.policies.deleteOverrideConfirmDesc
+        }
+        confirmLabel={t.policies.delete}
+        cancelLabel={t.status.cancel}
+        danger
+        loading={deleteOverrideMut.isPending}
+        onConfirm={() => deleteOvTarget && deleteOverrideMut.mutate(deleteOvTarget)}
+      />
+      <ConfirmDialog
+        open={Boolean(pendingBulkPause)}
+        onOpenChange={(open) => !open && setPendingBulkPause(null)}
+        title={pendingBulkPause?.paused ? t.p1.bulkPauseOverridesConfirmTitle : t.p1.bulkResumeOverridesConfirmTitle}
+        description={
+          pendingBulkPause
+            ? (pendingBulkPause.paused
+                ? t.p1.bulkPauseOverridesConfirmDesc
+                : t.p1.bulkResumeOverridesConfirmDesc
+              ).replace('{count}', String(pendingBulkPause.rows.length))
+            : ''
+        }
+        confirmLabel={t.status.confirm}
+        cancelLabel={t.status.cancel}
+        danger={Boolean(pendingBulkPause?.paused)}
+        loading={bulkPauseMut.isPending}
+        onConfirm={() => pendingBulkPause && bulkPauseMut.mutate(pendingBulkPause)}
       />
     </div>
   )

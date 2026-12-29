@@ -49,6 +49,7 @@ export function GlobalPolicyCoreCards({
                 options={[
                   { value: 'label', label: t.policies.enrollmentModeLabel },
                   { value: 'auto_ready', label: t.policies.enrollmentModeAutoReady },
+                  { value: 'auto_merge', label: t.policies.enrollmentModeAutoMerge },
                 ]}
               />
             </div>

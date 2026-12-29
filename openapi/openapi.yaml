@@ -2081,6 +2081,48 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/repos/{owner}/{repo}/effective-policy:
+    get:
+      tags: [policies]
+      operationId: getRepoEffectivePolicy
+      summary: Resolve effective 4-layer merge queue policy and field-level provenance for a repository without listing open PRs
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+        - name: base_branch
+          in: query
+          required: false
+          description: Optional base branch ref used when reading in-repo policy files (defaults to repository default branch or main).
+          schema:
+            type: string
+        - name: include_repo_file
+          in: query
+          required: false
+          description: When true (default), includes in-repo .mergerail.toml / .gitea/merge-queue.toml; when false, resolves strictly from local policy state without outbound Forge calls.
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: Effective repository policy and field-level provenance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepoEffectivePolicyResponse'
+        '400':
+          description: Invalid repository identifier or query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission or repository outside credential scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/repos/{owner}/{repo}/open-pulls:
     get:
       tags: [repos]
@@ -2467,6 +2509,50 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/system/update/updater:
+    post:
+      tags: [system]
+      operationId: applyUpdaterSelfUpdate
+      summary: Trigger a verified self-update of the mergerail-updater sidecar via its helper replacement flow
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyUpdaterUpdateRequest'
+      responses:
+        '202':
+          description: Updater sidecar self-update accepted and in progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateOperationStatus'
+        '400':
+          description: Invalid or unverified updater target version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Another update operation is already running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '501':
+          description: Automatic update executor is not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Automatic update executor is unreachable or unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/system/update/status:
     get:
       tags: [system]
@@ -2673,6 +2759,38 @@ paths:
                 $ref: '#/components/schemas/OffsiteBackupRestoreResponse'
         '400':
           description: Invalid key, decryption failure, or offsite backup not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Administrator capability required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/system/backups/offsite/rotate-keys:
+    post:
+      tags: [system]
+      operationId: rotateOffsiteBackupKeys
+      summary: Re-encrypt existing offsite MRBK backup archives from fallback keys onto the active primary encryption key (admin only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OffsiteBackupRotateKeysRequest'
+      responses:
+        '200':
+          description: Offsite backup key rotation summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OffsiteBackupRotateKeysResponse'
+        '400':
+          description: Offsite backup provider or encryption key is not configured
           content:
             application/json:
               schema:
@@ -3993,6 +4111,7 @@ components:
       enum:
         - label
         - auto_ready
+        - auto_merge
     ActiveBatchView:
       type: object
       required: [id, repo_full_name, base_branch, batch_branch, batch_pr_number, batch_head_sha, state, member_prs, created_at, state_entered_at]
@@ -5003,7 +5122,7 @@ components:
       properties:
         enrollment_mode:
           type: string
-          enum: ['', label, auto_ready]
+          enum: ['', label, auto_ready, auto_merge]
         pool_name:
           type: string
         dry_run:
@@ -5414,12 +5533,18 @@ components:
         - disabled
         - sidecar
         - webhook
+    UpdateStrategy:
+      type: string
+      enum:
+        - blue_green
+        - recreate
     UpdateOperationState:
       type: string
       enum:
         - idle
         - backing_up
         - pulling
+        - staging_green
         - recreating
         - verifying
         - succeeded
@@ -5469,6 +5594,8 @@ components:
           type: string
         message:
           type: string
+        strategy:
+          $ref: '#/components/schemas/UpdateStrategy'
         failed_stage:
           type: string
         backup_path:
@@ -5530,6 +5657,12 @@ components:
           type: string
         manifest_verified:
           type: boolean
+        updater_image_ref:
+          type: string
+        updater_image_digest:
+          type: string
+        updater_manifest_verified:
+          type: boolean
         executor_mode:
           $ref: '#/components/schemas/UpdateExecutorMode'
         executor_version:
@@ -5554,6 +5687,15 @@ components:
           type: string
         force_when_busy:
           type: boolean
+        cleanup_old_artifacts:
+          type: boolean
+        strategy:
+          $ref: '#/components/schemas/UpdateStrategy'
+    ApplyUpdaterUpdateRequest:
+      type: object
+      properties:
+        target_version:
+          type: string
         cleanup_old_artifacts:
           type: boolean
     SystemLogLevel:
@@ -6708,6 +6850,34 @@ components:
           type: string
         draft_override:
           $ref: '#/components/schemas/RepoOverride'
+    RepoEffectivePolicyResponse:
+      type: object
+      required:
+        - repo_full_name
+        - base_branch
+        - pool_name
+        - repo_file_present
+        - effective_policy
+        - provenance
+      properties:
+        repo_full_name:
+          type: string
+        base_branch:
+          type: string
+        pool_name:
+          type: string
+        repo_file_present:
+          type: boolean
+        effective_policy:
+          $ref: '#/components/schemas/GlobalPolicy'
+        lanes:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueueLane'
+        provenance:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicyFieldProvenance'
     PolicySimulationResponse:
       type: object
       required:
@@ -7169,6 +7339,12 @@ components:
           type: integer
         encrypted:
           type: boolean
+        key_id:
+          type: string
+          x-identifier-kind: diagnostic
+          x-identifier-reason: Non-secret 8-hex-character SHA-256 fingerprint identifying the active MRBK backup encryption key.
+        previous_keys_count:
+          type: integer
         last_run_at:
           type: string
           format: date-time
@@ -7239,6 +7415,37 @@ components:
           type: string
         safety_backup_path:
           type: string
+        completed_at:
+          type: string
+          format: date-time
+    OffsiteBackupRotateKeysRequest:
+      type: object
+      properties:
+        dry_run:
+          type: boolean
+          description: When true, decrypt and inspect archives without uploading re-encrypted replacements.
+    OffsiteBackupRotateKeysResponse:
+      type: object
+      required: [dry_run, key_id, scanned, rotated, already_current, failed, completed_at]
+      properties:
+        dry_run:
+          type: boolean
+        key_id:
+          type: string
+          x-identifier-kind: diagnostic
+          x-identifier-reason: Non-secret 8-hex-character SHA-256 fingerprint identifying the active MRBK backup encryption key.
+        scanned:
+          type: integer
+        rotated:
+          type: integer
+        already_current:
+          type: integer
+        failed:
+          type: integer
+        failed_keys:
+          type: array
+          items:
+            type: string
         completed_at:
           type: string
           format: date-time

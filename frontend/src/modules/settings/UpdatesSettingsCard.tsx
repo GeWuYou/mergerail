@@ -1,12 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, Bell } from 'lucide-react'
+import { Bell } from 'lucide-react'
 import { api, type SystemUpdateChannel } from '@/api/client'
-import { AppCodeBlock, AppSelect, Badge, DomainCard, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
+import { AppSelect, DomainCard, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
+import { UpdaterSidecarSelfUpdateBanner } from '@/components/layout/UpdaterSidecarSelfUpdateBanner'
+import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-
-const SIDECAR_UPDATE_COMMAND =
-  'docker compose --profile self-update pull mergerail-updater && docker compose --profile self-update up -d mergerail-updater'
 
 interface UpdatesSettingsCardProps {
   updateCheckEnabled: boolean
@@ -27,6 +26,8 @@ export function UpdatesSettingsCard({
 }: UpdatesSettingsCardProps) {
   const { locale } = useUIStore()
   const t = getMessages(locale)
+  const { can } = useAuthCapabilities()
+  const canUpdateSystem = can('system.update')
   const { data: updateInfo } = useQuery({
     queryKey: ['system-update'],
     queryFn: api.getSystemUpdate,
@@ -36,50 +37,12 @@ export function UpdatesSettingsCard({
   return (
     <DomainCard title={t.settings.sections.updates} description={t.settings.sections.updatesDesc} icon={Bell}>
       <div className="space-y-4">
-        {updateInfo?.executor_version && (
-          <div
-            role={updateInfo.executor_update_recommended ? 'alert' : undefined}
-            data-testid={
-              updateInfo.executor_update_recommended ? 'updater-sidecar-drift-warning' : 'updater-sidecar-version'
-            }
-            className={
-              updateInfo.executor_update_recommended
-                ? 'rounded-xl border border-[var(--app-warning-border)] bg-[var(--app-warning-soft)] p-4 space-y-2.5 min-w-0'
-                : 'flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 px-4 py-3 min-w-0'
-            }
-          >
-            {updateInfo.executor_update_recommended ? (
-              <>
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <AlertTriangle className="h-4 w-4 text-[var(--app-warning)] shrink-0 mt-0.5" />
-                  <div className="min-w-0 space-y-1">
-                    <div className="text-sm font-semibold text-[var(--app-warning)]">
-                      {t.settings.updates.sidecarDriftTitle}
-                    </div>
-                    <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">
-                      {t.settings.updates.sidecarDriftDesc
-                        .replace('{executorVersion}', updateInfo.executor_version)
-                        .replace('{serverVersion}', updateInfo.current_version)}
-                    </p>
-                  </div>
-                </div>
-                <AppCodeBlock code={SIDECAR_UPDATE_COMMAND} scrollable />
-              </>
-            ) : (
-              <>
-                <span className="text-xs font-medium text-[var(--app-fg-muted)]">
-                  {t.settings.updates.sidecarVersion}
-                </span>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-mono font-semibold text-[var(--app-fg)]">
-                    {updateInfo.executor_version}
-                  </span>
-                  <Badge variant="success">{t.settings.updates.sidecarSynced}</Badge>
-                </div>
-              </>
-            )}
-          </div>
-        )}
+        <UpdaterSidecarSelfUpdateBanner
+          updateInfo={updateInfo}
+          canUpdateSystem={canUpdateSystem}
+          cleanupOldArtifacts={updateCleanupOldArtifacts}
+          showSyncedCard
+        />
         <SettingSwitchList
           items={[
             {

@@ -2,6 +2,7 @@ import { ConfirmDialog } from '@gewuyou/gkit-ui'
 import type { CreateRepoRevertResponse } from '@/api/client'
 import { buildEjectConfirmProps } from '@/lib/useQueueControlMutations'
 import { getMessages, type Locale } from '@/locales'
+import { EffectivePolicyDrawer } from '@/modules/policies/EffectivePolicyDrawer'
 import { EnqueuePrDialog } from './EnqueuePrDialog'
 import { PriorityWeightDialog, type PriorityAdjustTarget } from './PriorityWeightDialog'
 import { QueueItemDrawer, type QueueInspectTarget } from './QueueItemDrawer'
@@ -27,6 +28,8 @@ export function QueuesPageOverlays({
   onCloseEnqueueRepo,
   priorityTarget,
   onClosePriority,
+  effectivePolicyRepo,
+  onCloseEffectivePolicy,
   onOpenRevertPr,
   onActivateDag,
   onRefresh,
@@ -51,6 +54,8 @@ export function QueuesPageOverlays({
   onCloseEnqueueRepo: () => void
   priorityTarget: PriorityAdjustTarget | null
   onClosePriority: () => void
+  effectivePolicyRepo: string | null
+  onCloseEffectivePolicy: () => void
   onOpenRevertPr: (repo: string, pr: number) => void
   onActivateDag: (repo: string) => void
   onRefresh: () => void
@@ -86,6 +91,8 @@ export function QueuesPageOverlays({
       />
 
       <PriorityWeightDialog target={priorityTarget} locale={locale} onClose={onClosePriority} onUpdated={onRefresh} />
+
+      <EffectivePolicyDrawer repoFullName={effectivePolicyRepo} onClose={onCloseEffectivePolicy} />
 
       <ConfirmDialog
         {...buildEjectConfirmProps({

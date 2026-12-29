@@ -370,6 +370,7 @@ func (s *Server) coreToolHandlers() map[string]toolHandler {
 		"mq_unlink_repo":                s.callUnlinkRepo,
 		"mq_get_policy":                 func(ctx context.Context, _ json.RawMessage) (any, error) { return s.client.GetGlobalPolicy(ctx) },
 		"mq_list_repo_overrides":        func(ctx context.Context, _ json.RawMessage) (any, error) { return s.client.ListRepoOverrides(ctx) },
+		"mq_get_effective_policy":       s.callGetEffectivePolicy,
 		"mq_set_repo_override":          s.callSetRepoOverride,
 		"mq_delete_repo_override":       s.callDeleteRepoOverride,
 		"mq_patch_policy":               s.callPatchPolicy,

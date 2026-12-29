@@ -7,6 +7,7 @@ import {
   request,
 } from './authSession'
 import { ApiError } from './clientError'
+import { wave4Api } from './wave4'
 import type {
   ActionResult,
   AnalyticsResponse,
@@ -132,6 +133,7 @@ export function setRolePermissions(id: string, permissions: string[]) {
 }
 
 export const api = {
+  ...wave4Api,
   getHealth: () => request<HealthResponse>('/api/v1/health', undefined, false),
   getReady: () => request<ReadyResponse>('/api/v1/ready', undefined, false),
   getAuthStatus: async (): Promise<AuthStatusResponse> => {

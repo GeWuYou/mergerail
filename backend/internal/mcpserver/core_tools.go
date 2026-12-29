@@ -149,7 +149,7 @@ func repoAndOperateToolDefinitions() []toolDefinition {
 					"repo":                       map[string]any{"type": "string", "description": "Repository full name (owner/repo)"},
 					"grant_bot_collaborator":     map[string]any{"type": "boolean"},
 					"bot_permission":             map[string]any{"type": "string", "enum": []string{"write", "admin"}},
-					"enrollment_mode":            map[string]any{"type": "string", "enum": []string{"", "label", "auto_ready"}},
+					"enrollment_mode":            map[string]any{"type": "string", "enum": []string{"", "label", "auto_ready", "auto_merge"}},
 					"pool_name":                  map[string]any{"type": "string"},
 					"preview_only":               map[string]any{"type": "boolean", "description": "When true, preview linking changes without mutating policy or Forge state"},
 					"dry_run":                    map[string]any{"type": "boolean", "description": "Set the linked repository's merge-queue dry_run override"},

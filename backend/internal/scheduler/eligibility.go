@@ -35,12 +35,19 @@ func (e *Engine) evaluatePREligibilityWithRules(
 	if holdLbl, hasHold := eff.HasHoldLabel(pr.LabelNames()); hasHold {
 		return false, fmt.Sprintf("PR has hold label %q", holdLbl), domain.RuleEvaluationResult{}, false
 	}
-	if eff.EffectiveEnrollmentMode() == "auto_ready" {
+	switch eff.EffectiveEnrollmentMode() {
+	case "auto_ready":
 		if ok, reason := e.isAutoReadyPREligible(ctx, owner, repo, defaultBranch, eff, pr); !ok {
 			return false, reason, domain.RuleEvaluationResult{}, false
 		}
-	} else if !pr.HasLabel(eff.Labels.Queue) {
-		return false, "queue label missing", domain.RuleEvaluationResult{}, false
+	case "auto_merge":
+		if ok, reason := e.isAutoMergePREligible(ctx, owner, repo, eff, pr); !ok {
+			return false, reason, domain.RuleEvaluationResult{}, false
+		}
+	default:
+		if !pr.HasLabel(eff.Labels.Queue) {
+			return false, "queue label missing", domain.RuleEvaluationResult{}, false
+		}
 	}
 	ruleEval, err := e.evaluatePRPolicyRules(ctx, owner, repo, defaultBranch, eff, pr)
 	if err != nil {
@@ -82,6 +89,34 @@ func (e *Engine) isAutoReadyPREligible(
 			return false, fmt.Sprintf("PR targets non-default branch %q", pr.BaseBranch)
 		}
 	}
+	if eff.Labels.Failed != "" && pr.HasLabel(eff.Labels.Failed) {
+		lastSHA, ok := e.lastEjectedHeadSHA(ctx, fullName, pr.Number)
+		if ok && lastSHA != "" && !strings.EqualFold(lastSHA, pr.HeadSHA) {
+			if !eff.DryRun {
+				e.removeLabelByName(ctx, owner, repo, pr.Number, eff.Labels.Failed)
+			}
+			return true, ""
+		}
+		return false, fmt.Sprintf("PR has %q label on current commit", eff.Labels.Failed)
+	}
+	if eff.DryRun {
+		if lastSHA, ok := e.lastEjectedHeadSHA(ctx, fullName, pr.Number); ok && strings.EqualFold(lastSHA, pr.HeadSHA) {
+			return false, "PR was already ejected on current commit"
+		}
+	}
+	return true, ""
+}
+
+func (e *Engine) isAutoMergePREligible(
+	ctx context.Context,
+	owner, repo string,
+	eff domain.EffectivePolicy,
+	pr forge.PullRequest,
+) (bool, string) {
+	if !pr.AutoMergeEnabled && !pr.HasLabel(eff.Labels.Queue) {
+		return false, "auto-merge not enabled and queue label missing"
+	}
+	fullName := owner + "/" + repo
 	if eff.Labels.Failed != "" && pr.HasLabel(eff.Labels.Failed) {
 		lastSHA, ok := e.lastEjectedHeadSHA(ctx, fullName, pr.Number)
 		if ok && lastSHA != "" && !strings.EqualFold(lastSHA, pr.HeadSHA) {

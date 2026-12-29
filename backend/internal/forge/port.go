@@ -102,6 +102,7 @@ type PullRequest struct {
 	Body             string
 	Author           string
 	Draft            bool
+	AutoMergeEnabled bool
 	Mergeable        bool
 	Merged           bool
 	MergeBase        string

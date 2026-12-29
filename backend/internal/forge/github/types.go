@@ -1,5 +1,7 @@
 package github
 
+import "encoding/json"
+
 type apiUser struct {
 	ID        int64  `json:"id"`
 	Login     string `json:"login"`
@@ -60,19 +62,20 @@ type apiPRBranch struct {
 }
 
 type apiPullRequest struct {
-	Number         int         `json:"number"`
-	State          string      `json:"state"`
-	Title          string      `json:"title"`
-	Body           string      `json:"body"`
-	Draft          bool        `json:"draft"`
-	Mergeable      *bool       `json:"mergeable"`
-	Merged         bool        `json:"merged"`
-	MergeCommitSHA *string     `json:"merge_commit_sha"`
-	HTMLURL        string      `json:"html_url"`
-	User           *apiUser    `json:"user"`
-	Base           apiPRBranch `json:"base"`
-	Head           apiPRBranch `json:"head"`
-	Labels         []apiLabel  `json:"labels"`
+	Number         int             `json:"number"`
+	State          string          `json:"state"`
+	Title          string          `json:"title"`
+	Body           string          `json:"body"`
+	Draft          bool            `json:"draft"`
+	AutoMerge      json.RawMessage `json:"auto_merge"`
+	Mergeable      *bool           `json:"mergeable"`
+	Merged         bool            `json:"merged"`
+	MergeCommitSHA *string         `json:"merge_commit_sha"`
+	HTMLURL        string          `json:"html_url"`
+	User           *apiUser        `json:"user"`
+	Base           apiPRBranch     `json:"base"`
+	Head           apiPRBranch     `json:"head"`
+	Labels         []apiLabel      `json:"labels"`
 }
 
 type apiMergeResponse struct {

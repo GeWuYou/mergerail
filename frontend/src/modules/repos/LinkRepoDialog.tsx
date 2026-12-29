@@ -40,7 +40,7 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
   const [selectedRepo, setSelectedRepo] = useState('')
   const [grantBot, setGrantBot] = useState(true)
   const [botPermission, setBotPermission] = useState<'admin' | 'write'>('admin')
-  const [enrollOverride, setEnrollOverride] = useState<'inherit' | 'auto_ready' | 'label'>('inherit')
+  const [enrollOverride, setEnrollOverride] = useState<'inherit' | 'auto_ready' | 'auto_merge' | 'label'>('inherit')
   const [poolName, setPoolName] = useState('__default__')
   const [dryRun, setDryRun] = useState(true)
   const [syncLabels, setSyncLabels] = useState(false)
@@ -208,10 +208,11 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
                   layout="field"
                   ariaLabel={t.repos.linkEnrollmentOverride}
                   value={enrollOverride}
-                  onValueChange={(v) => setEnrollOverride(v as 'inherit' | 'auto_ready' | 'label')}
+                  onValueChange={(v) => setEnrollOverride(v as 'inherit' | 'auto_ready' | 'auto_merge' | 'label')}
                   options={[
                     { value: 'inherit', label: t.repos.linkEnrollmentInherit },
                     { value: 'auto_ready', label: t.dashboard.enrollmentAutoReady },
+                    { value: 'auto_merge', label: t.policies.enrollmentModeAutoMerge },
                     { value: 'label', label: t.dashboard.enrollmentLabel },
                   ]}
                 />

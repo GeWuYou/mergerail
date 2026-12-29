@@ -44,26 +44,28 @@ type apiLabel struct {
 }
 
 type apiMergeRequest struct {
-	IID                 int      `json:"iid"`
-	State               string   `json:"state"`
-	Title               string   `json:"title"`
-	Description         string   `json:"description"`
-	Draft               bool     `json:"draft"`
-	WorkInProgress      bool     `json:"work_in_progress"`
-	MergeStatus         string   `json:"merge_status"`
-	DetailedMergeStatus string   `json:"detailed_merge_status"`
-	HasConflicts        bool     `json:"has_conflicts"`
-	MergeCommitSHA      string   `json:"merge_commit_sha"`
-	SquashCommitSHA     string   `json:"squash_commit_sha"`
-	SHA                 string   `json:"sha"`
-	SourceBranch        string   `json:"source_branch"`
-	TargetBranch        string   `json:"target_branch"`
-	SourceProjectID     int64    `json:"source_project_id"`
-	TargetProjectID     int64    `json:"target_project_id"`
-	WebURL              string   `json:"web_url"`
-	Labels              []string `json:"labels"`
-	Author              *apiUser `json:"author"`
-	DiffRefs            *struct {
+	IID                       int      `json:"iid"`
+	State                     string   `json:"state"`
+	Title                     string   `json:"title"`
+	Description               string   `json:"description"`
+	Draft                     bool     `json:"draft"`
+	WorkInProgress            bool     `json:"work_in_progress"`
+	MergeWhenPipelineSucceeds bool     `json:"merge_when_pipeline_succeeds"`
+	AutoMergeEnabled          bool     `json:"auto_merge_enabled"`
+	MergeStatus               string   `json:"merge_status"`
+	DetailedMergeStatus       string   `json:"detailed_merge_status"`
+	HasConflicts              bool     `json:"has_conflicts"`
+	MergeCommitSHA            string   `json:"merge_commit_sha"`
+	SquashCommitSHA           string   `json:"squash_commit_sha"`
+	SHA                       string   `json:"sha"`
+	SourceBranch              string   `json:"source_branch"`
+	TargetBranch              string   `json:"target_branch"`
+	SourceProjectID           int64    `json:"source_project_id"`
+	TargetProjectID           int64    `json:"target_project_id"`
+	WebURL                    string   `json:"web_url"`
+	Labels                    []string `json:"labels"`
+	Author                    *apiUser `json:"author"`
+	DiffRefs                  *struct {
 		BaseSHA string `json:"base_sha"`
 		HeadSHA string `json:"head_sha"`
 	} `json:"diff_refs"`

@@ -164,8 +164,10 @@ func runBackup(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		return runBackupOffsitePush(ctx, cli, opts, sub[1:], stdout, stderr)
 	case "restore":
 		return runBackupOffsiteRestore(ctx, cli, opts, sub[1:], stdout, stderr)
+	case "rotate-keys":
+		return runOffsiteBackupsRotateKeys(ctx, cli, opts, sub[1:], stdout, stderr)
 	default:
-		return fmt.Errorf("unknown backup offsite subcommand %q (expected: list|push|restore)", sub[0])
+		return fmt.Errorf("unknown backup offsite subcommand %q (expected: list|push|restore|rotate-keys)", sub[0])
 	}
 }
 
@@ -263,6 +265,37 @@ func runNotifyChatOpsStatus(ctx context.Context, cli *railclient.Client, opts gl
 	outf(stdout, "ChatOps Status:\n  slack_enabled=%v (%s)\n  feishu_enabled=%v (%s)\n  replay_window_sec=%d allowed_users=%d actions=%s\n",
 		res.SlackEnabled, res.SlackCallbackURL, res.FeishuEnabled, res.FeishuCallbackURL,
 		res.ReplayWindowSec, res.AllowedUsersCount, strings.Join(res.SupportedActions, ","))
+	return nil
+}
+
+func runPolicyEffective(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("policy effective", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	branch := fs.String("branch", "", "Optional base branch ref (defaults to main)")
+	includeRepoFile := fs.Bool("include-repo-file", true, "Include in-repo .mergerail.toml policy file")
+	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail policy effective <owner/repo> [--branch BRANCH] [--include-repo-file=true|false] [--json]")
+	}
+	owner, repo, err := parseRepoArg(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	res, err := cli.GetRepoEffectivePolicy(ctx, owner, repo, strings.TrimSpace(*branch), includeRepoFile)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return writeJSON(stdout, res)
+	}
+	outf(stdout, "Effective Policy for %s (branch=%s, pool=%s, repo_file=%v):\n",
+		res.RepoFullName, res.BaseBranch, res.PoolName, res.RepoFilePresent)
+	for _, p := range res.Provenance {
+		outf(stdout, "  %-36s = %-24v [%s]\n", p.Field, p.Value, p.Source)
+	}
 	return nil
 }
 

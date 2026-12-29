@@ -225,12 +225,19 @@ func (e *Engine) simulatePREligibility(
 	if ruleEval.AutoHold {
 		return false, ruleEval.AutoHoldReason
 	}
-	if eff.EffectiveEnrollmentMode() == "auto_ready" {
+	switch eff.EffectiveEnrollmentMode() {
+	case "auto_ready":
 		if ok, reason := e.simulateAutoReadyEligibility(ctx, owner, repo, defaultBranch, eff, pr, runsCache); !ok {
 			return false, reason
 		}
-	} else if !pr.HasLabel(eff.Labels.Queue) {
-		return false, "queue label missing"
+	case "auto_merge":
+		if ok, reason := e.simulateAutoMergeEligibility(ctx, owner, repo, eff, pr); !ok {
+			return false, reason
+		}
+	default:
+		if !pr.HasLabel(eff.Labels.Queue) {
+			return false, "queue label missing"
+		}
 	}
 	return e.checkPRApprovalGateWithExtra(ctx, owner, repo, eff, pr, ruleEval.ExtraApprovals)
 }
@@ -257,6 +264,24 @@ func (e *Engine) simulateAutoReadyEligibility(
 	if eff.AutoReadySkipFailedCI {
 		if failed, failReason := e.isHeadCIDefinitivelyFailed(ctx, owner, repo, eff, pr, runsCache); failed {
 			return false, failReason
+		}
+	}
+	return true, ""
+}
+
+func (e *Engine) simulateAutoMergeEligibility(
+	ctx context.Context,
+	owner, repo string,
+	eff domain.EffectivePolicy,
+	pr forge.PullRequest,
+) (bool, string) {
+	if !pr.AutoMergeEnabled && !pr.HasLabel(eff.Labels.Queue) {
+		return false, "auto-merge not enabled and queue label missing"
+	}
+	if eff.Labels.Failed != "" && pr.HasLabel(eff.Labels.Failed) {
+		lastSHA, ok := e.lastEjectedHeadSHA(ctx, owner+"/"+repo, pr.Number)
+		if !ok || lastSHA == "" || strings.EqualFold(lastSHA, pr.HeadSHA) {
+			return false, fmt.Sprintf("PR has %q label on current commit", eff.Labels.Failed)
 		}
 	}
 	return true, ""

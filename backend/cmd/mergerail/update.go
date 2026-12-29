@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/cliupdate"
 )
 
@@ -19,6 +20,9 @@ var (
 )
 
 func runUpdate(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "apply-updater" {
+		return runUpdateApplyUpdater(ctx, opts, args[1:], stdout, stderr)
+	}
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	checkOnly := fs.Bool("check", false, "Check for updates without downloading or replacing the binary")
@@ -70,5 +74,36 @@ func runUpdate(ctx context.Context, opts globalOpts, args []string, stdout, stde
 	if res.ReleaseURL != "" && (res.Updated || res.UpdateAvailable) {
 		outf(stdout, "Release notes: %s\n", res.ReleaseURL)
 	}
+	return nil
+}
+
+func runUpdateApplyUpdater(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("update apply-updater", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	target := fs.String("target-version", "", "Optional verified release tag")
+	cleanupStr := fs.String("cleanup-old-artifacts", "", "Override cleanup of old artifacts: true|false")
+	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cli, err := makeClient(opts)
+	if err != nil {
+		return err
+	}
+	req := generated.ApplyUpdaterUpdateRequest{}
+	if v := strings.TrimSpace(*target); v != "" {
+		req.TargetVersion = &v
+	}
+	if err := parseOptionalBool(*cleanupStr, &req.CleanupOldArtifacts); err != nil {
+		return fmt.Errorf("--cleanup-old-artifacts: %w", err)
+	}
+	op, err := cli.ApplyUpdaterSelfUpdate(ctx, req)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return writeJSON(stdout, op)
+	}
+	printServerUpdateStatus(stdout, op)
 	return nil
 }

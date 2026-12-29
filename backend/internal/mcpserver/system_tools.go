@@ -82,6 +82,18 @@ func systemToolDefinitions() []toolDefinition {
 					"target_version":        map[string]any{"type": "string", "description": "Optional verified release tag (defaults to latest verified)"},
 					"force_when_busy":       map[string]any{"type": "boolean", "description": "Proceed even if merge queues have active heads"},
 					"cleanup_old_artifacts": map[string]any{"type": "boolean", "description": "Override cleanup of old container/image artifacts"},
+					"strategy":              map[string]any{"type": "string", "enum": []string{"blue_green", "recreate"}, "description": "Cutover strategy: blue_green (default, pre-verifies Green container before stopping Blue) or recreate"},
+				},
+			},
+		},
+		{
+			Name:        "mq_apply_updater_update",
+			Description: "Trigger a verified self-update of the mergerail-updater sidecar via its one-shot helper replacement flow.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"target_version":        map[string]any{"type": "string", "description": "Optional verified release tag (defaults to latest verified)"},
+					"cleanup_old_artifacts": map[string]any{"type": "boolean", "description": "Override cleanup of old updater container/image artifacts"},
 				},
 			},
 		},
@@ -161,23 +173,10 @@ func (s *Server) callSystemTool(ctx context.Context, name string, rawArgs json.R
 		res, err := s.client.CheckSystemUpdate(ctx)
 		return res, true, err
 	case "mq_apply_server_update":
-		var a struct {
-			TargetVersion       *string `json:"target_version"`
-			ForceWhenBusy       *bool   `json:"force_when_busy"`
-			CleanupOldArtifacts *bool   `json:"cleanup_old_artifacts"`
-		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil {
-			return nil, true, err
-		}
-		req := generated.ApplyUpdateRequest{
-			ForceWhenBusy:       a.ForceWhenBusy,
-			CleanupOldArtifacts: a.CleanupOldArtifacts,
-		}
-		if a.TargetVersion != nil && strings.TrimSpace(*a.TargetVersion) != "" {
-			v := strings.TrimSpace(*a.TargetVersion)
-			req.TargetVersion = &v
-		}
-		res, err := s.client.ApplySystemUpdate(ctx, req)
+		res, err := s.callApplyServerUpdate(ctx, rawArgs)
+		return res, true, err
+	case "mq_apply_updater_update":
+		res, err := s.callApplyUpdaterUpdate(ctx, rawArgs)
 		return res, true, err
 	case "mq_get_server_update_status":
 		res, err := s.client.GetSystemUpdateStatus(ctx)
@@ -185,4 +184,47 @@ func (s *Server) callSystemTool(ctx context.Context, name string, rawArgs json.R
 	default:
 		return nil, false, nil
 	}
+}
+
+func (s *Server) callApplyServerUpdate(ctx context.Context, rawArgs json.RawMessage) (any, error) {
+	var a struct {
+		TargetVersion       *string `json:"target_version"`
+		ForceWhenBusy       *bool   `json:"force_when_busy"`
+		CleanupOldArtifacts *bool   `json:"cleanup_old_artifacts"`
+		Strategy            *string `json:"strategy"`
+	}
+	if err := json.Unmarshal(rawArgs, &a); err != nil {
+		return nil, err
+	}
+	req := generated.ApplyUpdateRequest{
+		ForceWhenBusy:       a.ForceWhenBusy,
+		CleanupOldArtifacts: a.CleanupOldArtifacts,
+	}
+	if a.TargetVersion != nil && strings.TrimSpace(*a.TargetVersion) != "" {
+		v := strings.TrimSpace(*a.TargetVersion)
+		req.TargetVersion = &v
+	}
+	if a.Strategy != nil && strings.TrimSpace(*a.Strategy) != "" {
+		v := generated.UpdateStrategy(strings.TrimSpace(*a.Strategy))
+		req.Strategy = &v
+	}
+	return s.client.ApplySystemUpdate(ctx, req)
+}
+
+func (s *Server) callApplyUpdaterUpdate(ctx context.Context, rawArgs json.RawMessage) (any, error) {
+	var a struct {
+		TargetVersion       *string `json:"target_version"`
+		CleanupOldArtifacts *bool   `json:"cleanup_old_artifacts"`
+	}
+	if err := json.Unmarshal(rawArgs, &a); err != nil {
+		return nil, err
+	}
+	req := generated.ApplyUpdaterUpdateRequest{
+		CleanupOldArtifacts: a.CleanupOldArtifacts,
+	}
+	if a.TargetVersion != nil && strings.TrimSpace(*a.TargetVersion) != "" {
+		v := strings.TrimSpace(*a.TargetVersion)
+		req.TargetVersion = &v
+	}
+	return s.client.ApplyUpdaterSelfUpdate(ctx, req)
 }

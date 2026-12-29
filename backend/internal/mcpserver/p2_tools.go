@@ -71,6 +71,16 @@ func p2ToolDefinitions() []toolDefinition {
 			},
 		},
 		{
+			Name:        "mq_rotate_offsite_backup_keys",
+			Description: "Re-encrypt existing offsite MRBK backup archives from configured fallback keys onto the active primary encryption key (admin only).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"dry_run": map[string]any{"type": "boolean", "description": "When true, verify and report which archives need rotation without uploading replacements"},
+				},
+			},
+		},
+		{
 			Name:        "mq_get_chatops_status",
 			Description: "Get signed two-way Slack & Feishu ChatOps interactive callback readiness and URLs (admin only).",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
@@ -94,6 +104,9 @@ func (s *Server) callP2Tool(ctx context.Context, name string, rawArgs json.RawMe
 		return res, true, err
 	case "mq_restore_offsite_backup":
 		res, err := s.callRestoreOffsiteBackup(ctx, rawArgs)
+		return res, true, err
+	case "mq_rotate_offsite_backup_keys":
+		res, err := s.callRotateOffsiteBackupKeys(ctx, rawArgs)
 		return res, true, err
 	case "mq_get_chatops_status":
 		res, err := s.client.GetChatOpsStatus(ctx)
@@ -173,4 +186,12 @@ func (s *Server) callRestoreOffsiteBackup(ctx context.Context, rawArgs json.RawM
 		return nil, fmt.Errorf("key is required for mq_restore_offsite_backup")
 	}
 	return s.client.RestoreOffsiteBackup(ctx, req)
+}
+
+func (s *Server) callRotateOffsiteBackupKeys(ctx context.Context, rawArgs json.RawMessage) (any, error) {
+	var req generated.OffsiteBackupRotateKeysRequest
+	if err := json.Unmarshal(rawArgs, &req); err != nil {
+		return nil, err
+	}
+	return s.client.RotateOffsiteBackupKeys(ctx, req)
 }

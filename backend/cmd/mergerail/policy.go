@@ -24,12 +24,14 @@ func runPolicy(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		return runPolicySet(ctx, cli, opts, args[1:], stdout, stderr)
 	case "simulate":
 		return runPolicySimulate(ctx, cli, opts, args[1:], stdout, stderr)
+	case "effective":
+		return runPolicyEffective(ctx, cli, opts, args[1:], stdout, stderr)
 	case "rules-eval":
 		return runPolicyRulesEval(ctx, cli, opts, args[1:], stdout, stderr)
 	case "repo":
 		return runPolicyRepo(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
-		return fmt.Errorf("unknown policy subcommand %q (expected: get|set|simulate|rules-eval|repo)", args[0])
+		return fmt.Errorf("unknown policy subcommand %q (expected: get|set|simulate|effective|rules-eval|repo)", args[0])
 	}
 }
 
@@ -90,7 +92,7 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 	fs.SetOutput(stderr)
 	enabled := fs.String("enabled", "", "true|false")
 	dryRun := fs.String("dry-run", "", "true|false")
-	enrollment := fs.String("enrollment-mode", "", "label|auto_ready")
+	enrollment := fs.String("enrollment-mode", "", "label|auto_ready|auto_merge")
 	mergeMethod := fs.String("merge-method", "", "auto|merge|squash|rebase|rebase-merge|fast-forward-only")
 	updateStyle := fs.String("update-style", "", "merge|rebase")
 	deleteBranch := fs.String("delete-branch", "", "repo_default|true|false")

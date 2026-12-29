@@ -187,4 +187,15 @@ func assertMCPBackendAuditAndSystemMethods(actCtx context.Context, t *testing.T,
 	if status, err := backend.GetSystemUpdateStatus(actCtx); err != nil || status.State == "" {
 		t.Fatalf("GetSystemUpdateStatus: %+v err=%v", status, err)
 	}
+	includeFalse := false
+	effPol, err := backend.GetRepoEffectivePolicy(actCtx, "acme", "app", "main", &includeFalse)
+	if err != nil || effPol.RepoFullName != "acme/app" || len(effPol.Provenance) == 0 {
+		t.Fatalf("GetRepoEffectivePolicy: %+v err=%v", effPol, err)
+	}
+	if _, err := backend.ApplyUpdaterSelfUpdate(actCtx, generated.ApplyUpdaterUpdateRequest{}); err == nil {
+		t.Fatal("expected ApplyUpdaterSelfUpdate error when executor is disabled")
+	}
+	if _, err := backend.RotateOffsiteBackupKeys(actCtx, generated.OffsiteBackupRotateKeysRequest{}); err == nil {
+		t.Fatal("expected RotateOffsiteBackupKeys error when offsite backups are disabled")
+	}
 }

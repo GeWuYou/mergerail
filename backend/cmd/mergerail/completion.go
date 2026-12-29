@@ -86,7 +86,7 @@ _mergerail_completions() {
       ;;
     policy)
       if [[ ${COMP_CWORD} -eq 2 ]]; then
-        COMPREPLY=( $(compgen -W "get set simulate repo" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "get set simulate effective rules-eval repo" -- "${cur}") )
       elif [[ "${COMP_WORDS[2]}" == "repo" ]]; then
         COMPREPLY=( $(compgen -W "list get set delete" -- "${cur}") )
       fi
@@ -128,7 +128,7 @@ _mergerail_completions() {
       COMPREPLY=( $(compgen -W "get set probe-forge backup backups notify-test" -- "${cur}") )
       ;;
     system)
-      COMPREPLY=( $(compgen -W "backups" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "backups offsite-backups" -- "${cur}") )
       ;;
     notify)
       if [[ ${COMP_CWORD} -eq 2 ]]; then
@@ -138,10 +138,10 @@ _mergerail_completions() {
       fi
       ;;
     server-update)
-      COMPREPLY=( $(compgen -W "info check apply status" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "info check apply apply-updater status" -- "${cur}") )
       ;;
     update|upgrade|self-update)
-      COMPREPLY=( $(compgen -W "--check --version --channel --force --repo --json --help" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "apply-updater --check --version --channel --force --repo --json --help" -- "${cur}") )
       ;;
     completion)
       COMPREPLY=( $(compgen -W "bash zsh fish powershell" -- "${cur}") )

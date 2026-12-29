@@ -27,17 +27,18 @@ type StorageConfig struct {
 
 // OffsiteBackupConfig holds encrypted offsite backup destination and cron schedule settings.
 type OffsiteBackupConfig struct {
-	Enabled        bool
-	Provider       string // "s3" | "r2" | "webdav" | "local"
-	Endpoint       string
-	Region         string
-	Bucket         string
-	Prefix         string
-	AccessKey      string
-	SecretKey      string
-	EncryptionKey  string
-	Schedule       string
-	RetentionCount int
+	Enabled                bool
+	Provider               string // "s3" | "r2" | "webdav" | "local"
+	Endpoint               string
+	Region                 string
+	Bucket                 string
+	Prefix                 string
+	AccessKey              string
+	SecretKey              string
+	EncryptionKey          string
+	PreviousEncryptionKeys []string
+	Schedule               string
+	RetentionCount         int
 }
 
 // ChatOpsConfig holds signed two-way Slack & Feishu interactive callback settings.
@@ -87,17 +88,18 @@ func loadP2Config(cfg *Config) error {
 		return err
 	}
 	cfg.OffsiteBackup = OffsiteBackupConfig{
-		Enabled:        offsiteEnabled,
-		Provider:       strings.ToLower(strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_PROVIDER"))),
-		Endpoint:       strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_ENDPOINT")),
-		Region:         strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_REGION")),
-		Bucket:         strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_BUCKET")),
-		Prefix:         strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_PREFIX")),
-		AccessKey:      strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_ACCESS_KEY")),
-		SecretKey:      strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_SECRET_KEY")),
-		EncryptionKey:  strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_ENCRYPTION_KEY")),
-		Schedule:       strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_SCHEDULE")),
-		RetentionCount: retentionCount,
+		Enabled:                offsiteEnabled,
+		Provider:               strings.ToLower(strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_PROVIDER"))),
+		Endpoint:               strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_ENDPOINT")),
+		Region:                 strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_REGION")),
+		Bucket:                 strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_BUCKET")),
+		Prefix:                 strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_PREFIX")),
+		AccessKey:              strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_ACCESS_KEY")),
+		SecretKey:              strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_SECRET_KEY")),
+		EncryptionKey:          strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_ENCRYPTION_KEY")),
+		PreviousEncryptionKeys: parseSecretKeyList(os.Getenv("MERGERAIL_OFFSITE_BACKUP_PREVIOUS_ENCRYPTION_KEYS")),
+		Schedule:               strings.TrimSpace(os.Getenv("MERGERAIL_OFFSITE_BACKUP_SCHEDULE")),
+		RetentionCount:         retentionCount,
 	}
 
 	replayWindowSec, err := envIntOrDefault("MERGERAIL_CHATOPS_REPLAY_WINDOW_SEC", 300)
@@ -210,4 +212,32 @@ func envFloat64OrDefault(key string, fallback float64) (float64, error) {
 		return 0, fmt.Errorf("%s: invalid float value %q: %w", key, raw, err)
 	}
 	return v, nil
+}
+
+// parseSecretKeyList parses comma- or newline-separated secret passphrases, trimming
+// whitespace and deduplicating exact entries while preserving order.
+func parseSecretKeyList(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == '\n' || r == '\r'
+	})
+	seen := make(map[string]struct{}, len(parts))
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed == "" {
+			continue
+		}
+		if _, dup := seen[trimmed]; dup {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		out = append(out, trimmed)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }

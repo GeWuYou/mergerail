@@ -202,7 +202,7 @@ var commandHelpUsage = map[string]string{ //nolint:gosec // G101: CLI help text 
 	"queues":        "Usage: mergerail queues <list|history|diagnose|wait|watch|reconcile-all|reconcile|pause|resume|abort-batch|retry|rerun-failed|promote|hold|unhold|dequeue|eject> [args...]",
 	"stacks":        "Usage: mergerail stacks list <owner/repo> [--json]",
 	"repos":         "Usage: mergerail repos <list|available|link|unlink|sync-labels|enable-batch-prereqs> [args...]",
-	"policy":        "Usage: mergerail policy <get|set|simulate|repo> [args...]",
+	"policy":        "Usage: mergerail policy <get|set|simulate|effective|rules-eval|repo> [args...]",
 	"naming":        "Usage: mergerail naming <show|preview|set> [flags]",
 	"pools":         "Usage: mergerail pools <list|upsert|delete> [args...]",
 	"runners":       "Usage: mergerail runners list [--json]",
@@ -214,10 +214,10 @@ var commandHelpUsage = map[string]string{ //nolint:gosec // G101: CLI help text 
 	"tokens":        "Usage: mergerail tokens <list|create|rotate|revoke> [args...]",
 	"passkeys":      "Usage: mergerail passkeys <list|rename|delete> [args...]",
 	"settings":      "Usage: mergerail settings <get|set|probe-forge|backup|backups|notify-test> [args...]",
-	"system":        "Usage: mergerail system backups [--verify] [--json]",
+	"system":        "Usage: mergerail system <backups|offsite-backups rotate-keys> [args...]",
 	"webhooks":      "Usage: mergerail webhooks <list|get|replay> [args...]",
 	"notify":        "Usage: mergerail notify <channels (list|create|update|delete|test)|deliveries> [args...]",
-	"server-update": "Usage: mergerail server-update <info|check|apply|status> [args...]",
+	"server-update": "Usage: mergerail server-update <info|check|apply|apply-updater|status> [args...]",
 }
 
 func runHelp(ctx context.Context, opts globalOpts, args []string, stdout io.Writer) error {

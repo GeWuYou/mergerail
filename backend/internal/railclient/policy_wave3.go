@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 )
@@ -55,5 +57,23 @@ func (c *Client) CreateRepoRevertPR(ctx context.Context, owner, repo string, req
 	var out generated.CreateRepoRevertResponse
 	p := fmt.Sprintf("/api/v1/repos/%s/%s/revert", url.PathEscape(owner), url.PathEscape(repo))
 	err := c.doJSON(ctx, http.MethodPost, p, req, &out)
+	return out, err
+}
+
+// GetRepoEffectivePolicy resolves the 4-layer effective policy and field provenance for owner/repo.
+func (c *Client) GetRepoEffectivePolicy(ctx context.Context, owner, repo, baseBranch string, includeRepoFile *bool) (generated.RepoEffectivePolicyResponse, error) {
+	var out generated.RepoEffectivePolicyResponse
+	q := url.Values{}
+	if b := strings.TrimSpace(baseBranch); b != "" {
+		q.Set("base_branch", b)
+	}
+	if includeRepoFile != nil {
+		q.Set("include_repo_file", strconv.FormatBool(*includeRepoFile))
+	}
+	p := fmt.Sprintf("/api/v1/repos/%s/%s/effective-policy", url.PathEscape(owner), url.PathEscape(repo))
+	if encoded := q.Encode(); encoded != "" {
+		p += "?" + encoded
+	}
+	err := c.doJSON(ctx, http.MethodGet, p, nil, &out)
 	return out, err
 }

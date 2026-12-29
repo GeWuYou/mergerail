@@ -7,12 +7,20 @@ import (
 
 // Sentinel errors returned when an update cannot be verified or dispatched.
 var (
-	ErrExecutorDisabled    = errors.New("automatic update executor is not configured")
-	ErrExecutorUnavailable = errors.New("automatic update executor is unreachable or unavailable")
-	ErrManifestUnverified  = errors.New("target release does not have a verified release manifest")
-	ErrInvalidTarget       = errors.New("requested target version does not match a verified upstream release")
-	ErrQueueBusy           = errors.New("merge queue currently has active head PRs; wait for idle or pass force_when_busy=true")
-	ErrUpdateInProgress    = errors.New("another update operation is already in progress")
+	ErrExecutorDisabled          = errors.New("automatic update executor is not configured")
+	ErrExecutorUnavailable       = errors.New("automatic update executor is unreachable or unavailable")
+	ErrManifestUnverified        = errors.New("target release does not have a verified release manifest")
+	ErrUpdaterManifestUnverified = errors.New("target release does not have a verified updater image manifest")
+	ErrInvalidTarget             = errors.New("requested target version does not match a verified upstream release")
+	ErrInvalidStrategy           = errors.New("unsupported update strategy (expected blue_green or recreate)")
+	ErrQueueBusy                 = errors.New("merge queue currently has active head PRs; wait for idle or pass force_when_busy=true")
+	ErrUpdateInProgress          = errors.New("another update operation is already in progress")
+)
+
+// Supported update cutover strategies.
+const (
+	StrategyBlueGreen = "blue_green"
+	StrategyRecreate  = "recreate"
 )
 
 // BuildInfo carries compile-time identity injected via -ldflags.
@@ -27,20 +35,21 @@ type OperationState string
 
 // Lifecycle states for an update operation persisted in status.json.
 const (
-	StateIdle       OperationState = "idle"
-	StateBackingUp  OperationState = "backing_up"
-	StatePulling    OperationState = "pulling"
-	StateRecreating OperationState = "recreating"
-	StateVerifying  OperationState = "verifying"
-	StateSucceeded  OperationState = "succeeded"
-	StateRolledBack OperationState = "rolled_back"
-	StateFailed     OperationState = "failed"
+	StateIdle         OperationState = "idle"
+	StateBackingUp    OperationState = "backing_up"
+	StatePulling      OperationState = "pulling"
+	StateStagingGreen OperationState = "staging_green"
+	StateRecreating   OperationState = "recreating"
+	StateVerifying    OperationState = "verifying"
+	StateSucceeded    OperationState = "succeeded"
+	StateRolledBack   OperationState = "rolled_back"
+	StateFailed       OperationState = "failed"
 )
 
 // IsInProgress reports whether an update operation is actively running.
 func (s OperationState) IsInProgress() bool {
 	switch s {
-	case StateBackingUp, StatePulling, StateRecreating, StateVerifying:
+	case StateBackingUp, StatePulling, StateStagingGreen, StateRecreating, StateVerifying:
 		return true
 	default:
 		return false
@@ -63,6 +72,7 @@ type OperationStatus struct {
 	FromVersion    string          `json:"from_version"`
 	TargetVersion  string          `json:"target_version"`
 	Message        string          `json:"message"`
+	Strategy       string          `json:"strategy,omitempty"`
 	FailedStage    string          `json:"failed_stage,omitempty"`
 	BackupPath     string          `json:"backup_path,omitempty"`
 	StartedAt      *time.Time      `json:"started_at,omitempty"`
@@ -111,6 +121,9 @@ type Info struct {
 	ImageRef                  string
 	ImageDigest               string
 	ManifestVerified          bool
+	UpdaterImageRef           string
+	UpdaterImageDigest        string
+	UpdaterManifestVerified   bool
 	ExecutorMode              string
 	ExecutorVersion           string
 	ExecutorUpdateRecommended bool
@@ -127,6 +140,13 @@ type ApplyRequest struct {
 	TargetVersion       string
 	ForceWhenBusy       bool
 	CleanupOldArtifacts *bool
+	Strategy            string
+}
+
+// ApplyUpdaterRequest captures caller parameters for triggering an updater sidecar self-update.
+type ApplyUpdaterRequest struct {
+	TargetVersion       string
+	CleanupOldArtifacts *bool
 }
 
 // ApplyPayload is the HMAC-signed contract posted to the updater sidecar or external webhook.
@@ -139,4 +159,5 @@ type ApplyPayload struct {
 	ImageDigest         string `json:"image_digest"`
 	BackupPath          string `json:"backup_path,omitempty"`
 	CleanupOldArtifacts *bool  `json:"cleanup_old_artifacts,omitempty"`
+	Strategy            string `json:"strategy,omitempty"`
 }

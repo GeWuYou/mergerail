@@ -113,8 +113,8 @@ func parseLinkRepoOptions(body *generated.LinkRepoRequest) (linkRepoOptions, err
 	}
 	if body.EnrollmentMode != nil {
 		v := strings.TrimSpace(string(*body.EnrollmentMode))
-		if v != "" && v != "label" && v != "auto_ready" {
-			return opts, fmt.Errorf("%w: enrollment_mode must be empty, label, or auto_ready", domain.ErrInvalidPolicy)
+		if v != "" && v != "label" && v != "auto_ready" && v != "auto_merge" {
+			return opts, fmt.Errorf("%w: enrollment_mode must be empty, label, auto_ready, or auto_merge", domain.ErrInvalidPolicy)
 		}
 		opts.enrollMode = &v
 	}

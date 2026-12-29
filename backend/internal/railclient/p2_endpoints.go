@@ -114,6 +114,13 @@ func (c *Client) RestoreOffsiteBackup(ctx context.Context, req generated.Offsite
 	return out, err
 }
 
+// RotateOffsiteBackupKeys re-encrypts existing offsite MRBK archives onto the current primary key.
+func (c *Client) RotateOffsiteBackupKeys(ctx context.Context, req generated.OffsiteBackupRotateKeysRequest) (generated.OffsiteBackupRotateKeysResponse, error) {
+	var out generated.OffsiteBackupRotateKeysResponse
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/system/backups/offsite/rotate-keys", req, &out)
+	return out, err
+}
+
 // GetChatOpsStatus fetches redacted readiness and callback URLs for two-way Slack & Feishu ChatOps.
 func (c *Client) GetChatOpsStatus(ctx context.Context) (generated.ChatOpsStatusResponse, error) {
 	var out generated.ChatOpsStatusResponse

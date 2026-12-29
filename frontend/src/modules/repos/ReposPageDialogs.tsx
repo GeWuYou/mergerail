@@ -1,6 +1,7 @@
 import { ConfirmDialog } from '@gewuyou/gkit-ui'
 import type { RepoDiagnostic } from '@/api/client'
 import { getMessages, type Locale } from '@/locales'
+import { EffectivePolicyDrawer } from '@/modules/policies/EffectivePolicyDrawer'
 import { LinkRepoDialog } from './LinkRepoDialog'
 import { RepoOnboardingDialog } from './RepoOnboardingDialog'
 
@@ -18,6 +19,8 @@ export function ReposPageDialogs({
   onboardingTarget,
   onCloseOnboarding,
   onRestoreOnboardingFocus,
+  effectivePolicyTarget,
+  onCloseEffectivePolicy,
   unlinkTarget,
   unlinkPending,
   onCloseUnlink,
@@ -35,6 +38,8 @@ export function ReposPageDialogs({
   onboardingTarget: string | null
   onCloseOnboarding: () => void
   onRestoreOnboardingFocus: () => void
+  effectivePolicyTarget: string | null
+  onCloseEffectivePolicy: () => void
   unlinkTarget: string | null
   unlinkPending: boolean
   onCloseUnlink: () => void
@@ -56,6 +61,8 @@ export function ReposPageDialogs({
           onRestoreFocus={onRestoreOnboardingFocus}
         />
       )}
+
+      <EffectivePolicyDrawer repoFullName={effectivePolicyTarget} onClose={onCloseEffectivePolicy} />
 
       <ConfirmDialog
         open={Boolean(unlinkTarget)}

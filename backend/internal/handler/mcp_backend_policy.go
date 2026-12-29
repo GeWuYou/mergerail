@@ -253,3 +253,30 @@ func (b *mcpBackend) DeleteRepoOverride(ctx context.Context, owner, repo string)
 	}
 	return generated.ActionResult{}, fmt.Errorf("unexpected response type %T", resp)
 }
+
+func (b *mcpBackend) GetRepoEffectivePolicy(ctx context.Context, owner, repo, baseBranch string, includeRepoFile *bool) (generated.RepoEffectivePolicyResponse, error) {
+	params := generated.GetRepoEffectivePolicyParams{
+		IncludeRepoFile: includeRepoFile,
+	}
+	if branch := strings.TrimSpace(baseBranch); branch != "" {
+		params.BaseBranch = &branch
+	}
+	resp, err := b.srv.GetRepoEffectivePolicy(ctx, generated.GetRepoEffectivePolicyRequestObject{
+		Owner:  owner,
+		Repo:   repo,
+		Params: params,
+	})
+	if err != nil {
+		return generated.RepoEffectivePolicyResponse{}, formatMCPBackendErr(err)
+	}
+	switch r := resp.(type) {
+	case generated.GetRepoEffectivePolicy200JSONResponse:
+		return generated.RepoEffectivePolicyResponse(r), nil
+	case generated.GetRepoEffectivePolicy400JSONResponse:
+		return generated.RepoEffectivePolicyResponse{}, fmt.Errorf("400 bad request (%s): %s", r.Code, r.Message)
+	case generated.GetRepoEffectivePolicy403JSONResponse:
+		return generated.RepoEffectivePolicyResponse{}, fmt.Errorf("403 forbidden (%s): %s", r.Code, r.Message)
+	default:
+		return generated.RepoEffectivePolicyResponse{}, fmt.Errorf("unexpected response type %T", resp)
+	}
+}

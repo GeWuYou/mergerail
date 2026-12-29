@@ -54,6 +54,9 @@ func (s *Server) ApplySystemUpdate(ctx context.Context, req generated.ApplySyste
 			v := *req.Body.CleanupOldArtifacts
 			applyReq.CleanupOldArtifacts = &v
 		}
+		if req.Body.Strategy != nil {
+			applyReq.Strategy = string(*req.Body.Strategy)
+		}
 	}
 	activeHeads := s.countActiveHeads(ctx)
 	op, err := s.updater.Apply(ctx, applyReq, activeHeads)
@@ -67,11 +70,13 @@ func (s *Server) ApplySystemUpdate(ctx context.Context, req generated.ApplySyste
 				Message:   "automatic update executor is not configured",
 				RequestID: reqID,
 			}, nil
-		case errors.Is(err, updater.ErrManifestUnverified), errors.Is(err, updater.ErrInvalidTarget):
+		case errors.Is(err, updater.ErrManifestUnverified), errors.Is(err, updater.ErrInvalidTarget), errors.Is(err, updater.ErrInvalidStrategy):
 			httpresponse.RecordRejection(ctx, "invalid_update_target", err)
 			msg := "requested target version does not match a verified upstream release"
 			if errors.Is(err, updater.ErrManifestUnverified) {
 				msg = "target release does not have a verified release manifest"
+			} else if errors.Is(err, updater.ErrInvalidStrategy) {
+				msg = err.Error()
 			}
 			return generated.ApplySystemUpdate400JSONResponse{
 				Code:      "invalid_update_target",
@@ -116,9 +121,84 @@ func (s *Server) ApplySystemUpdate(ctx context.Context, req generated.ApplySyste
 			"from_version":    op.FromVersion,
 			"target_version":  op.TargetVersion,
 			"force_when_busy": applyReq.ForceWhenBusy,
+			"strategy":        op.Strategy,
 		}),
 	})
 	return generated.ApplySystemUpdate202JSONResponse(toGeneratedOperationStatus(op)), nil
+}
+
+// ApplyUpdaterSelfUpdate triggers a verified self-update of the mergerail-updater sidecar.
+func (s *Server) ApplyUpdaterSelfUpdate(ctx context.Context, req generated.ApplyUpdaterSelfUpdateRequestObject) (generated.ApplyUpdaterSelfUpdateResponseObject, error) {
+	actor, err := s.authorizeGlobal(ctx, auth.CapSystemUpdate)
+	if err != nil {
+		return nil, err
+	}
+	ctx = requestContext(ctx)
+	applyReq := updater.ApplyUpdaterRequest{}
+	if req.Body != nil {
+		if req.Body.TargetVersion != nil {
+			applyReq.TargetVersion = *req.Body.TargetVersion
+		}
+		if req.Body.CleanupOldArtifacts != nil {
+			v := *req.Body.CleanupOldArtifacts
+			applyReq.CleanupOldArtifacts = &v
+		}
+	}
+	op, err := s.updater.ApplyUpdaterSelfUpdate(ctx, applyReq)
+	if err != nil {
+		reqID := strPtrOrNil(diagnostics.RequestID(ctx))
+		switch {
+		case errors.Is(err, updater.ErrExecutorDisabled):
+			httpresponse.RecordRejection(ctx, "executor_disabled", err)
+			return generated.ApplyUpdaterSelfUpdate501JSONResponse{
+				Code:      "executor_disabled",
+				Message:   "automatic update executor is not configured",
+				RequestID: reqID,
+			}, nil
+		case errors.Is(err, updater.ErrUpdaterManifestUnverified), errors.Is(err, updater.ErrInvalidTarget):
+			httpresponse.RecordRejection(ctx, "invalid_update_target", err)
+			msg := "requested target version does not match a verified upstream release"
+			if errors.Is(err, updater.ErrUpdaterManifestUnverified) {
+				msg = "target release does not have a verified updater image manifest"
+			}
+			return generated.ApplyUpdaterSelfUpdate400JSONResponse{
+				Code:      "invalid_update_target",
+				Message:   msg,
+				RequestID: reqID,
+			}, nil
+		case errors.Is(err, updater.ErrUpdateInProgress):
+			httpresponse.RecordRejection(ctx, "update_in_progress", err)
+			return generated.ApplyUpdaterSelfUpdate409JSONResponse{
+				Code:      "update_in_progress",
+				Message:   "another update operation is already in progress",
+				RequestID: reqID,
+			}, nil
+		case errors.Is(err, updater.ErrExecutorUnavailable):
+			httpresponse.RecordRejection(ctx, "executor_unavailable", err)
+			return generated.ApplyUpdaterSelfUpdate503JSONResponse(buildErrorResponse(ctx, "executor_unavailable", "automatic update executor is unreachable or unavailable")), nil
+		default:
+			return nil, err
+		}
+	}
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:   domain.AuditCategorySystem,
+		Action:     domain.AuditActionUpdaterSelfUpdateApplied,
+		TargetType: "updater_self_update",
+		TargetID:   op.TargetVersion,
+		Summary:    fmt.Sprintf("Initiated updater sidecar self-update from %s to %s (operation=%s)", op.FromVersion, op.TargetVersion, op.OperationID),
+		SummaryKey: "audit_summary.updater_self_update_applied",
+		SummaryParams: map[string]string{
+			"from":      op.FromVersion,
+			"to":        op.TargetVersion,
+			"operation": op.OperationID,
+		},
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{
+			"operation_id":   op.OperationID,
+			"from_version":   op.FromVersion,
+			"target_version": op.TargetVersion,
+		}),
+	})
+	return generated.ApplyUpdaterSelfUpdate202JSONResponse(toGeneratedOperationStatus(op)), nil
 }
 
 // GetSystemUpdateStatus returns the latest server self-update operation status.
@@ -151,6 +231,11 @@ func toGeneratedUpdateInfo(info updater.Info) generated.UpdateInfoResponse {
 		v := info.ExecutorUpdateRecommended
 		execUpdateRecommended = &v
 	}
+	var updaterVerified *bool
+	if info.UpdaterManifestVerified || info.UpdaterImageRef != "" {
+		v := info.UpdaterManifestVerified
+		updaterVerified = &v
+	}
 	return generated.UpdateInfoResponse{
 		CurrentVersion:            info.CurrentVersion,
 		GitCommit:                 info.GitCommit,
@@ -167,6 +252,9 @@ func toGeneratedUpdateInfo(info updater.Info) generated.UpdateInfoResponse {
 		ImageRef:                  strPtrOrNil(info.ImageRef),
 		ImageDigest:               strPtrOrNil(info.ImageDigest),
 		ManifestVerified:          info.ManifestVerified,
+		UpdaterImageRef:           strPtrOrNil(info.UpdaterImageRef),
+		UpdaterImageDigest:        strPtrOrNil(info.UpdaterImageDigest),
+		UpdaterManifestVerified:   updaterVerified,
 		ExecutorMode:              generated.UpdateExecutorMode(info.ExecutorMode),
 		ExecutorVersion:           strPtrOrNil(info.ExecutorVersion),
 		ExecutorUpdateRecommended: execUpdateRecommended,
@@ -192,6 +280,11 @@ func toGeneratedOperationStatus(op updater.OperationStatus) generated.UpdateOper
 		}
 		cleanup = summary
 	}
+	var strategy *generated.UpdateStrategy
+	if op.Strategy != "" {
+		v := generated.UpdateStrategy(op.Strategy)
+		strategy = &v
+	}
 	return generated.UpdateOperationStatus{
 		OperationID:    op.OperationID,
 		State:          generated.UpdateOperationState(op.State),
@@ -199,6 +292,7 @@ func toGeneratedOperationStatus(op updater.OperationStatus) generated.UpdateOper
 		FromVersion:    op.FromVersion,
 		TargetVersion:  op.TargetVersion,
 		Message:        op.Message,
+		Strategy:       strategy,
 		FailedStage:    strPtrOrNil(op.FailedStage),
 		BackupPath:     strPtrOrNil(op.BackupPath),
 		CleanupSummary: cleanup,

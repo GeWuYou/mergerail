@@ -162,6 +162,19 @@ func registerParityToolsSystemRoutes(routes map[string]http.HandlerFunc) {
 		w.WriteHeader(http.StatusAccepted)
 		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-9", State: generated.UpdateOperationStatePulling})
 	}
+	routes["POST /api/v1/system/update/updater"] = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-upd-9", State: generated.UpdateOperationStatePulling})
+	}
+	routes["POST /api/v1/system/backups/offsite/rotate-keys"] = func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(generated.OffsiteBackupRotateKeysResponse{DryRun: true, KeyID: "abcdef12", Scanned: 2, Rotated: 1, AlreadyCurrent: 1})
+	}
+	routes["GET /api/v1/repos/acme/app/effective-policy"] = func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(generated.RepoEffectivePolicyResponse{
+			RepoFullName: "acme/app", BaseBranch: "main", PoolName: "default", RepoFilePresent: true,
+			Provenance: []generated.PolicyFieldProvenance{{Field: "enrollment_mode", Value: "auto_merge", Source: generated.PolicyFieldProvenanceSourceRepoFile}},
+		})
+	}
 	routes["GET /api/v1/system/update/status"] = func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-9", State: generated.UpdateOperationStateSucceeded})
 	}
@@ -222,7 +235,10 @@ func TestMCPServerParityToolsEndToEnd(t *testing.T) {
 		{"mq_test_notify", `{}`, `"status_code": 200`},
 		{"mq_get_server_update", `{}`, `"v1.0.0"`},
 		{"mq_check_server_update", `{}`, `"v1.2.0"`},
-		{"mq_apply_server_update", `{"target_version":"v1.2.0"}`, `"pulling"`},
+		{"mq_apply_server_update", `{"target_version":"v1.2.0","strategy":"blue_green"}`, `"pulling"`},
+		{"mq_apply_updater_update", `{"target_version":"v1.2.0"}`, `"op-upd-9"`},
+		{"mq_rotate_offsite_backup_keys", `{"dry_run":true}`, `"abcdef12"`},
+		{"mq_get_effective_policy", `{"repo":"acme/app","base_branch":"main","include_repo_file":true}`, `"repo_file_present": true`},
 		{"mq_get_server_update_status", `{}`, `"succeeded"`},
 		{"mq_patch_policy", `{"auto_ready_skip_failed_ci":true,"pr_commands_enabled":false,"bot_authors":["renovate[bot]"],"author_priority_weights":{"renovate[bot]":95}}`, `"auto_ready_skip_failed_ci": true`},
 		{"mq_set_repo_override", `{"repo":"acme/app","auto_ready_skip_failed_ci":true,"pr_commands_enabled":true,"bot_authors":["dependabot[bot]"],"author_priority_weights":{"dependabot[bot]":90}}`, `"dependabot[bot]": 90`},

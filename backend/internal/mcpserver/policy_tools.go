@@ -93,6 +93,19 @@ func repoOverrideToolDefinitions(namingSchema map[string]any) []toolDefinition {
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		{
+			Name:        "mq_get_effective_policy",
+			Description: "Resolve the effective 4-layer merge queue policy and field-level provenance for a repository without listing open pull requests.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"repo"},
+				"properties": map[string]any{
+					"repo":              map[string]any{"type": "string", "description": "Repository full name (owner/repo)"},
+					"base_branch":       map[string]any{"type": "string", "description": "Optional base branch ref for in-repo policy files (defaults to main)"},
+					"include_repo_file": map[string]any{"type": "boolean", "description": "When true (default), include in-repo .mergerail.toml; when false, resolve strictly from local state"},
+				},
+			},
+		},
+		{
 			Name:        "mq_set_repo_override",
 			Description: "Create or partially update a per-repository merge queue policy override (merges onto existing override). For naming template changes, prefer mq_get_naming / mq_preview_naming / mq_set_naming.",
 			InputSchema: map[string]any{
@@ -103,7 +116,7 @@ func repoOverrideToolDefinitions(namingSchema map[string]any) []toolDefinition {
 					"paused":                                 map[string]any{"type": "boolean"},
 					"preview_only":                           map[string]any{"type": "boolean", "description": "When true, preview before/after/changes without mutating policy state"},
 					"dry_run":                                map[string]any{"type": "boolean", "description": "Set the repository override's merge-queue dry_run mode"},
-					"enrollment_mode":                        map[string]any{"type": "string", "enum": []string{"label", "auto_ready"}},
+					"enrollment_mode":                        map[string]any{"type": "string", "enum": []string{"label", "auto_ready", "auto_merge"}},
 					"merge_method":                           map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only"}},
 					"update_style":                           map[string]any{"type": "string", "enum": []string{"merge", "rebase"}},
 					"delete_branch_after_merge":              map[string]any{"type": "string", "enum": []string{"repo_default", "true", "false"}},
@@ -289,4 +302,20 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 		return s.dryRunSetRepoOverride(ctx, owner, repo, patch)
 	}
 	return s.client.PatchRepoOverride(ctx, owner, repo, patch)
+}
+
+func (s *Server) callGetEffectivePolicy(ctx context.Context, rawArgs json.RawMessage) (any, error) {
+	var a struct {
+		Repo            string `json:"repo"`
+		BaseBranch      string `json:"base_branch"`
+		IncludeRepoFile *bool  `json:"include_repo_file"`
+	}
+	if err := json.Unmarshal(rawArgs, &a); err != nil {
+		return nil, err
+	}
+	owner, repo, ok := splitRepo(a.Repo)
+	if !ok {
+		return nil, fmt.Errorf("invalid repo %q: expected owner/repo", a.Repo)
+	}
+	return s.client.GetRepoEffectivePolicy(ctx, owner, repo, a.BaseBranch, a.IncludeRepoFile)
 }

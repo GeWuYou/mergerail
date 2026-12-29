@@ -127,7 +127,7 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	fs.SetOutput(stderr)
 	paused := fs.String("paused", "", "true|false")
 	dryRun := fs.String("dry-run", "", "true|false")
-	enrollment := fs.String("enrollment-mode", "", "label|auto_ready")
+	enrollment := fs.String("enrollment-mode", "", "label|auto_ready|auto_merge")
 	mergeMethod := fs.String("merge-method", "", "auto|merge|squash|rebase|rebase-merge|fast-forward-only")
 	updateStyle := fs.String("update-style", "", "merge|rebase")
 	deleteBranch := fs.String("delete-branch", "", "repo_default|true|false")

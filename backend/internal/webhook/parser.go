@@ -109,6 +109,9 @@ type standardWebhookPayload struct {
 	CheckSuite *struct {
 		HeadSHA string `json:"head_sha"`
 	} `json:"check_suite"`
+	MergeGroup *struct {
+		HeadSHA string `json:"head_sha"`
+	} `json:"merge_group"`
 	Repository *struct {
 		FullName string `json:"full_name"`
 		Name     string `json:"name"`
@@ -157,13 +160,15 @@ type gitlabWebhookPayload struct {
 		IID int `json:"iid"`
 	} `json:"merge_request"`
 	ObjectAttributes *struct {
-		ID           int64  `json:"id"`
-		IID          int    `json:"iid"`
-		Action       string `json:"action"`
-		Status       string `json:"status"`
-		SHA          string `json:"sha"`
-		Note         string `json:"note"`
-		NoteableType string `json:"noteable_type"` //nolint:misspell // GitLab webhook API field name
+		ID                        int64  `json:"id"`
+		IID                       int    `json:"iid"`
+		Action                    string `json:"action"`
+		Status                    string `json:"status"`
+		SHA                       string `json:"sha"`
+		Note                      string `json:"note"`
+		NoteableType              string `json:"noteable_type"` //nolint:misspell // GitLab webhook API field name
+		MergeWhenPipelineSucceeds *bool  `json:"merge_when_pipeline_succeeds"`
+		AutoMergeEnabled          *bool  `json:"auto_merge_enabled"`
 	} `json:"object_attributes"`
 }
 
@@ -346,6 +351,9 @@ func extractStandardBurstSHA(payload standardWebhookPayload) string {
 	if payload.CheckSuite != nil && strings.TrimSpace(payload.CheckSuite.HeadSHA) != "" {
 		return strings.TrimSpace(payload.CheckSuite.HeadSHA)
 	}
+	if payload.MergeGroup != nil && strings.TrimSpace(payload.MergeGroup.HeadSHA) != "" {
+		return strings.TrimSpace(payload.MergeGroup.HeadSHA)
+	}
 	return ""
 }
 
@@ -385,7 +393,12 @@ func isStandardNonCreatedPRComment(event, eventType string, payload standardWebh
 	return payload.IsPull || (payload.Issue != nil && isNonNullJSON(payload.Issue.PullRequest))
 }
 
+// isStandardBotAction identifies comment/label events that may be self-triggered by the bot.
+// GitHub pull_request auto_merge_enabled/auto_merge_disabled and merge_group events are never bot self-actions.
 func isStandardBotAction(event, eventType, action string) bool {
+	if event == "merge_group" || action == "auto_merge_enabled" || action == "auto_merge_disabled" {
+		return false
+	}
 	return event == "issue_comment" ||
 		event == "pull_request_comment" ||
 		eventType == "pull_request_comment" ||

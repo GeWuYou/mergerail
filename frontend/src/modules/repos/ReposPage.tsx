@@ -12,7 +12,6 @@ import {
   EmptyState,
   PageHeader,
   Tooltip,
-  type AdaptiveFilterField,
   type AppDataTableSort,
 } from '@gewuyou/gkit-ui'
 import { ClipboardCheck, FolderGit2, Link2, RefreshCw } from 'lucide-react'
@@ -26,7 +25,13 @@ import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn, formatDateTime, splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-import { createRepoColumns, exportRepoDiagnostics, filterAndCountRepos, isRepoUnprotected } from './repoColumns'
+import {
+  buildRepoPoolFilterFields,
+  createRepoColumns,
+  exportRepoDiagnostics,
+  filterAndCountRepos,
+  isRepoUnprotected,
+} from './repoColumns'
 import { RepoMobileCard, RepoSummaryCards } from './RepoDiagnosticsWidgets'
 import { ReposPageDialogs, type PendingBulkRepoAction } from './ReposPageDialogs'
 
@@ -41,6 +46,7 @@ export function ReposPage() {
   const { can } = useAuthCapabilities()
   const canWriteRepos = can('repos.write')
   const canLinkRepos = can('repos.write') && can('policies.write')
+  const canReadPolicies = can('policies.read')
   const [searchParams, setSearchParams] = useSearchParams()
   const urlQuery = searchParams.get('q') ?? ''
   const [queryInput, setQueryInput] = useState(urlQuery)
@@ -56,6 +62,7 @@ export function ReposPage() {
   const [unlinkTarget, setUnlinkTarget] = useState<string | null>(null)
   const [pendingBulk, setPendingBulk] = useState<PendingBulkRepoAction | null>(null)
   const [onboardingTarget, setOnboardingTarget] = useState<string | null>(null)
+  const [effectivePolicyTarget, setEffectivePolicyTarget] = useState<string | null>(null)
   const [recentlyLinked, setRecentlyLinked] = useState<string | null>(null)
   const onboardingTrigger = useRef<HTMLButtonElement | null>(null)
 
@@ -162,11 +169,7 @@ export function ReposPage() {
   })
 
   const repos = useMemo(() => data?.repos ?? [], [data?.repos])
-
-  const poolFilterOptions = useMemo(() => {
-    const names = Array.from(new Set(repos.map((r) => r.pool_name).filter((n): n is string => Boolean(n)))).sort()
-    return [{ value: '', label: t.repos.filterPoolAll }, ...names.map((name) => ({ value: name, label: name }))]
-  }, [repos, t.repos.filterPoolAll])
+  const filterFields = useMemo(() => buildRepoPoolFilterFields(repos, poolFilter, t), [poolFilter, repos, t])
 
   const { filtered: statusFiltered, counts: filterCounts } = useMemo(
     () => filterAndCountRepos(repos, debouncedQuery, poolFilter, statusFilter),
@@ -208,22 +211,6 @@ export function ReposPage() {
     },
     [showToast, t.p1.exportedToast],
   )
-  const filterFields = useMemo<AdaptiveFilterField[]>(
-    () =>
-      poolFilterOptions.length > 1
-        ? [
-            {
-              key: 'pool',
-              label: t.repos.pool,
-              control: 'select',
-              value: poolFilter,
-              defaultValue: '',
-              options: poolFilterOptions,
-            },
-          ]
-        : [],
-    [poolFilter, poolFilterOptions, t.repos.pool],
-  )
 
   const columns = useMemo(
     () =>
@@ -231,15 +218,17 @@ export function ReposPage() {
         locale,
         canWriteRepos,
         canLinkRepos,
+        canReadPolicies,
         syncPending: syncMut.isPending,
         enableBatchPending: enableBatchMut.isPending,
         onOpenOnboarding: openOnboarding,
+        onInspectPolicy: setEffectivePolicyTarget,
         onNavigateEvents: (fullName) => navigate(`/events?repo=${encodeURIComponent(fullName)}`),
         onSyncLabels: (fullName) => syncMut.mutate(fullName),
         onEnableBatch: (fullName) => enableBatchMut.mutate(fullName),
         onUnlink: setUnlinkTarget,
       }),
-    [canLinkRepos, canWriteRepos, enableBatchMut, locale, navigate, openOnboarding, syncMut],
+    [canLinkRepos, canReadPolicies, canWriteRepos, enableBatchMut, locale, navigate, openOnboarding, syncMut],
   )
 
   const columnSettings = useTableColumnSettings('repos', columns)
@@ -365,9 +354,11 @@ export function ReposPage() {
                 locale={locale}
                 canWriteRepos={canWriteRepos}
                 canLinkRepos={canLinkRepos}
+                canReadPolicies={canReadPolicies}
                 syncPending={syncMut.isPending}
                 enableBatchPending={enableBatchMut.isPending}
                 onOpenOnboarding={openOnboarding}
+                onInspectPolicy={setEffectivePolicyTarget}
                 onNavigateEvents={(fullName) => navigate(`/events?repo=${encodeURIComponent(fullName)}`)}
                 onSyncLabels={(fullName) => syncMut.mutate(fullName)}
                 onEnableBatch={(fullName) => enableBatchMut.mutate(fullName)}
@@ -436,6 +427,8 @@ export function ReposPage() {
         onboardingTarget={onboardingTarget}
         onCloseOnboarding={() => setOnboardingTarget(null)}
         onRestoreOnboardingFocus={() => onboardingTrigger.current?.focus()}
+        effectivePolicyTarget={effectivePolicyTarget}
+        onCloseEffectivePolicy={() => setEffectivePolicyTarget(null)}
         unlinkTarget={unlinkTarget}
         unlinkPending={unlinkMut.isPending}
         onCloseUnlink={() => setUnlinkTarget(null)}

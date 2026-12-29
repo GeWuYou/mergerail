@@ -189,6 +189,13 @@ func (c *Client) ApplySystemUpdate(ctx context.Context, req generated.ApplyUpdat
 	return out, err
 }
 
+// ApplyUpdaterSelfUpdate initiates an asynchronous updater sidecar self-update operation.
+func (c *Client) ApplyUpdaterSelfUpdate(ctx context.Context, req generated.ApplyUpdaterUpdateRequest) (generated.UpdateOperationStatus, error) {
+	var out generated.UpdateOperationStatus
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/system/update/updater", req, &out)
+	return out, err
+}
+
 // GetSystemUpdateStatus returns the latest server self-update operation status.
 func (c *Client) GetSystemUpdateStatus(ctx context.Context) (generated.UpdateOperationStatus, error) {
 	var out generated.UpdateOperationStatus

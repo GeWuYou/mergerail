@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -24,18 +23,23 @@ const targetStopGraceSeconds = 40
 
 // Executor performs single-flight pull, clone-recreate, health verification, and rollback.
 type Executor struct {
-	docker          *DockerClient
-	healthClient    *http.Client
-	targetContainer string
-	allowedImage    string
-	healthURL       string
-	readyURL        string
-	stateDir        string
-	dbPath          string
-	cleanupDefault  *bool
-	healthTimeout   time.Duration
-	pollInterval    time.Duration
-	logger          *slog.Logger
+	docker           *DockerClient
+	healthClient     *http.Client
+	targetContainer  string
+	allowedImage     string
+	selfContainer    string
+	allowedSelfImage string
+	selfHealthURL    string
+	defaultStrategy  string
+	healthURL        string
+	readyURL         string
+	stateDir         string
+	dbPath           string
+	cleanupDefault   *bool
+	healthTimeout    time.Duration
+	pollInterval     time.Duration
+	greenHealthURLFn func(greenName string) string
+	logger           *slog.Logger
 
 	mu       sync.Mutex
 	running  bool
@@ -57,6 +61,11 @@ func (e *Executor) ValidatePayload(p updater.ApplyPayload) error {
 	expectedRef := e.allowedImage + "@" + p.ImageDigest
 	if p.ImageRef != expectedRef {
 		return fmt.Errorf("image_ref %q does not match allowed image %q", p.ImageRef, expectedRef)
+	}
+	if strings.TrimSpace(p.Strategy) != "" {
+		if _, err := updater.NormalizeStrategy(p.Strategy); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -107,6 +116,7 @@ func (e *Executor) Wait(ctx context.Context) error {
 
 // Execute runs the full update pipeline synchronously and writes terminal status to status.json.
 func (e *Executor) Execute(ctx context.Context, p updater.ApplyPayload) updater.OperationStatus {
+	strategy := e.effectiveStrategy(p.Strategy)
 	started := time.Now().UTC()
 	status := updater.OperationStatus{
 		OperationID:   p.OperationID,
@@ -115,6 +125,7 @@ func (e *Executor) Execute(ctx context.Context, p updater.ApplyPayload) updater.
 		FromVersion:   p.FromVersion,
 		TargetVersion: p.TargetVersion,
 		Message:       fmt.Sprintf("Pulling verified image %s", p.ImageDigest[:19]),
+		Strategy:      strategy,
 		BackupPath:    p.BackupPath,
 		StartedAt:     &started,
 		UpdatedAt:     started,
@@ -125,25 +136,36 @@ func (e *Executor) Execute(ctx context.Context, p updater.ApplyPayload) updater.
 		return e.failStatus(status, "Failed to pull verified container image", err)
 	}
 
-	status.State = updater.StateRecreating
-	status.Progress = 55
-	status.Message = fmt.Sprintf("Recreating container %s with %s", e.targetContainer, p.TargetTag)
-	e.writeStatus(status)
-
 	opCtx, cancelOp := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancelOp()
+
+	if strategy == updater.StrategyRecreate {
+		status.State = updater.StateRecreating
+		status.Progress = 55
+		status.Message = fmt.Sprintf("Recreating container %s with %s", e.targetContainer, p.TargetTag)
+		e.writeStatus(status)
+	}
 
 	inspect, err := e.docker.InspectContainer(opCtx, e.targetContainer)
 	if err != nil {
 		return e.failStatus(status, "Failed to inspect target container", err)
 	}
-	oldImageID := strings.TrimSpace(inspect.Image)
-	createBody, extraNets := buildCreatePayload(inspect, p.ImageRef)
-	rollbackName := fmt.Sprintf("%s-rollback-%d", e.targetContainer, time.Now().UTC().Unix())
-
 	if err := e.preflightHealth(opCtx); err != nil {
 		return e.failStatus(status, "Pre-flight health check failed", err)
 	}
+	if strategy == updater.StrategyBlueGreen {
+		if failedStatus, failed := e.runBlueGreenPreVerification(ctx, opCtx, status, p, inspect); failed {
+			return failedStatus
+		}
+		status.State = updater.StateRecreating
+		status.Progress = 65
+		status.Message = fmt.Sprintf("Recreating container %s with %s", e.targetContainer, p.TargetTag)
+		e.writeStatus(status)
+	}
+
+	oldImageID := strings.TrimSpace(inspect.Image)
+	createBody, extraNets := buildCreatePayload(inspect, p.ImageRef)
+	rollbackName := fmt.Sprintf("%s-rollback-%d", e.targetContainer, time.Now().UTC().Unix())
 
 	if err := e.docker.StopContainer(opCtx, e.targetContainer, targetStopGraceSeconds); err != nil {
 		return e.failStatus(status, "Failed to stop running container", err)
@@ -305,116 +327,6 @@ func (e *Executor) finalizeUpdate(
 	return status
 }
 
-type extraNetwork struct {
-	name string
-	ep   EndpointConfig
-}
-
-func buildCreatePayload(inspect ContainerInspect, newImage string) (map[string]any, []extraNetwork) {
-	body := make(map[string]any, len(inspect.Config)+2)
-	shortID := inspect.ID
-	if len(shortID) > 12 {
-		shortID = shortID[:12]
-	}
-	for k, v := range inspect.Config {
-		if skipOrCleanConfigField(body, k, v, shortID) {
-			continue
-		}
-		body[k] = v
-	}
-	body["Image"] = newImage
-	if inspect.HostConfig != nil {
-		body["HostConfig"] = inspect.HostConfig
-	}
-
-	netCfg, extras := buildCreateNetworks(inspect, shortID)
-	if netCfg != nil {
-		body["NetworkingConfig"] = netCfg
-	}
-	return body, extras
-}
-
-func skipOrCleanConfigField(body map[string]any, key string, val any, shortID string) bool {
-	switch key {
-	case "Hostname":
-		hs, ok := val.(string)
-		return ok && shortID != "" && hs == shortID
-	case "MacAddress":
-		return true
-	case "Labels":
-		if labels, ok := val.(map[string]any); ok {
-			body[key] = stripOCILabels(labels)
-			return true
-		}
-	}
-	return false
-}
-
-func stripOCILabels(labels map[string]any) map[string]any {
-	cleaned := make(map[string]any, len(labels))
-	for lk, lv := range labels {
-		if strings.HasPrefix(lk, "org.opencontainers.image.") {
-			continue
-		}
-		cleaned[lk] = lv
-	}
-	return cleaned
-}
-
-func buildCreateNetworks(inspect ContainerInspect, shortID string) (map[string]any, []extraNetwork) {
-	networkMode := ""
-	if inspect.HostConfig != nil {
-		if nm, ok := inspect.HostConfig["NetworkMode"].(string); ok {
-			networkMode = strings.TrimSpace(nm)
-		}
-	}
-	modeLower := strings.ToLower(networkMode)
-	if modeLower == "host" || modeLower == "none" || strings.HasPrefix(modeLower, "container:") {
-		return nil, nil
-	}
-
-	netNames := make([]string, 0, len(inspect.NetworkSettings.Networks))
-	for name := range inspect.NetworkSettings.Networks {
-		netNames = append(netNames, name)
-	}
-	sort.Strings(netNames)
-	if len(netNames) == 0 {
-		return nil, nil
-	}
-
-	primary := netNames[0]
-	if _, exists := inspect.NetworkSettings.Networks[networkMode]; networkMode != "" && exists {
-		primary = networkMode
-	}
-	netCfg := map[string]any{
-		"EndpointsConfig": map[string]EndpointConfig{
-			primary: sanitizeEndpoint(inspect.NetworkSettings.Networks[primary], shortID),
-		},
-	}
-	var extras []extraNetwork
-	for _, name := range netNames {
-		if name == primary {
-			continue
-		}
-		extras = append(extras, extraNetwork{
-			name: name,
-			ep:   sanitizeEndpoint(inspect.NetworkSettings.Networks[name], shortID),
-		})
-	}
-	return netCfg, extras
-}
-
-func sanitizeEndpoint(ep EndpointConfig, oldShortID string) EndpointConfig {
-	out := EndpointConfig{IPAMConfig: ep.IPAMConfig}
-	for _, a := range ep.Aliases {
-		if oldShortID != "" && a == oldShortID {
-			continue
-		}
-		out.Aliases = append(out.Aliases, a)
-	}
-	return out
-}
-
 func recordFailedStage(st *updater.OperationStatus) {
 	if st.FailedStage == "" && st.State.IsInProgress() {
 		st.FailedStage = string(st.State)
@@ -439,7 +351,7 @@ func (e *Executor) writeStatus(st updater.OperationStatus) {
 		st.UpdatedAt = time.Now().UTC()
 	}
 	parentDir := filepath.Dir(e.stateDir)
-	if err := os.MkdirAll(e.stateDir, 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Clean(e.stateDir), 0o750); err != nil { //nolint:gosec // G703: operator-configured updater state directory
 		e.logger.Warn("create update state dir failed", "error", err)
 		return
 	}
@@ -457,7 +369,7 @@ func (e *Executor) writeStatus(st updater.OperationStatus) {
 	cleanupTmp := true
 	defer func() {
 		if cleanupTmp {
-			_ = os.Remove(tmpPath)
+			_ = os.Remove(tmpPath) //nolint:gosec // G703: temp file created inside managed stateDir
 		}
 	}()
 	if err := tmpFile.Chmod(0o640); err != nil {
@@ -481,7 +393,7 @@ func (e *Executor) writeStatus(st updater.OperationStatus) {
 	}
 	syncOwnership(e.stateDir, parentDir, tmpPath)
 	finalPath := filepath.Join(e.stateDir, "status.json")
-	if err := os.Rename(tmpPath, finalPath); err != nil {
+	if err := os.Rename(tmpPath, finalPath); err != nil { //nolint:gosec // G703: atomic commit inside managed stateDir
 		e.logger.Warn("commit status failed", "error", err)
 		return
 	}

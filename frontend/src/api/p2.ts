@@ -8,6 +8,8 @@ import type {
   OffsiteBackupPushResponse,
   OffsiteBackupRestoreRequest,
   OffsiteBackupRestoreResponse,
+  OffsiteBackupRotateKeysRequest,
+  OffsiteBackupRotateKeysResponse,
   PolicyRulesEvalRequest,
   PolicyRulesEvalResponse,
   RepoOpenPullsResponse,
@@ -41,6 +43,12 @@ export const p2Api = {
 
   restoreOffsiteBackup: (body: OffsiteBackupRestoreRequest) =>
     request<OffsiteBackupRestoreResponse>('/api/v1/system/backups/offsite/restore', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  rotateOffsiteBackupKeys: (body: OffsiteBackupRotateKeysRequest = {}) =>
+    request<OffsiteBackupRotateKeysResponse>('/api/v1/system/backups/offsite/rotate-keys', {
       method: 'POST',
       body: JSON.stringify(body),
     }),

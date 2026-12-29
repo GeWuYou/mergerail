@@ -21,7 +21,7 @@ func globalPolicyAndPoolToolDefinitions(namingSchema map[string]any) []toolDefin
 					"enabled":                                map[string]any{"type": "boolean"},
 					"preview_only":                           map[string]any{"type": "boolean", "description": "When true, preview before/after/changes without mutating global policy state"},
 					"dry_run":                                map[string]any{"type": "boolean", "description": "Set the global policy's merge-queue dry_run mode"},
-					"enrollment_mode":                        map[string]any{"type": "string", "enum": []string{"label", "auto_ready"}},
+					"enrollment_mode":                        map[string]any{"type": "string", "enum": []string{"label", "auto_ready", "auto_merge"}},
 					"merge_method":                           map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only"}},
 					"update_style":                           map[string]any{"type": "string", "enum": []string{"merge", "rebase"}},
 					"delete_branch_after_merge":              map[string]any{"type": "string", "enum": []string{"repo_default", "true", "false"}},

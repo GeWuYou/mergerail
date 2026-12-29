@@ -149,6 +149,28 @@ func (b *mcpBackend) ApplySystemUpdate(ctx context.Context, req generated.ApplyU
 	}
 }
 
+func (b *mcpBackend) ApplyUpdaterSelfUpdate(ctx context.Context, req generated.ApplyUpdaterUpdateRequest) (generated.UpdateOperationStatus, error) {
+	body := req
+	resp, err := b.srv.ApplyUpdaterSelfUpdate(ctx, generated.ApplyUpdaterSelfUpdateRequestObject{Body: &body})
+	if err != nil {
+		return generated.UpdateOperationStatus{}, formatMCPBackendErr(err)
+	}
+	switch r := resp.(type) {
+	case generated.ApplyUpdaterSelfUpdate202JSONResponse:
+		return generated.UpdateOperationStatus(r), nil
+	case generated.ApplyUpdaterSelfUpdate400JSONResponse:
+		return generated.UpdateOperationStatus{}, fmt.Errorf("400 bad request (%s): %s", r.Code, r.Message)
+	case generated.ApplyUpdaterSelfUpdate409JSONResponse:
+		return generated.UpdateOperationStatus{}, fmt.Errorf("409 conflict (%s): %s", r.Code, r.Message)
+	case generated.ApplyUpdaterSelfUpdate501JSONResponse:
+		return generated.UpdateOperationStatus{}, fmt.Errorf("501 not implemented (%s): %s", r.Code, r.Message)
+	case generated.ApplyUpdaterSelfUpdate503JSONResponse:
+		return generated.UpdateOperationStatus{}, fmt.Errorf("503 service unavailable (%s): %s", r.Code, r.Message)
+	default:
+		return generated.UpdateOperationStatus{}, fmt.Errorf("unexpected response type %T", resp)
+	}
+}
+
 func (b *mcpBackend) GetSystemUpdateStatus(ctx context.Context) (generated.UpdateOperationStatus, error) {
 	resp, err := b.srv.GetSystemUpdateStatus(ctx, generated.GetSystemUpdateStatusRequestObject{})
 	if err != nil {

@@ -10,11 +10,13 @@ import {
   Play,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Undo2,
   XCircle,
 } from 'lucide-react'
 import type { QueueItem, RepoQueueView } from '@/api/client'
 import { Badge, Button } from '@gewuyou/gkit-ui'
+import { enrollmentIdleHint, enrollmentModeBadgeVariant, enrollmentModeLabel } from '@/lib/enrollmentMode'
 import { cn, shortSha } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
@@ -51,6 +53,7 @@ export interface RepoQueueCardProps {
   selectedWaitingKeys?: ReadonlySet<string>
   onToggleWaitingSelect?: (key: string, checked: boolean) => void
   onToggleWaitingSelectMany?: (keys: readonly string[], checked: boolean) => void
+  onInspectPolicy?: (full: string) => void
   onEnqueuePr?: (full: string) => void
   onAdjustPriority?: (target: PriorityAdjustTarget) => void
   onRevertCommit?: (full: string, commitSha?: string) => void
@@ -77,6 +80,7 @@ export function RepoQueueCard({
   selectedWaitingKeys,
   onToggleWaitingSelect,
   onToggleWaitingSelectMany,
+  onInspectPolicy,
   onEnqueuePr,
   onAdjustPriority,
   onRevertCommit,
@@ -102,8 +106,8 @@ export function RepoQueueCard({
             {q.repo_full_name}
           </span>
           {q.pool_name && <Badge variant="neutral">{t.queues.poolBadge.replace('{pool}', q.pool_name)}</Badge>}
-          <Badge variant={q.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}>
-            {q.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel}
+          <Badge variant={enrollmentModeBadgeVariant(q.enrollment_mode)}>
+            {enrollmentModeLabel(q.enrollment_mode, t)}
           </Badge>
           {q.batch_enabled && (
             <Badge variant="primary">
@@ -118,9 +122,20 @@ export function RepoQueueCard({
           )}
           {q.dry_run && <Badge variant="warning">{t.status.dryRun}</Badge>}
         </div>
-        {canOperate && (
+        {(canOperate || onInspectPolicy) && (
           <div className="flex flex-wrap sm:items-center gap-2 shrink-0">
-            {onEnqueuePr && (
+            {onInspectPolicy && (
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid={`queue-effective-policy-btn-${q.repo_full_name}`}
+                onClick={() => onInspectPolicy(q.repo_full_name)}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t.policies.effectivePolicy.triggerBtn}</span>
+              </Button>
+            )}
+            {canOperate && onEnqueuePr && (
               <Button
                 size="sm"
                 variant="outline"
@@ -131,7 +146,7 @@ export function RepoQueueCard({
                 <span>{t.wave3.enqueuePr.triggerBtn}</span>
               </Button>
             )}
-            {onRevertCommit && (
+            {canOperate && onRevertCommit && (
               <Button
                 size="sm"
                 variant="outline"
@@ -142,25 +157,34 @@ export function RepoQueueCard({
                 <span>{t.queues.revert.repoTrigger}</span>
               </Button>
             )}
-            <Button size="sm" variant="outline" onClick={() => onReconcile(q.repo_full_name)} disabled={isReconciling}>
-              <RefreshCw className={cn('h-3.5 w-3.5', isReconciling && 'animate-spin')} />
-              <span>{t.dashboard.reconcile}</span>
-            </Button>
-            <Button
-              size="sm"
-              variant={q.paused ? 'default' : 'secondary'}
-              onClick={() => onTogglePause(q.repo_full_name, q.paused)}
-              disabled={isPausePending}
-            >
-              {isPausePending ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : q.paused ? (
-                <Play className="h-3.5 w-3.5" />
-              ) : (
-                <Pause className="h-3.5 w-3.5" />
-              )}
-              <span>{q.paused ? t.dashboard.resume : t.dashboard.pause}</span>
-            </Button>
+            {canOperate && (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onReconcile(q.repo_full_name)}
+                  disabled={isReconciling}
+                >
+                  <RefreshCw className={cn('h-3.5 w-3.5', isReconciling && 'animate-spin')} />
+                  <span>{t.dashboard.reconcile}</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant={q.paused ? 'default' : 'secondary'}
+                  onClick={() => onTogglePause(q.repo_full_name, q.paused)}
+                  disabled={isPausePending}
+                >
+                  {isPausePending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : q.paused ? (
+                    <Play className="h-3.5 w-3.5" />
+                  ) : (
+                    <Pause className="h-3.5 w-3.5" />
+                  )}
+                  <span>{q.paused ? t.dashboard.resume : t.dashboard.pause}</span>
+                </Button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -352,9 +376,7 @@ export function RepoQueueCard({
               </span>
               <div className="min-w-0">
                 <div className="text-sm font-medium text-[var(--app-fg)]">{t.dashboard.noActive}</div>
-                <div className="text-xs text-[var(--app-fg-muted)]">
-                  {q.enrollment_mode === 'auto_ready' ? t.dashboard.idleHintAutoReady : t.dashboard.idleHint}
-                </div>
+                <div className="text-xs text-[var(--app-fg-muted)]">{enrollmentIdleHint(q.enrollment_mode, t)}</div>
               </div>
             </div>
           </div>

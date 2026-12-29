@@ -391,6 +391,7 @@ func toPR(pr apiPullRequest) forge.PullRequest {
 		Body:             pr.Body,
 		Author:           author,
 		Draft:            pr.Draft,
+		AutoMergeEnabled: isNonNullRawJSON(pr.AutoMerge),
 		Mergeable:        mergeable,
 		Merged:           pr.Merged,
 		MergeCommitSHA:   mergeSHA,
@@ -428,6 +429,11 @@ func toPullReview(r apiPullReview) forge.PullReview {
 		Dismissed:   dismissed,
 		SubmittedAt: parseOptionalRFC3339(r.SubmittedAt),
 	}
+}
+
+func isNonNullRawJSON(raw []byte) bool {
+	trimmed := strings.TrimSpace(string(raw))
+	return trimmed != "" && trimmed != "null"
 }
 
 func parseOptionalRFC3339(raw string) time.Time {
