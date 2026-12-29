@@ -130,35 +130,59 @@ func appendRunnerDiagnosticRecommendations(
 ) []generated.DiagnosticRecommendation {
 	if (topo.ProbeScope == generated.RunnerProbeScopeAdmin || topo.ProbeScope == generated.RunnerProbeScopeOrgRepo) &&
 		topo.OnlineCount == 0 && len(topo.Runners) > 0 {
+		msgParams := map[string]string{
+			"offline": fmt.Sprintf("%d", topo.OfflineCount),
+			"stale":   fmt.Sprintf("%d", topo.StaleCount),
+		}
 		recs = append(recs, generated.DiagnosticRecommendation{
-			Severity:        generated.DiagnosticRecommendationSeverityAction,
-			Code:            "runners_all_offline",
-			Title:           "All registered Forge Actions runners are offline",
-			Message:         fmt.Sprintf("%d registered runner(s) are offline (%d stale >24h) and 0 are online.", topo.OfflineCount, topo.StaleCount),
-			SuggestedAction: "Check runner host services and inspect live status with `mergerail runners list`.",
+			Severity:           generated.DiagnosticRecommendationSeverityAction,
+			Code:               "runners_all_offline",
+			Title:              "All registered Forge Actions runners are offline",
+			TitleKey:           strPtrOrNil("rec.runners_all_offline.title"),
+			Message:            fmt.Sprintf("%d registered runner(s) are offline (%d stale >24h) and 0 are online.", topo.OfflineCount, topo.StaleCount),
+			MessageKey:         strPtrOrNil("rec.runners_all_offline.message"),
+			MessageParams:      localizedParamsPtr(msgParams),
+			SuggestedAction:    "Check runner host services and inspect live status with `mergerail runners list`.",
+			SuggestedActionKey: strPtrOrNil("rec.runners_all_offline.action"),
 		})
 	}
 	if topo.StaleCount > 0 {
+		msgParams := map[string]string{"stale": fmt.Sprintf("%d", topo.StaleCount)}
 		recs = append(recs, generated.DiagnosticRecommendation{
-			Severity:        generated.DiagnosticRecommendationSeverityWarning,
-			Code:            "runners_stale_offline",
-			Title:           "Stale offline Forge runners detected",
-			Message:         fmt.Sprintf("%d registered runner(s) have been offline for more than 24 hours.", topo.StaleCount),
-			SuggestedAction: "Inspect stale runners via `mergerail runners list` and prune decommissioned runner registrations on your Forge.",
+			Severity:           generated.DiagnosticRecommendationSeverityWarning,
+			Code:               "runners_stale_offline",
+			Title:              "Stale offline Forge runners detected",
+			TitleKey:           strPtrOrNil("rec.runners_stale_offline.title"),
+			Message:            fmt.Sprintf("%d registered runner(s) have been offline for more than 24 hours.", topo.StaleCount),
+			MessageKey:         strPtrOrNil("rec.runners_stale_offline.message"),
+			MessageParams:      localizedParamsPtr(msgParams),
+			SuggestedAction:    "Inspect stale runners via `mergerail runners list` and prune decommissioned runner registrations on your Forge.",
+			SuggestedActionKey: strPtrOrNil("rec.runners_stale_offline.action"),
 		})
 	}
 	threshold := gp.EffectiveRunnerBackpressureWaitingThreshold()
 	if topo.WaitingJobsTotal >= threshold {
 		action := "Inspect waiting job pressure via `mergerail runners list`, scale runner capacity, or tune `runner_backpressure_waiting_threshold`."
+		actionKey := "rec.runner_queue_backlog_high.action_enabled"
 		if !gp.RunnerBackpressureEnabled {
 			action = "Enable adaptive runner backpressure via `mergerail policy set --runner-backpressure-enabled true` so speculative slots do not starve the head PR."
+			actionKey = "rec.runner_queue_backlog_high.action_disabled"
+		}
+		msgParams := map[string]string{
+			"waiting":  fmt.Sprintf("%d", topo.WaitingJobsTotal),
+			"max_wait": fmt.Sprintf("%d", topo.MaxWaitSec),
+			"running":  fmt.Sprintf("%d", topo.RunningJobsTotal),
 		}
 		recs = append(recs, generated.DiagnosticRecommendation{
-			Severity:        generated.DiagnosticRecommendationSeverityWarning,
-			Code:            "runner_queue_backlog_high",
-			Title:           "High Forge Actions waiting job backlog",
-			Message:         fmt.Sprintf("%d Actions job(s) are waiting for runners (oldest wait %ds, %d running).", topo.WaitingJobsTotal, topo.MaxWaitSec, topo.RunningJobsTotal),
-			SuggestedAction: action,
+			Severity:           generated.DiagnosticRecommendationSeverityWarning,
+			Code:               "runner_queue_backlog_high",
+			Title:              "High Forge Actions waiting job backlog",
+			TitleKey:           strPtrOrNil("rec.runner_queue_backlog_high.title"),
+			Message:            fmt.Sprintf("%d Actions job(s) are waiting for runners (oldest wait %ds, %d running).", topo.WaitingJobsTotal, topo.MaxWaitSec, topo.RunningJobsTotal),
+			MessageKey:         strPtrOrNil("rec.runner_queue_backlog_high.message"),
+			MessageParams:      localizedParamsPtr(msgParams),
+			SuggestedAction:    action,
+			SuggestedActionKey: strPtrOrNil(actionKey),
 		})
 	}
 	return recs

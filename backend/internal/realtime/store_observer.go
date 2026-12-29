@@ -356,6 +356,26 @@ func (s *observedStore) CheckpointWAL(ctx context.Context) error {
 	return nil
 }
 
+func (s *observedStore) CommitBatchAndItems(ctx context.Context, batch domain.QueueBatch, items []domain.QueueItem) error {
+	if tx, ok := s.Store.(store.BatchStateTransactioner); ok {
+		err := tx.CommitBatchAndItems(ctx, batch, items)
+		if err == nil {
+			s.broker.Publish(TopicQueues, TopicOverview, TopicAnalytics)
+		}
+		return err
+	}
+	for _, it := range items {
+		if err := s.Store.UpdateQueueItem(ctx, it); err != nil {
+			return err
+		}
+	}
+	if err := s.Store.UpdateBatch(ctx, batch); err != nil {
+		return err
+	}
+	s.broker.Publish(TopicQueues, TopicOverview, TopicAnalytics)
+	return nil
+}
+
 func (s *observedStore) PruneTerminalQueueHistory(ctx context.Context, before time.Time) (int64, int64, error) {
 	hm, ok := s.Store.(store.HistoryMaintainer)
 	if !ok {

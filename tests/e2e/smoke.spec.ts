@@ -564,4 +564,98 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
     expect(badgeBox!.x + badgeBox!.width).toBeLessThanOrEqual(resultBox!.x + resultBox!.width + 1)
     expect(badgeBox!.x + badgeBox!.width).toBeLessThanOrEqual(durationBox!.x + 1)
   })
+
+  test('11. Tablet expanded sidebar, QueueItemDrawer diagnostics, and RevertCommitDialog merge_commit_sha fallback', async ({
+    page,
+  }) => {
+    await signInAsAdmin(page, env.baseURL, env.adminToken)
+
+    // 1. Tablet (768x1024): expanding sidebar reveals full MergeRail brand text & bot footer without horizontal overflow.
+    await page.setViewportSize({ width: 768, height: 1024 })
+    await navigateSpa(page, '/')
+    await waitForUiSettled(page, '/')
+    const sidebar = page.locator('aside')
+    await expect(sidebar).toBeVisible()
+    const expandBtn = page.getByRole('button', { name: /Expand sidebar|展开侧边栏|Toggle sidebar|切换侧边栏/ }).first()
+    await expandBtn.click()
+    await expect(sidebar).toContainText('MergeRail')
+    const expandedBox = await sidebar.boundingBox()
+    expect(expandedBox?.width ?? 0).toBeGreaterThanOrEqual(220)
+    const tabletOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
+    expect(tabletOverflow).toBe(true)
+
+    // 2. Desktop (1440x900): open QueueItemDrawer on seeded live PR #405 and verify diagnostic metadata + footer controls.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await navigateSpa(page, '/queues')
+    await waitForUiSettled(page, '/queues')
+    const inspectBtn = page.getByRole('button', { name: /Inspect|详情/ }).first()
+    await expect(inspectBtn).toBeVisible()
+    await inspectBtn.click()
+    const drawerBody = page.getByTestId('queue-item-drawer-body')
+    await expect(drawerBody).toBeVisible()
+    await expect(drawerBody.getByTestId('diagnostic-metadata-list')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(drawerBody).toBeHidden()
+
+    // 3. History RevertCommitDialog: with merge_commit_sha -> ConfirmDialog; without merge_commit_sha -> RepoRevertCommitDialog pre-filled with PR#.
+    await page.route('**/api/v1/queues/history**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          total: 2,
+          items: [
+            {
+              id: 'hist-with-merge-sha',
+              repo_full_name: 'acme/demo-app',
+              pr_number: 801,
+              base_branch: 'main',
+              head_branch: 'feat/with-sha',
+              head_sha: '11111111aaaa',
+              merge_commit_sha: '22222222bbbb',
+              title: 'feat: recorded merge sha',
+              state: 'MERGED',
+              merged_by_queue: true,
+              branch_update_count: 0,
+              enqueued_at: new Date().toISOString(),
+              completed_at: new Date().toISOString(),
+            },
+            {
+              id: 'hist-legacy-no-merge-sha',
+              repo_full_name: 'acme/demo-app',
+              pr_number: 802,
+              base_branch: 'main',
+              head_branch: 'feat/legacy',
+              head_sha: '33333333cccc',
+              merge_commit_sha: '',
+              title: 'feat: legacy external merge',
+              state: 'MERGED',
+              merged_by_queue: false,
+              branch_update_count: 0,
+              enqueued_at: new Date().toISOString(),
+              completed_at: new Date().toISOString(),
+            },
+          ],
+        }),
+      })
+    })
+
+    await navigateSpa(page, '/queues?tab=history')
+    await waitForUiSettled(page, '/queues')
+
+    await page.getByTestId('revert-pr-801').click()
+    const confirmDlg = page.getByRole('alertdialog')
+    await expect(confirmDlg).toBeVisible()
+    await expect(confirmDlg).toContainText('2222222')
+    await page.keyboard.press('Escape')
+    await expect(confirmDlg).toBeHidden()
+
+    await page.getByTestId('revert-pr-802').click()
+    const manualDlg = page.getByTestId('repo-revert-commit-dialog')
+    await expect(manualDlg).toBeVisible()
+    await expect(manualDlg.getByTestId('revert-missing-sha-notice')).toBeVisible()
+    await expect(manualDlg.locator('#revert-pr-number')).toHaveValue('802')
+    await page.keyboard.press('Escape')
+    await expect(manualDlg).toBeHidden()
+  })
 })

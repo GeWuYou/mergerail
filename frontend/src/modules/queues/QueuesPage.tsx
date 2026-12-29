@@ -5,7 +5,6 @@ import {
   AppErrorFeedback,
   AppSegmentedControl,
   Button,
-  ConfirmDialog,
   DomainCard,
   EmptyState,
   Input,
@@ -20,19 +19,25 @@ import { GitBranch, GitPullRequest, History, RefreshCw, Search, Sliders } from '
 import { api, type CreateRepoRevertResponse, type RepoQueueView } from '@/api/client'
 import { RealtimePauseBanner } from '@/components/layout/AppShellParts'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
-import { buildEjectConfirmProps, useQueueControlMutations } from '@/lib/useQueueControlMutations'
+import { useQueueControlMutations } from '@/lib/useQueueControlMutations'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { LiveQueueBulkTriageDock } from './LiveQueueBulkTriageDock'
 import { QueueHistoryTable } from './QueueHistoryTable'
-import { QueueItemDrawer, type QueueInspectTarget } from './QueueItemDrawer'
+import type { QueueInspectTarget } from './QueueItemDrawer'
 import { QueueSavedViewsBar, useQueueSavedViewsState } from './QueueSavedViewsBar'
-import { countBuiltInViewMatches, filterQueuesBySavedView, type QueueStatusFilter } from './queueSavedViews'
+import {
+  countBuiltInViewMatches,
+  filterQueuesBySavedView,
+  isItemLevelQueueView,
+  type QueueStatusFilter,
+} from './queueSavedViews'
+import { QueuesPageOverlays } from './QueuesPageOverlays'
 import { getActiveBatches, isRepoQueueActive, RepoQueueCard } from './RepoQueueCard'
 import { collectQueueInspectTargets, findLiveQueueItem } from './RepoQueueWaitingList'
-import { CreatedRevertBanner, RepoRevertCommitDialog } from './RevertCommitDialog'
+import { CreatedRevertBanner } from './RevertCommitDialog'
 import { useLiveQueueBulkTriage, useLiveQueueRepoMutations } from './useLiveQueueBulkTriage'
 
 function parseQueueStatusFilter(raw: string | null): QueueStatusFilter {
@@ -46,6 +51,7 @@ export function QueuesPage() {
   const qc = useQueryClient()
   const { can } = useAuthCapabilities()
   const canOperate = can('queues.operate')
+  const canReadQueues = can('queues.read')
   const [searchParams, setSearchParams] = useSearchParams()
 
   const activeTab = searchParams.get('tab') === 'history' ? 'history' : 'live'
@@ -55,20 +61,22 @@ export function QueuesPage() {
   const urlInspectRepo = searchParams.get('inspect_repo') ?? urlRepo
   const urlState = searchParams.get('state') ?? ''
   const urlCategory = searchParams.get('category') ?? ''
+  const urlDag = searchParams.get('dag') === '1'
   const urlPr = Number.parseInt(searchParams.get('pr') ?? '', 10)
 
   const [query, setQuery] = useState(urlRepo)
-  const [showDag, setShowDag] = useState(false)
+  const [showDag, setShowDag] = useState(urlDag)
   const [inspectRef, setInspectRef] = useState<{ repo: string; pr: number } | null>(() =>
     urlInspectRepo && Number.isFinite(urlPr) && urlPr > 0 ? { repo: urlInspectRepo, pr: urlPr } : null,
   )
   const [ejectTarget, setEjectTarget] = useState<{ full: string; pr: number } | null>(null)
   const [abortBatchTarget, setAbortBatchTarget] = useState<string | null>(null)
-  const [revertRepoTarget, setRevertRepoTarget] = useState<string | null>(null)
+  const [revertRepoTarget, setRevertRepoTarget] = useState<{ repo: string; pr?: number } | null>(null)
   const [createdRevert, setCreatedRevert] = useState<CreateRepoRevertResponse | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
   useEffect(() => setQuery(urlRepo), [urlRepo])
+  useEffect(() => setShowDag(urlDag), [urlDag])
   useEffect(() => {
     if (urlInspectRepo && Number.isFinite(urlPr) && urlPr > 0) {
       setInspectRef((prev) =>
@@ -83,7 +91,12 @@ export function QueuesPage() {
     isLoading: loadingQueues,
     isError: queuesError,
     refetch: refetchQueues,
-  } = useQuery({ queryKey: ['queues'], queryFn: api.listQueues, refetchInterval: queuesPollMs })
+  } = useQuery({
+    queryKey: ['queues'],
+    queryFn: api.listQueues,
+    enabled: canReadQueues,
+    refetchInterval: queuesPollMs,
+  })
   const { data: analytics } = useQuery({
     queryKey: ['analytics', '30d', '', 0],
     queryFn: () => api.getAnalytics({ window: '30d' }),
@@ -285,7 +298,11 @@ export function QueuesPage() {
                 variant={showDag ? 'secondary' : 'outline'}
                 aria-pressed={showDag}
                 data-testid="toggle-dag-btn"
-                onClick={() => setShowDag((v) => !v)}
+                onClick={() => {
+                  const next = !showDag
+                  setShowDag(next)
+                  updateUrlParams({ dag: next ? '1' : null })
+                }}
               >
                 <GitBranch className="h-3.5 w-3.5" />
                 <span>{t.p1.queues.dagToggle}</span>
@@ -357,9 +374,10 @@ export function QueuesPage() {
                     pausePending={pauseToggleMut.isPending && pauseToggleMut.variables?.full === q.repo_full_name}
                     pendingKey={activePendingKey}
                     showDag={showDag}
+                    isFilteredView={isItemLevelQueueView(savedViews.effectiveBuiltInView)}
                     selectedWaitingKeys={bulkTriage.selectedKeySet}
                     onToggleWaitingSelect={bulkTriage.toggleSelect}
-                    onRevertCommit={setRevertRepoTarget}
+                    onRevertCommit={(repo) => setRevertRepoTarget({ repo })}
                     onInspectItem={(repo, pr, item) => handleSelectInspectTarget({ repo, pr, item })}
                     onReconcile={(full) => reconcileMut.mutate(full)}
                     onTogglePause={(full, paused) => pauseToggleMut.mutate({ full, paused })}
@@ -390,44 +408,33 @@ export function QueuesPage() {
         </TabsContent>
       </Tabs>
 
-      <QueueItemDrawer
-        target={resolvedInspectTarget}
-        allTargets={allInspectTargets}
-        onSelectTarget={handleSelectInspectTarget}
-        onEject={setEjectTarget}
-        onRefresh={refreshAll}
-      />
-
-      <RepoRevertCommitDialog
-        repoFullName={revertRepoTarget}
+      <QueuesPageOverlays
         locale={locale}
-        onClose={() => setRevertRepoTarget(null)}
-        onCreated={setCreatedRevert}
-      />
-
-      <ConfirmDialog
-        {...buildEjectConfirmProps({
-          target: ejectTarget,
-          loading: ejectMut.isPending,
-          t,
-          onClose: () => setEjectTarget(null),
-          onConfirm: (target, reason) => ejectMut.mutate({ ...target, reason }),
-        })}
-      />
-      <ConfirmDialog
-        open={Boolean(abortBatchTarget)}
-        onOpenChange={(open) => !open && setAbortBatchTarget(null)}
-        title={t.queues.batchAbortConfirmTitle}
-        description={
-          abortBatchTarget ? `${abortBatchTarget} — ${t.queues.batchAbortConfirmDesc}` : t.queues.batchAbortConfirmDesc
-        }
-        confirmLabel={t.queues.batchAbort}
-        cancelLabel={t.status.cancel}
-        danger
-        loading={abortBatchMut.isPending}
-        onConfirm={() => {
-          if (abortBatchTarget) abortBatchMut.mutate(abortBatchTarget)
+        inspectTarget={resolvedInspectTarget}
+        allInspectTargets={allInspectTargets}
+        onSelectInspectTarget={handleSelectInspectTarget}
+        ejectTarget={ejectTarget}
+        ejectPending={ejectMut.isPending}
+        onCloseEject={() => setEjectTarget(null)}
+        onConfirmEject={(vars) => ejectMut.mutate(vars)}
+        abortBatchTarget={abortBatchTarget}
+        abortBatchPending={abortBatchMut.isPending}
+        onCloseAbortBatch={() => setAbortBatchTarget(null)}
+        onConfirmAbortBatch={(full) => abortBatchMut.mutate(full)}
+        revertRepoTarget={revertRepoTarget}
+        onCloseRevertRepo={() => setRevertRepoTarget(null)}
+        onCreatedRevert={setCreatedRevert}
+        onOpenRevertPr={(repo, pr) => {
+          handleSelectInspectTarget(null)
+          setRevertRepoTarget({ repo, pr })
         }}
+        onActivateDag={(repo) => {
+          setQuery(repo)
+          setShowDag(true)
+          updateUrlParams({ repo, dag: '1', inspect_repo: null, pr: null })
+        }}
+        onRefresh={refreshAll}
+        onEjectFromDrawer={setEjectTarget}
       />
     </div>
   )

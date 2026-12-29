@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, Fingerprint, Pencil, Trash2, X } from 'lucide-react'
+import { Fingerprint, Pencil, Trash2 } from 'lucide-react'
 import { api, type PasskeyView } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import {
   AppErrorFeedback,
+  AppInlineEditInput,
   Badge,
   Button,
   ConfirmDialog,
@@ -33,7 +34,6 @@ export function AccessPasskeysTab({ passkeys, isLoading, isError, onRetry }: Acc
 
   const [passkeyName, setPasskeyName] = useState(() => suggestPasskeyName())
   const [editingPasskeyId, setEditingPasskeyId] = useState<string | null>(null)
-  const [editingPasskeyName, setEditingPasskeyName] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<PasskeyView | null>(null)
   const passkeySupported = isPasskeySupported()
 
@@ -56,7 +56,6 @@ export function AccessPasskeysTab({ passkeys, isLoading, isError, onRetry }: Acc
     mutationFn: ({ id, name }: { id: string; name: string }) => api.renamePasskey(id, name.trim()),
     onSuccess: () => {
       setEditingPasskeyId(null)
-      setEditingPasskeyName('')
       showToast('success', t.access.passkeyRenamed)
       void qc.invalidateQueries({ queryKey: ['access-passkeys'] })
     },
@@ -138,43 +137,22 @@ export function AccessPasskeysTab({ passkeys, isLoading, isError, onRetry }: Acc
                 >
                   <div className="min-w-0 space-y-1 flex-1">
                     {isEditing ? (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault()
-                          if (!editingPasskeyName.trim()) return
-                          renamePasskeyMut.mutate({ id: pk.id, name: editingPasskeyName })
-                        }}
-                        className="flex items-center gap-2 max-w-md"
-                      >
-                        <Input
-                          value={editingPasskeyName}
-                          onChange={(e) => setEditingPasskeyName(e.target.value)}
-                          aria-label={t.access.passkeyName}
-                          maxLength={80}
-                          className="h-8 text-xs"
-                          autoFocus
-                        />
-                        <Button
-                          type="submit"
-                          size="iconSm"
-                          aria-label={t.status.confirm}
-                          disabled={renamePasskeyMut.isPending || !editingPasskeyName.trim()}
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          type="button"
-                          size="iconSm"
-                          variant="ghost"
-                          aria-label={t.status.cancel}
-                          onClick={() => {
-                            setEditingPasskeyId(null)
-                            setEditingPasskeyName('')
+                      <div className="max-w-md">
+                        <AppInlineEditInput
+                          value={pk.name}
+                          allowEmpty={false}
+                          disabled={renamePasskeyMut.isPending}
+                          ariaLabel={t.access.passkeyName}
+                          onCommit={(nextName) => {
+                            if (nextName !== pk.name) {
+                              renamePasskeyMut.mutate({ id: pk.id, name: nextName })
+                            } else {
+                              setEditingPasskeyId(null)
+                            }
                           }}
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </Button>
-                      </form>
+                          onCancel={() => setEditingPasskeyId(null)}
+                        />
+                      </div>
                     ) : (
                       <div className="flex items-center flex-wrap gap-2">
                         <span className="text-sm font-semibold text-[var(--app-fg)]">{pk.name}</span>
@@ -202,14 +180,7 @@ export function AccessPasskeysTab({ passkeys, isLoading, isError, onRetry }: Acc
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {!isEditing && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setEditingPasskeyId(pk.id)
-                          setEditingPasskeyName(pk.name)
-                        }}
-                      >
+                      <Button size="sm" variant="outline" onClick={() => setEditingPasskeyId(pk.id)}>
                         <Pencil className="h-3.5 w-3.5" />
                         <span>{t.access.passkeyRename}</span>
                       </Button>

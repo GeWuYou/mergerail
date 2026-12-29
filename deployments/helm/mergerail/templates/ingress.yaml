@@ -5,9 +5,20 @@ metadata:
   name: {{ include "mergerail.fullname" . }}
   labels:
     {{- include "mergerail.labels" . | nindent 4 }}
-  {{- with .Values.ingress.annotations }}
+  {{- if or .Values.ingress.hardenNginx .Values.ingress.annotations }}
   annotations:
+    {{- if .Values.ingress.hardenNginx }}
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      if ($uri ~* "^/(webhook|metrics)(/|$)") {
+        return 404;
+      }
+    {{- end }}
+    {{- with .Values.ingress.annotations }}
     {{- toYaml . | nindent 4 }}
+    {{- end }}
   {{- end }}
 spec:
   {{- if .Values.ingress.className }}

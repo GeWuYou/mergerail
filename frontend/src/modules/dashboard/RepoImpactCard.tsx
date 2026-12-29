@@ -3,6 +3,7 @@ import { FolderGit2, X } from 'lucide-react'
 import type { RepoAnalytics, RepoHealthScore, WebhookTelemetry } from '@/api/client'
 import {
   AppDataTable,
+  AppMeter,
   AppTableColumnSettings,
   Badge,
   Button,
@@ -186,21 +187,18 @@ export function RepoImpactCard({
           if (passPct === null) {
             return <span className="text-xs text-[var(--app-fg-faint)]">—</span>
           }
+          const tone = passPct >= 80 ? 'success' : passPct >= 50 ? 'warning' : 'danger'
           return (
             <div className="flex items-center gap-2">
-              <div className="h-1.5 flex-1 rounded-full bg-[var(--app-border)] overflow-hidden">
-                <div
-                  className={cn(
-                    'h-full rounded-full',
-                    passPct >= 80
-                      ? 'bg-[var(--app-success)]'
-                      : passPct >= 50
-                        ? 'bg-[var(--app-warning)]'
-                        : 'bg-[var(--app-danger)]',
-                  )}
-                  style={{ width: `${Math.max(6, Math.min(100, passPct))}%` }}
-                />
-              </div>
+              <AppMeter
+                value={passPct}
+                max={100}
+                ariaLabel={`${r.repo_full_name} ${t.dashboard.repoColPassRate}`}
+                valueText={formatPercent(passPct)}
+                tone={tone}
+                size="sm"
+                className="flex-1"
+              />
               <span className="text-xs tabular-nums text-[var(--app-fg-muted)] w-10 text-right">
                 {formatPercent(passPct)}
               </span>
@@ -349,19 +347,15 @@ export function RepoImpactCard({
                     <span className="text-[var(--app-fg-faint)]">—</span>
                   ) : (
                     <>
-                      <div className="h-1.5 flex-1 rounded-full bg-[var(--app-border)] overflow-hidden">
-                        <div
-                          className={cn(
-                            'h-full rounded-full',
-                            passPct >= 80
-                              ? 'bg-[var(--app-success)]'
-                              : passPct >= 50
-                                ? 'bg-[var(--app-warning)]'
-                                : 'bg-[var(--app-danger)]',
-                          )}
-                          style={{ width: `${Math.max(6, Math.min(100, passPct))}%` }}
-                        />
-                      </div>
+                      <AppMeter
+                        value={passPct}
+                        max={100}
+                        ariaLabel={`${r.repo_full_name} ${t.dashboard.repoColPassRate}`}
+                        valueText={formatPercent(passPct)}
+                        tone={passPct >= 80 ? 'success' : passPct >= 50 ? 'warning' : 'danger'}
+                        size="sm"
+                        className="flex-1"
+                      />
                       <span className="tabular-nums font-medium text-[var(--app-fg-muted)] shrink-0">
                         {formatPercent(passPct)}
                       </span>

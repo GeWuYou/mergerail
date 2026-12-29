@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Clock, ExternalLink, RotateCw } from 'lucide-react'
-import { api, type FailedJobSummary } from '@/api/client'
+import { Clock, RotateCw } from 'lucide-react'
+import { api } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import {
-  AppScrollArea,
   Badge,
   Button,
   Dialog,
@@ -16,11 +15,12 @@ import {
   Skeleton,
 } from '@gewuyou/gkit-ui'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
-import { cn, formatDateTime, splitRepoPath } from '@/lib/utils'
+import { cn, splitRepoPath } from '@/lib/utils'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { getMessages, type Locale } from '@/locales'
-import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
+import { AnsiLogViewer } from './AnsiLogViewer'
+import { DiagnosticEvidenceSection, DiagnosticMetadataList } from './QueueDrawerSections'
 
 type DiagnosticProps = {
   repo: string
@@ -52,66 +52,6 @@ export function QueueDiagnosticButton({ repo, pr, attemptId, compact, variant = 
         {open && <DiagnosticDetails repo={repo} pr={pr} attemptId={attemptId} locale={locale} />}
       </DialogContent>
     </Dialog>
-  )
-}
-
-function FailedJobLogCard({
-  job,
-  showLogsLabel,
-  hideLogsLabel,
-  noLogTailLabel,
-  openLabel,
-}: {
-  job: FailedJobSummary
-  showLogsLabel: string
-  hideLogsLabel: string
-  noLogTailLabel: string
-  openLabel: string
-}) {
-  const [expanded, setExpanded] = useState(false)
-  return (
-    <li className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-2.5 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center flex-wrap gap-1.5 min-w-0">
-          <span className="font-mono text-xs font-semibold text-[var(--app-fg)] break-all">{job.name}</span>
-          <Badge variant="danger">{job.conclusion}</Badge>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {job.url && (
-            <a
-              href={job.url}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-xs text-[var(--app-primary-text)] hover:underline"
-            >
-              {openLabel}
-              <ExternalLink className="h-3 w-3" />
-            </a>
-          )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((v) => !v)}
-          >
-            <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', expanded && 'rotate-180')} />
-            <span>{expanded ? hideLogsLabel : showLogsLabel}</span>
-          </Button>
-        </div>
-      </div>
-      {expanded && (
-        <AppScrollArea
-          type="hover"
-          className="rounded-md border border-[var(--app-border)] bg-[var(--app-surface)]"
-          viewportClassName="max-h-56"
-        >
-          <pre className="p-2.5 font-mono text-xs text-[var(--app-fg-muted)] whitespace-pre-wrap break-all">
-            {job.log_tail?.trim() ? job.log_tail : noLogTailLabel}
-          </pre>
-        </AppScrollArea>
-      )}
-    </li>
   )
 }
 
@@ -161,7 +101,6 @@ function DiagnosticDetails({ repo, pr, attemptId, locale }: DiagnosticProps & { 
     return <Skeleton className="mt-4 h-24 w-full" />
   }
 
-  const formatDate = (stamp: string) => formatDateTime(stamp, locale)
   const next = data.next_action === 'none' ? '' : t.actions[data.next_action]
   const failedJobs = data.failed_jobs ?? []
   const canRerunFailed = canOperate && attemptId === undefined && data.state === 'WAITING_CI'
@@ -188,87 +127,18 @@ function DiagnosticDetails({ repo, pr, attemptId, locale }: DiagnosticProps & { 
           <span>{t.waitingForRunner.replace('{seconds}', String(data.queue_wait_sec ?? 0))}</span>
         </Badge>
       )}
-      <dl className="space-y-1 text-[var(--app-fg-muted)]">
-        <div className="flex flex-wrap gap-x-2">
-          <dt>{t.observed}</dt>
-          <dd>
-            <time dateTime={data.observed_at}>{formatDate(data.observed_at)}</time>
-          </dd>
-        </div>
-        {data.since && (
-          <div className="flex flex-wrap gap-x-2">
-            <dt>{t.since}</dt>
-            <dd>
-              <time dateTime={data.since}>{formatDate(data.since)}</time>
-            </dd>
-          </div>
-        )}
-        {data.dependencies && (
-          <div className="flex flex-wrap gap-x-2">
-            <dt>{t.dependencies}</dt>
-            <dd>{data.dependencies.map((n) => `#${n}`).join(', ')}</dd>
-          </div>
-        )}
-        {data.candidate_sha && (
-          <div className="flex flex-wrap gap-x-2">
-            <dt>{t.candidate}</dt>
-            <dd className="font-mono break-all">
-              {data.candidate_pr_number ? `#${data.candidate_pr_number} ` : ''}
-              {data.candidate_sha}
-            </dd>
-          </div>
-        )}
-      </dl>
+      <DiagnosticMetadataList diag={data} locale={locale} />
       {failedJobs.length > 0 && (
         <div className="space-y-2 border-t border-[var(--app-border)] pt-3">
           <h3 className="font-medium">{t.failedJobs}</h3>
-          <ul className="space-y-2">
+          <ul className="space-y-2 m-0 p-0 list-none">
             {failedJobs.map((job) => (
-              <FailedJobLogCard
-                key={`${job.id}-${job.name}`}
-                job={job}
-                showLogsLabel={t.showLogs}
-                hideLogsLabel={t.hideLogs}
-                noLogTailLabel={t.noLogTail}
-                openLabel={t.open}
-              />
+              <AnsiLogViewer key={`${job.id}-${job.name}`} job={job} locale={locale} />
             ))}
           </ul>
         </div>
       )}
-      {data.evidence.length > 0 && (
-        <div className="space-y-2 border-t border-[var(--app-border)] pt-3">
-          <h3 className="font-medium">{t.evidence}</h3>
-          <ul className="space-y-2">
-            {data.evidence.map((entry, index) => (
-              <li
-                key={`${entry.kind}-${entry.observed_at ?? ''}-${index}`}
-                className="space-y-0.5 text-[var(--app-fg-muted)]"
-              >
-                <p className="break-words">
-                  {resolveLocalizedMessage(entry.message_key, entry.message_params, entry.message, locale)}
-                </p>
-                {entry.observed_at && (
-                  <time className="block text-xs" dateTime={entry.observed_at}>
-                    {formatDate(entry.observed_at)}
-                  </time>
-                )}
-                {entry.url && (
-                  <a
-                    href={entry.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[var(--app-primary-text)] hover:underline"
-                  >
-                    {t.open}
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <DiagnosticEvidenceSection evidence={data.evidence} locale={locale} />
       {next && (
         <div className="space-y-1 border-t border-[var(--app-border)] pt-3">
           <h3 className="font-medium">{t.next}</h3>

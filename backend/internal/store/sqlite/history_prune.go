@@ -19,7 +19,18 @@ const (
 	dbSizeCapSecurityAuditBatch = 5000
 	dbSizeCapAuthSessionBatch   = 5000
 	dbSizeCapHistoryBatch       = 2000
+	incrementalVacuumChunkPages = 1024
+	maxIncrementalVacuumPasses  = 64
+	legacyAutoVacuumMaxBytes    = 64 << 20
 )
+
+func (s *Store) enableIncrementalAutoVacuumIfEmpty(ctx context.Context) {
+	var pageCount int64
+	if err := s.writeDB.QueryRowContext(ctx, `PRAGMA page_count`).Scan(&pageCount); err != nil || pageCount > 0 {
+		return
+	}
+	_, _ = s.writeDB.ExecContext(ctx, `PRAGMA auto_vacuum = INCREMENTAL`)
+}
 
 // PruneTerminalQueueHistory deletes terminal queue_items and queue_batches older than before
 // in foreign-key-safe order without touching active rows or referenced parent batches.
@@ -118,16 +129,75 @@ func (s *Store) EnforceDBSizeCap(ctx context.Context, maxBytes int64, minKeepBef
 
 	_, _ = s.writeDB.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
 	if s.isFileBacked() && totalBytes > maxBytes && freelistCount > 0 {
-		if _, vErr := s.writeDB.ExecContext(ctx, `VACUUM`); vErr != nil {
+		reclaimed, vErr := s.reclaimFreelistBounded(ctx, totalBytes, maxBytes)
+		if vErr != nil {
 			return out, vErr
 		}
-		out.Vacuumed = true
-		_, _ = s.writeDB.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+		if reclaimed {
+			out.Vacuumed = true
+			_, _ = s.writeDB.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+		}
 	}
 	if pc, ps, _, statErr := s.readDBPageStats(ctx); statErr == nil {
 		out.TotalBytesAfter = pc * ps
 	}
 	return out, nil
+}
+
+func (s *Store) reclaimFreelistBounded(ctx context.Context, totalBytes, maxBytes int64) (bool, error) {
+	var autoVacuum int
+	if err := s.writeDB.QueryRowContext(ctx, `PRAGMA auto_vacuum`).Scan(&autoVacuum); err != nil {
+		return false, err
+	}
+	if autoVacuum != 2 {
+		return s.convertLegacyAutoVacuum(ctx, totalBytes)
+	}
+	return s.runIncrementalVacuumPasses(ctx, maxBytes)
+}
+
+func (s *Store) convertLegacyAutoVacuum(ctx context.Context, totalBytes int64) (bool, error) {
+	// Legacy DBs created with auto_vacuum=NONE cannot run incremental_vacuum until switched once.
+	// Only perform the one-time conversion when small enough to stay well inside the maintenance timeout.
+	if totalBytes > legacyAutoVacuumMaxBytes {
+		return false, nil
+	}
+	if _, err := s.writeDB.ExecContext(ctx, `PRAGMA auto_vacuum = INCREMENTAL`); err != nil {
+		return false, err
+	}
+	if _, err := s.writeDB.ExecContext(ctx, `VACUUM`); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Store) runIncrementalVacuumPasses(ctx context.Context, maxBytes int64) (bool, error) {
+	reclaimed := false
+	for range maxIncrementalVacuumPasses {
+		select {
+		case <-ctx.Done():
+			return reclaimed, nil
+		default:
+		}
+		beforePages, pageSize, freelist, err := s.readDBPageStats(ctx)
+		if err != nil {
+			return reclaimed, err
+		}
+		if freelist <= 0 || beforePages*pageSize <= maxBytes {
+			return reclaimed, nil
+		}
+		if _, err := s.writeDB.ExecContext(ctx, `PRAGMA incremental_vacuum(1024)`); err != nil {
+			return reclaimed, err
+		}
+		afterPages, _, _, statErr := s.readDBPageStats(ctx)
+		if statErr != nil {
+			return reclaimed, statErr
+		}
+		if afterPages >= beforePages {
+			return reclaimed, nil
+		}
+		reclaimed = true
+	}
+	return reclaimed, nil
 }
 
 type sizeCapChunkResult struct {

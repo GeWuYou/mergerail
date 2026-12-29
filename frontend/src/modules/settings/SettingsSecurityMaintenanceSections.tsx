@@ -1,6 +1,7 @@
 import { Shield, Wrench } from 'lucide-react'
 import type { StorageDriver, SystemBackupResponse, SystemLogLevel, SystemSettings, UserRole } from '@/api/client'
-import { AppSelect, DomainCard, Input, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
+import { AppSelect, DomainCard, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
+import { NumericInput } from '@/components/ui/NumericInput'
 import { getMessages, type Locale } from '@/locales'
 import { BackupsAndBundleSection } from './BackupsAndBundleSection'
 
@@ -20,35 +21,32 @@ export function SettingsSecuritySection({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="settings-access-ttl">{t.settings.security.accessTokenTtl}</Label>
-            <Input
+            <NumericInput
               id="settings-access-ttl"
-              type="number"
               min={5}
               max={120}
               value={form.access_token_ttl_min}
-              onChange={(e) => onChange({ ...form, access_token_ttl_min: Number(e.target.value) })}
+              onValueChange={(v) => onChange({ ...form, access_token_ttl_min: v })}
             />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="settings-refresh-ttl">{t.settings.security.refreshTokenTtl}</Label>
-            <Input
+            <NumericInput
               id="settings-refresh-ttl"
-              type="number"
               min={1}
               max={365}
               value={form.refresh_token_ttl_days}
-              onChange={(e) => onChange({ ...form, refresh_token_ttl_days: Number(e.target.value) })}
+              onValueChange={(v) => onChange({ ...form, refresh_token_ttl_days: v })}
             />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="settings-cli-ttl">{t.settings.security.cliRefreshTokenTtl}</Label>
-            <Input
+            <NumericInput
               id="settings-cli-ttl"
-              type="number"
               min={1}
               max={365}
               value={form.cli_refresh_token_ttl_days}
-              onChange={(e) => onChange({ ...form, cli_refresh_token_ttl_days: Number(e.target.value) })}
+              onValueChange={(v) => onChange({ ...form, cli_refresh_token_ttl_days: v })}
             />
           </div>
           <div className="space-y-1.5">
@@ -127,35 +125,32 @@ export function SettingsMaintenanceSection({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="settings-wh-retention">{t.settings.maintenance.webhookRetentionDays}</Label>
-            <Input
+            <NumericInput
               id="settings-wh-retention"
-              type="number"
               min={1}
               max={365}
               value={form.webhook_retention_days}
-              onChange={(e) => onChange({ ...form, webhook_retention_days: Number(e.target.value) })}
+              onValueChange={(v) => onChange({ ...form, webhook_retention_days: v })}
             />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="settings-audit-retention">{t.settings.maintenance.auditRetentionDays}</Label>
-            <Input
+            <NumericInput
               id="settings-audit-retention"
-              type="number"
               min={7}
               max={3650}
               value={form.audit_retention_days}
-              onChange={(e) => onChange({ ...form, audit_retention_days: Number(e.target.value) })}
+              onValueChange={(v) => onChange({ ...form, audit_retention_days: v })}
             />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="settings-sec-audit-retention">{t.settings.maintenance.securityAuditRetentionDays}</Label>
-            <Input
+            <NumericInput
               id="settings-sec-audit-retention"
-              type="number"
               min={7}
               max={3650}
               value={form.security_audit_retention_days}
-              onChange={(e) => onChange({ ...form, security_audit_retention_days: Number(e.target.value) })}
+              onValueChange={(v) => onChange({ ...form, security_audit_retention_days: v })}
             />
           </div>
         </div>

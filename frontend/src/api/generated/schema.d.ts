@@ -2015,6 +2015,7 @@ export interface components {
             base_branch: string;
             head_branch: string;
             head_sha: string;
+            merge_commit_sha?: string;
             title: string;
             author?: string;
             html_url?: string;
@@ -2463,8 +2464,14 @@ export interface components {
             severity: "info" | "warning" | "action";
             repo?: string;
             title: string;
+            title_key?: string;
+            title_params?: components["schemas"]["LocalizedParams"];
             message: string;
+            message_key?: string;
+            message_params?: components["schemas"]["LocalizedParams"];
             suggested_action: string;
+            suggested_action_key?: string;
+            suggested_action_params?: components["schemas"]["LocalizedParams"];
         };
         DiagnosticBriefResponse: {
             version: string;

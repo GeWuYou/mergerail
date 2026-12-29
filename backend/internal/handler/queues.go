@@ -253,6 +253,7 @@ func (s *Server) ListQueueHistory(ctx context.Context, request generated.ListQue
 			BaseBranch:          it.BaseBranch,
 			HeadBranch:          it.HeadBranch,
 			HeadSha:             it.HeadSHA,
+			MergeCommitSha:      strPtrOrNil(it.MergeCommitSHA),
 			Title:               it.Title,
 			Author:              strPtrOrNil(it.Author),
 			HTMLURL:             strPtrOrNil(s.rewritePublicURL(it.HTMLURL)),

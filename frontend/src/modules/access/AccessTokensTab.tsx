@@ -66,6 +66,8 @@ export function AccessTokensTab({
         onRetry={onRetry}
         onCreateClick={() => setCreateTokenOpen(true)}
         onRevokeToken={(id) => revokeTokenMut.mutateAsync(id)}
+        onBulkRevokeToken={(id) => api.revokeAPIToken(id)}
+        onBulkRevokeComplete={() => void qc.invalidateQueries({ queryKey: ['access-tokens'] })}
         onRotateToken={(id) => rotateTokenMut.mutateAsync(id)}
         isRevoking={revokeTokenMut.isPending}
         isRotating={rotateTokenMut.isPending}

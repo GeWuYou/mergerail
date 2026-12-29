@@ -47,12 +47,17 @@ export function PolicyRulesDryRunDialog({
   const [result, setResult] = useState<PolicyRulesEvalResponse | null>(null)
 
   useEffect(() => {
-    if (open && initialRepo !== undefined) {
+    if (!open) {
+      setResult(null)
+      return
+    }
+    if (initialRepo !== undefined) {
       setRepo(initialRepo)
+      setResult(null)
     }
   }, [open, initialRepo])
 
-  const hasDraftRules = Boolean(draftRules && draftRules.length > 0)
+  const hasDraftRules = draftRules !== undefined
 
   const evalMut = useMutation({
     mutationFn: () => {
@@ -97,7 +102,10 @@ export function PolicyRulesDryRunDialog({
                   id="rules-eval-repo"
                   value={repo}
                   placeholder="acme/core"
-                  onChange={(e) => setRepo(e.target.value)}
+                  onChange={(e) => {
+                    setRepo(e.target.value)
+                    setResult(null)
+                  }}
                 />
               </div>
               <div className="space-y-1">

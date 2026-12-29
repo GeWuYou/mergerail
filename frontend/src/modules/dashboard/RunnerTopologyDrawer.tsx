@@ -1,7 +1,7 @@
-import { AppDrawer, Badge, EmptyState } from '@gewuyou/gkit-ui'
+import { AppDrawer, AppMeter, Badge, EmptyState } from '@gewuyou/gkit-ui'
 import { Activity, Cpu } from 'lucide-react'
 import type { OverviewResponse, RunnerTopologyResponse } from '@/api/client'
-import { cn, formatDuration, formatNumber, formatRelativeTime } from '@/lib/utils'
+import { formatDuration, formatNumber, formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -43,8 +43,8 @@ export function RunnerTopologyDrawer({
           ) : (
             <div className="space-y-2">
               {pools.map((pool) => {
-                const pct = Math.min(100, Math.round((pool.active_count / Math.max(1, pool.max_active)) * 100))
                 const saturated = pool.active_count >= pool.max_active
+                const ratioLabel = `${pool.active_count} / ${pool.max_active}`
                 return (
                   <div
                     key={pool.name}
@@ -54,22 +54,21 @@ export function RunnerTopologyDrawer({
                       <span className="font-mono font-semibold text-[var(--app-fg)]">{pool.name}</span>
                       <div className="flex items-center gap-1.5">
                         <Badge variant={saturated ? 'warning' : 'success'} dot>
-                          {pool.active_count} / {pool.max_active}
+                          {ratioLabel}
                         </Badge>
                         <span className="text-[var(--app-fg-muted)] tabular-nums">
                           {pool.queued_count} {t.dashboard.waiting}
                         </span>
                       </div>
                     </div>
-                    <div className="h-2 rounded-full bg-[var(--app-border)]/70 overflow-hidden">
-                      <div
-                        className={cn(
-                          'h-full rounded-full transition-all duration-300',
-                          saturated ? 'bg-[var(--app-warning)]' : 'bg-[var(--app-primary)]',
-                        )}
-                        style={{ width: `${Math.max(pct, pool.active_count > 0 ? 8 : 0)}%` }}
-                      />
-                    </div>
+                    <AppMeter
+                      value={pool.active_count}
+                      max={Math.max(1, pool.max_active)}
+                      ariaLabel={`${pool.name} ${ratioLabel}`}
+                      valueText={ratioLabel}
+                      tone={saturated ? 'warning' : 'default'}
+                      size="sm"
+                    />
                   </div>
                 )
               })}

@@ -160,6 +160,17 @@ func (e *Engine) persistCrossRepoDependencies(
 	itemByPR map[int]domain.QueueItem,
 ) map[int][]domain.CrossRepoDependency {
 	depsByPR := make(map[int][]domain.CrossRepoDependency)
+	if existing, err := e.store.ListCrossRepoDependencies(ctx, fullName); err == nil {
+		pruned := make(map[int]struct{})
+		for _, d := range existing {
+			if _, tracked := itemByPR[d.PRNumber]; !tracked {
+				if _, done := pruned[d.PRNumber]; !done {
+					pruned[d.PRNumber] = struct{}{}
+					_ = e.store.ReplaceCrossRepoDependencies(ctx, fullName, d.PRNumber, nil)
+				}
+			}
+		}
+	}
 	for prNum, pr := range prByNum {
 		if _, tracked := itemByPR[prNum]; !tracked {
 			continue
@@ -175,6 +186,33 @@ func (e *Engine) persistCrossRepoDependencies(
 	return depsByPR
 }
 
+func (e *Engine) pruneOrphanedCrossRepoDependencies(ctx context.Context) {
+	allDeps, err := e.store.ListAllCrossRepoDependencies(ctx)
+	if err != nil || len(allDeps) == 0 {
+		return
+	}
+	openItems, err := e.store.ListOpenQueueItems(ctx)
+	if err != nil {
+		return
+	}
+	openKeys := make(map[string]struct{}, len(openItems))
+	for _, it := range openItems {
+		openKeys[depNodeKey(it.RepoFullName, it.PRNumber)] = struct{}{}
+	}
+	cleared := make(map[string]struct{})
+	for _, d := range allDeps {
+		k := depNodeKey(d.RepoFullName, d.PRNumber)
+		if _, active := openKeys[k]; active {
+			continue
+		}
+		if _, done := cleared[k]; done {
+			continue
+		}
+		cleared[k] = struct{}{}
+		_ = e.store.ReplaceCrossRepoDependencies(ctx, d.RepoFullName, d.PRNumber, nil)
+	}
+}
+
 // allPRDepsMerged checks BOTH local and cross-repo Depends-On directives on pr,
 // persisting any parsed cross-repo dependencies and returning (localDeps, allMerged).
 func (e *Engine) allPRDepsMerged(
@@ -186,9 +224,7 @@ func (e *Engine) allPRDepsMerged(
 	fullName := owner + "/" + repo
 	localDeps := ParseDependsOn(pr.Body, pr.Number)
 	crossDeps := ParseCrossRepoDependsOn(pr.Body, fullName, pr.Number)
-	if len(crossDeps) > 0 {
-		_ = e.store.ReplaceCrossRepoDependencies(ctx, fullName, pr.Number, crossDeps)
-	}
+	_ = e.store.ReplaceCrossRepoDependencies(ctx, fullName, pr.Number, crossDeps)
 	if len(localDeps) > 0 && !e.allDepsMerged(ctx, owner, repo, localDeps, openPRs) {
 		return localDeps, false
 	}

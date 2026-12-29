@@ -117,6 +117,7 @@ func (e *Engine) reconcileMergedActiveHead(
 	pr forge.PullRequest,
 ) {
 	if item.State != domain.StateMerging || item.MergeAttemptMethod == "" {
+		item.MergeCommitSHA = strings.TrimSpace(pr.MergeCommitSHA)
 		e.transitionLocalized(ctx, item, domain.StateMerged, domain.QueueEventMergedExternally, "PR was merged outside the merge queue", "event_msg.merged_externally", nil)
 		return
 	}
@@ -222,6 +223,15 @@ func (e *Engine) stepUpdating(
 
 	err := e.forge.UpdatePullBranch(ctx, owner, repo, item.PRNumber, eff.UpdateStyle)
 	if err != nil {
+		if delay, limited := rateLimitRetryDelay(err); limited {
+			e.logger.Warn("forge rate limited during branch update; retrying after backoff",
+				"repo", item.RepoFullName, "pr", item.PRNumber, "retry_after", delay, "error", err)
+			setItemLastError(&item, fmt.Sprintf("Forge rate limited during branch update; retrying in %s", delay.Round(time.Second)), "queue_err.raw_detail", rawDetailParams(err.Error()))
+			item.UpdatedAt = e.now()
+			_ = e.store.UpdateQueueItem(ctx, item)
+			e.scheduleDelayedWake(owner, repo, delay)
+			return
+		}
 		if errors.Is(err, domain.ErrMergeConflict) {
 			e.handleConflict(ctx, owner, repo, eff, item, pr, baseBranch, err.Error())
 			return

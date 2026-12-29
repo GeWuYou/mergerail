@@ -46,6 +46,7 @@ export interface RepoQueueCardProps {
   promotePending?: boolean
   pendingKey?: string | null
   showDag?: boolean
+  isFilteredView?: boolean
   selectedWaitingKeys?: ReadonlySet<string>
   onToggleWaitingSelect?: (key: string, checked: boolean) => void
   onRevertCommit?: (full: string) => void
@@ -68,6 +69,7 @@ export function RepoQueueCard({
   promotePending = false,
   pendingKey = null,
   showDag = false,
+  isFilteredView = false,
   selectedWaitingKeys,
   onToggleWaitingSelect,
   onRevertCommit,
@@ -169,7 +171,7 @@ export function RepoQueueCard({
           </>
         )}
 
-        {showDag && (
+        {showDag && (q.items.length > 0 || Boolean(q.active_head)) && (
           <QueueDependencyGraph
             repo={q.repo_full_name}
             items={[...(q.active_head ? [q.active_head] : []), ...q.items]}
@@ -354,7 +356,7 @@ export function RepoQueueCard({
           </div>
         ))}
 
-        {!q.active_head && activeBatches.length === 0 && (
+        {!q.active_head && activeBatches.length === 0 && !isFilteredView && (
           <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] px-3 sm:px-4 py-3 sm:py-3.5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--app-success-soft)] text-[var(--app-success)]">

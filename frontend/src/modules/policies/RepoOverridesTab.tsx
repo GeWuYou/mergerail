@@ -225,7 +225,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
                   onExportCsv={() => exportOverrides('csv', filteredOverrides)}
                   onExportJson={() => exportOverrides('json', filteredOverrides)}
                 />
-                <AppTableColumnSettings controller={columnSettings} hideBelow="lg" />
+                <AppTableColumnSettings controller={columnSettings} hideBelow="md" />
                 {canWritePolicies && (
                   <Button type="button" size="sm" data-testid="add-repo-override-btn" onClick={openCreateDrawer}>
                     <Plus className="h-3.5 w-3.5" />

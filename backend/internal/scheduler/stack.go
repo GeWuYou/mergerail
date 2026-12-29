@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
@@ -264,7 +265,11 @@ func (e *Engine) tryStartStackedBatch(
 	if !eff.Enabled || eff.Paused || eff.DryRun || !eff.BatchEnabled || e.gitBuilder == nil {
 		return false
 	}
-	stacks, err := e.store.ListPRStacksByRepo(ctx, owner+"/"+repo)
+	fullName := owner + "/" + repo
+	if e.shouldApplyRunnerBackpressure(eff, fullName) {
+		return false
+	}
+	stacks, err := e.store.ListPRStacksByRepo(ctx, fullName)
 	if err != nil || len(stacks) == 0 {
 		return false
 	}
@@ -274,29 +279,67 @@ func (e *Engine) tryStartStackedBatch(
 			queuedByPR[it.PRNumber] = it
 		}
 	}
+	maxSize := eff.EffectiveBatchMaxSize()
+	now := e.now()
 	activeLanes := collectActiveBranchLanes(reloaded, activeBatches)
 	for _, st := range stacks {
-		members, ok := collectQueuedStackMembers(st.MemberPRs, queuedByPR)
-		if !ok {
-			continue
-		}
-		lane := normalizeLane(members[0].Lane)
-		if activeLanes.blocks(st.RootBaseBranch, lane) {
-			continue
-		}
-		compatible, _, _ := e.checkBatchCompatibility(ctx, owner, repo, repoInfo, st.RootBaseBranch, eff.EffectiveBatchCommitStyle())
-		if !compatible {
-			continue
-		}
-		opts := candidateOpts{
-			BaseBranch:       st.RootBaseBranch,
-			Lane:             lane,
-			AllowManualMerge: repoInfo.AllowManualMerge,
-			ReserveSlot:      true,
-		}
-		if e.startCandidateWithOpts(ctx, owner, repo, eff, members, opts) {
+		if e.tryStartSingleStack(ctx, owner, repo, fullName, repoInfo, eff, st, queuedByPR, activeLanes, maxSize, now) {
 			return true
 		}
 	}
 	return false
+}
+
+func (e *Engine) tryStartSingleStack(
+	ctx context.Context,
+	owner, repo, fullName string,
+	repoInfo forge.Repository,
+	eff domain.EffectivePolicy,
+	st domain.PRStack,
+	queuedByPR map[int]domain.QueueItem,
+	activeLanes activeBranchLanes,
+	maxSize int,
+	now time.Time,
+) bool {
+	members, ok := collectQueuedStackMembers(st.MemberPRs, queuedByPR)
+	if !ok || len(members) > maxSize {
+		return false
+	}
+	lane := aggregateStackLane(members)
+	if activeLanes.blocks(st.RootBaseBranch, lane) {
+		return false
+	}
+	if waitRem := e.batchRetryBackoffRemaining(fullName, st.RootBaseBranch, lane, now); waitRem > 0 {
+		e.scheduleDelayedWake(owner, repo, waitRem)
+		return false
+	}
+	compatible, _, _ := e.checkBatchCompatibility(ctx, owner, repo, repoInfo, st.RootBaseBranch, eff.EffectiveBatchCommitStyle())
+	if !compatible {
+		return false
+	}
+	opts := candidateOpts{
+		BaseBranch:       st.RootBaseBranch,
+		Lane:             lane,
+		AllowManualMerge: repoInfo.AllowManualMerge,
+		ReserveSlot:      true,
+	}
+	return e.startCandidateWithOpts(ctx, owner, repo, eff, members, opts)
+}
+
+// aggregateStackLane computes the worst-case lane across all members of an atomic PR stack:
+// if any member is LaneShared or members span multiple lanes, the stack requires LaneShared.
+func aggregateStackLane(members []domain.QueueItem) string {
+	if len(members) == 0 {
+		return domain.LaneShared
+	}
+	lane := normalizeLane(members[0].Lane)
+	if lane == domain.LaneShared {
+		return domain.LaneShared
+	}
+	for _, m := range members[1:] {
+		if normalizeLane(m.Lane) != lane {
+			return domain.LaneShared
+		}
+	}
+	return lane
 }

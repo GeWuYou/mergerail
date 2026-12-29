@@ -148,4 +148,59 @@ export const RUNTIME_MESSAGES_ZH_CN = {
   'queue_err.merge_write_pending_candidate_readback': '合并写入已发起，等待候选 PR 状态回读确认',
   'queue_err.merge_write_pending_readback': '合并写入已发起，等待 PR 状态回读确认',
   'queue_err.raw_detail': '{detail}',
+
+  // Diagnostic recommendations (rec.*)
+  'rec.api_token_expiring.title': '服务 API 令牌将在 14 天内过期',
+  'rec.api_token_expiring.message': '有 {count} 个活跃 API 令牌将在 {days} 天内过期：{tokens}。',
+  'rec.api_token_expiring.action': '请在访问控制页面中通过交互式浏览器会话及时轮换即将过期的 API 令牌。',
+  'rec.batch_disabled_on_compatible_repo.title': '兼容仓库尚未开启推测批次合并',
+  'rec.batch_disabled_on_compatible_repo.message':
+    '{repo} 已满足推测批次的全部前提条件（快进、手动合并、自动探测），但 batch_enabled 仍为关闭状态。',
+  'rec.batch_disabled_on_compatible_repo.action':
+    '建议开启推测批次（如 batch_enabled=true、batch_max_size=3、batch_min_wait=45）以合并突发 CI 运行。',
+  'rec.batch_zero_hits.title': '已开启推测批次但尚未命中批量合并',
+  'rec.batch_zero_hits.message':
+    '在 {window} 窗口内已合并 {merged} 个 PR 但批次合并数为 0；PR 多为串行到达或超出 batch_min_wait_sec（{wait_sec}s）。',
+  'rec.batch_zero_hits.action':
+    '可在突发流量场景调大 batch_min_wait_sec（如 45s），或在 Runner 充裕时启用推测流水线（speculative_depth=2）。',
+  'rec.dry_run_global.title': '全局试运行（Dry-Run）模式已开启',
+  'rec.dry_run_global.message': '合并队列当前处于试运行模式，不会更新分支，也不会自动合并 PR。',
+  'rec.dry_run_global.action': '验证完成后，请在全局策略中关闭 dry_run 以恢复自动合并。',
+  'rec.dry_run_repo.title': '仓库级试运行覆写已开启',
+  'rec.dry_run_repo.message': '{repo} 的仓库覆写开启了 dry_run=true，该仓库 PR 不会被自动合并。',
+  'rec.dry_run_repo.action': '准备好自动合并后，请关闭 {repo} 的 dry_run 覆写。',
+  'rec.external_bypass_detected.title': '检测到 PR 绕过合并队列直接合并',
+  'rec.external_bypass_detected.message':
+    '共有 {external} 个 PR 在队列外合并，队列内合并 {queue} 个（自动化率 {rate}%）。',
+  'rec.external_bypass_detected.action':
+    '建议通过合并队列统一合并 PR（优先启用 auto_ready 并在受保护分支限制管理员绕过）。',
+  'rec.missing_branch_protection.title': '默认分支缺少分支保护规则',
+  'rec.missing_branch_protection.message':
+    '{repo}（{branch}）未匹配到分支保护规则，无法强制校验必过状态检查及过期分支拦截。',
+  'rec.missing_branch_protection.action': '请为 {repo} 的 {branch} 配置分支保护，并开启必过检查与过期分支拦截。',
+  'rec.outdated_branch_not_blocked.title': '分支保护未拦截过期 PR 分支',
+  'rec.outdated_branch_not_blocked.message': '{repo}（{branch}）允许未同步最新目标提交的过期 PR 直接合并。',
+  'rec.outdated_branch_not_blocked.action': '请在 {repo} 的分支保护规则中启用 block_on_outdated_branch。',
+  'rec.queued_pr_ci_cancellation_disabled.title': '未开启排队中 PR 抢占取消 CI',
+  'rec.queued_pr_ci_cancellation_disabled.message':
+    '当同目标分支已有活跃头或批次正在验证时，等待中的 PR 仍会继续占用 CI Runner 槽位。',
+  'rec.queued_pr_ci_cancellation_disabled.action': '建议在策略中开启 cancel_queued_pr_ci，以优先保障队列头部验证速度。',
+  'rec.runner_queue_backlog_high.title': 'Forge Actions 等待任务积压偏高',
+  'rec.runner_queue_backlog_high.message':
+    '当前有 {waiting} 个 Actions 任务等待 Runner（最长等待 {max_wait}s，运行中 {running} 个）。',
+  'rec.runner_queue_backlog_high.action_disabled':
+    '建议开启自适应 Runner 背压（runner_backpressure_enabled=true），避免推测槽位饿死队头 PR。',
+  'rec.runner_queue_backlog_high.action_enabled':
+    '请检查等待任务压力、扩容 Runner 或调整 runner_backpressure_waiting_threshold 阈值。',
+  'rec.runners_all_offline.title': '全部已注册的 Forge Actions Runner 均离线',
+  'rec.runners_all_offline.message':
+    '共有 {offline} 个已注册 Runner 离线（其中 {stale} 个离线超 24 小时），在线数为 0。',
+  'rec.runners_all_offline.action': '请检查 Runner 宿主机服务并排查实时运行状态。',
+  'rec.runners_stale_offline.title': '检测到长期离线的 Forge Runner',
+  'rec.runners_stale_offline.message': '共有 {stale} 个已注册 Runner 已连续离线超过 24 小时。',
+  'rec.runners_stale_offline.action': '请检查过期 Runner 列表并在 Forge 上清理已下线的 Runner 注册记录。',
+  'rec.webhook_signature_failures.title': '检测到 Webhook HMAC 签名校验失败',
+  'rec.webhook_signature_failures.message': '过去 24 小时内有 {count} 次 Webhook 投递未通过 HMAC 签名校验。',
+  'rec.webhook_signature_failures.action':
+    '请确认 Forge 端配置的 Webhook 密钥与服务端的 MERGERAIL_WEBHOOK_SECRET 一致。',
 } as const satisfies Record<string, string>

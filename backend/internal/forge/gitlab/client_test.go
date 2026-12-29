@@ -153,9 +153,10 @@ func newMRGitLabHandler(rec *mrTestRecorder) http.Handler {
 			rec.emoji, _ = body["name"].(string)
 			w.WriteHeader(http.StatusCreated)
 		},
-		"GET /api/v4/projects/acme%2Fapp/merge_requests/15/changes": func(w http.ResponseWriter, _ *http.Request) {
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"changes": []map[string]any{{"old_path": "a.go", "new_path": "a.go"}, {"old_path": "old.go", "new_path": "renamed.go"}},
+		"GET /api/v4/projects/acme%2Fapp/merge_requests/15/diffs": func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"old_path": "a.go", "new_path": "a.go"},
+				{"old_path": "old.go", "new_path": "renamed.go"},
 			})
 		},
 		"GET /api/v4/projects/acme%2Fapp/labels": func(w http.ResponseWriter, _ *http.Request) {

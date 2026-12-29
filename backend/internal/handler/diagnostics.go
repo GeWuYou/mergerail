@@ -185,29 +185,40 @@ func buildDiagnosticRecommendations(
 
 	if gp.DryRun {
 		recs = append(recs, generated.DiagnosticRecommendation{
-			Severity:        generated.DiagnosticRecommendationSeverityWarning,
-			Code:            "dry_run_active",
-			Title:           "Global dry-run mode is active",
-			Message:         "Merge queue is running in dry-run mode; branches are not updated and pull requests are not merged automatically.",
-			SuggestedAction: "Set global dry_run=false via `mergerail policy set --dry-run false` once verification is complete.",
+			Severity:           generated.DiagnosticRecommendationSeverityWarning,
+			Code:               "dry_run_active",
+			Title:              "Global dry-run mode is active",
+			TitleKey:           strPtrOrNil("rec.dry_run_global.title"),
+			Message:            "Merge queue is running in dry-run mode; branches are not updated and pull requests are not merged automatically.",
+			MessageKey:         strPtrOrNil("rec.dry_run_global.message"),
+			SuggestedAction:    "Set global dry_run=false via `mergerail policy set --dry-run false` once verification is complete.",
+			SuggestedActionKey: strPtrOrNil("rec.dry_run_global.action"),
 		})
 	}
 	if !gp.CancelQueuedPRCI {
 		recs = append(recs, generated.DiagnosticRecommendation{
-			Severity:        generated.DiagnosticRecommendationSeverityInfo,
-			Code:            "queued_pr_ci_cancellation_disabled",
-			Title:           "Preempted queued PR CI cancellation is disabled",
-			Message:         "Waiting PRs continue consuming CI runner slots while an active head or batch is already testing on the same base branch.",
-			SuggestedAction: "Enable `cancel_queued_pr_ci` via `mergerail policy set --cancel-queued-pr-ci true` to prioritize active queue verification.",
+			Severity:           generated.DiagnosticRecommendationSeverityInfo,
+			Code:               "queued_pr_ci_cancellation_disabled",
+			Title:              "Preempted queued PR CI cancellation is disabled",
+			TitleKey:           strPtrOrNil("rec.queued_pr_ci_cancellation_disabled.title"),
+			Message:            "Waiting PRs continue consuming CI runner slots while an active head or batch is already testing on the same base branch.",
+			MessageKey:         strPtrOrNil("rec.queued_pr_ci_cancellation_disabled.message"),
+			SuggestedAction:    "Enable `cancel_queued_pr_ci` via `mergerail policy set --cancel-queued-pr-ci true` to prioritize active queue verification.",
+			SuggestedActionKey: strPtrOrNil("rec.queued_pr_ci_cancellation_disabled.action"),
 		})
 	}
 	if analytics.Webhook.InvalidSig24H > 0 {
+		msgParams := map[string]string{"count": fmt.Sprintf("%d", analytics.Webhook.InvalidSig24H)}
 		recs = append(recs, generated.DiagnosticRecommendation{
-			Severity:        generated.DiagnosticRecommendationSeverityAction,
-			Code:            "webhook_signature_failures",
-			Title:           "Webhook HMAC signature failures detected",
-			Message:         fmt.Sprintf("%d webhook delivery(ies) failed HMAC verification in the last 24h.", analytics.Webhook.InvalidSig24H),
-			SuggestedAction: "Verify that your forge webhook secret matches MERGERAIL_WEBHOOK_SECRET on the MergeRail server.",
+			Severity:           generated.DiagnosticRecommendationSeverityAction,
+			Code:               "webhook_signature_failures",
+			Title:              "Webhook HMAC signature failures detected",
+			TitleKey:           strPtrOrNil("rec.webhook_signature_failures.title"),
+			Message:            fmt.Sprintf("%d webhook delivery(ies) failed HMAC verification in the last 24h.", analytics.Webhook.InvalidSig24H),
+			MessageKey:         strPtrOrNil("rec.webhook_signature_failures.message"),
+			MessageParams:      localizedParamsPtr(msgParams),
+			SuggestedAction:    "Verify that your forge webhook secret matches MERGERAIL_WEBHOOK_SECRET on the MergeRail server.",
+			SuggestedActionKey: strPtrOrNil("rec.webhook_signature_failures.action"),
 		})
 	}
 	if analytics.Summary.MergedExternally > 0 &&
@@ -216,12 +227,21 @@ func buildDiagnosticRecommendations(
 		if analytics.Summary.AutomationRate != nil {
 			rate = *analytics.Summary.AutomationRate
 		}
+		msgParams := map[string]string{
+			"external": fmt.Sprintf("%d", analytics.Summary.MergedExternally),
+			"queue":    fmt.Sprintf("%d", analytics.Summary.MergedByQueue),
+			"rate":     fmt.Sprintf("%.1f", rate),
+		}
 		recs = append(recs, generated.DiagnosticRecommendation{
-			Severity:        generated.DiagnosticRecommendationSeverityWarning,
-			Code:            "external_bypass_detected",
-			Title:           "Pull requests are bypassing the merge queue",
-			Message:         fmt.Sprintf("%d PR(s) were merged externally vs %d merged by queue (automation rate %.1f%%).", analytics.Summary.MergedExternally, analytics.Summary.MergedByQueue, rate),
-			SuggestedAction: "Route PR merges through the merge queue (prefer auto_ready mode and block admin merge override on protected branches).",
+			Severity:           generated.DiagnosticRecommendationSeverityWarning,
+			Code:               "external_bypass_detected",
+			Title:              "Pull requests are bypassing the merge queue",
+			TitleKey:           strPtrOrNil("rec.external_bypass_detected.title"),
+			Message:            fmt.Sprintf("%d PR(s) were merged externally vs %d merged by queue (automation rate %.1f%%).", analytics.Summary.MergedExternally, analytics.Summary.MergedByQueue, rate),
+			MessageKey:         strPtrOrNil("rec.external_bypass_detected.message"),
+			MessageParams:      localizedParamsPtr(msgParams),
+			SuggestedAction:    "Route PR merges through the merge queue (prefer auto_ready mode and block admin merge override on protected branches).",
+			SuggestedActionKey: strPtrOrNil("rec.external_bypass_detected.action"),
 		})
 	}
 
@@ -229,12 +249,21 @@ func buildDiagnosticRecommendations(
 	recs = appendRunnerDiagnosticRecommendations(recs, gp, runnerTopo)
 
 	if gp.BatchEnabled && analytics.Summary.MergedByQueue >= 10 && intValPtr(analytics.Summary.BatchesMerged) == 0 {
+		msgParams := map[string]string{
+			"merged":   fmt.Sprintf("%d", analytics.Summary.MergedByQueue),
+			"window":   analytics.Window,
+			"wait_sec": fmt.Sprintf("%d", gp.BatchMinWaitSec),
+		}
 		recs = append(recs, generated.DiagnosticRecommendation{
-			Severity:        generated.DiagnosticRecommendationSeverityInfo,
-			Code:            "batch_zero_hits",
-			Title:           "Speculative batching is enabled with zero merged batches",
-			Message:         fmt.Sprintf("%d PR(s) merged in window %s while batches_merged=0; PRs are arriving serially or at depth <= 2 outside batch_min_wait_sec (%ds).", analytics.Summary.MergedByQueue, analytics.Window, gp.BatchMinWaitSec),
-			SuggestedAction: "Increase `batch_min_wait_sec` (e.g. 45s) for rapid bursts, or enable speculative pipelining (`merge_method=fast-forward-only`, `speculative_depth=2`) when your runner pool has spare capacity.",
+			Severity:           generated.DiagnosticRecommendationSeverityInfo,
+			Code:               "batch_zero_hits",
+			Title:              "Speculative batching is enabled with zero merged batches",
+			TitleKey:           strPtrOrNil("rec.batch_zero_hits.title"),
+			Message:            fmt.Sprintf("%d PR(s) merged in window %s while batches_merged=0; PRs are arriving serially or at depth <= 2 outside batch_min_wait_sec (%ds).", analytics.Summary.MergedByQueue, analytics.Window, gp.BatchMinWaitSec),
+			MessageKey:         strPtrOrNil("rec.batch_zero_hits.message"),
+			MessageParams:      localizedParamsPtr(msgParams),
+			SuggestedAction:    "Increase `batch_min_wait_sec` (e.g. 45s) for rapid bursts, or enable speculative pipelining (`merge_method=fast-forward-only`, `speculative_depth=2`) when your runner pool has spare capacity.",
+			SuggestedActionKey: strPtrOrNil("rec.batch_zero_hits.action"),
 		})
 	}
 	return recs
@@ -250,43 +279,64 @@ func appendRepoDiagnosticRecommendations(
 			continue
 		}
 		repoName := d.FullName
+		repoParams := map[string]string{"repo": d.FullName}
+		repoBranchParams := map[string]string{"repo": d.FullName, "branch": d.DefaultBranch}
 		if d.DryRun && !gp.DryRun {
 			recs = append(recs, generated.DiagnosticRecommendation{
-				Severity:        generated.DiagnosticRecommendationSeverityWarning,
-				Code:            "dry_run_active",
-				Repo:            &repoName,
-				Title:           "Repository dry-run override is active",
-				Message:         fmt.Sprintf("%s has dry_run=true in its repository override; PRs will not be merged.", d.FullName),
-				SuggestedAction: fmt.Sprintf("Disable dry-run override for %s when ready for automated merges.", d.FullName),
+				Severity:              generated.DiagnosticRecommendationSeverityWarning,
+				Code:                  "dry_run_active",
+				Repo:                  &repoName,
+				Title:                 "Repository dry-run override is active",
+				TitleKey:              strPtrOrNil("rec.dry_run_repo.title"),
+				Message:               fmt.Sprintf("%s has dry_run=true in its repository override; PRs will not be merged.", d.FullName),
+				MessageKey:            strPtrOrNil("rec.dry_run_repo.message"),
+				MessageParams:         localizedParamsPtr(repoParams),
+				SuggestedAction:       fmt.Sprintf("Disable dry-run override for %s when ready for automated merges.", d.FullName),
+				SuggestedActionKey:    strPtrOrNil("rec.dry_run_repo.action"),
+				SuggestedActionParams: localizedParamsPtr(repoParams),
 			})
 		}
 		if !d.HasBranchProtection {
 			recs = append(recs, generated.DiagnosticRecommendation{
-				Severity:        generated.DiagnosticRecommendationSeverityAction,
-				Code:            "missing_branch_protection",
-				Repo:            &repoName,
-				Title:           "Default branch lacks branch protection",
-				Message:         fmt.Sprintf("%s (%s) has no matching Gitea branch protection rule; required status checks and outdated-branch blocking cannot be enforced.", d.FullName, d.DefaultBranch),
-				SuggestedAction: fmt.Sprintf("Configure a branch protection rule for %s on %s with status checks and BlockOnOutdatedBranch enabled.", d.DefaultBranch, d.FullName),
+				Severity:              generated.DiagnosticRecommendationSeverityAction,
+				Code:                  "missing_branch_protection",
+				Repo:                  &repoName,
+				Title:                 "Default branch lacks branch protection",
+				TitleKey:              strPtrOrNil("rec.missing_branch_protection.title"),
+				Message:               fmt.Sprintf("%s (%s) has no matching Gitea branch protection rule; required status checks and outdated-branch blocking cannot be enforced.", d.FullName, d.DefaultBranch),
+				MessageKey:            strPtrOrNil("rec.missing_branch_protection.message"),
+				MessageParams:         localizedParamsPtr(repoBranchParams),
+				SuggestedAction:       fmt.Sprintf("Configure a branch protection rule for %s on %s with status checks and BlockOnOutdatedBranch enabled.", d.DefaultBranch, d.FullName),
+				SuggestedActionKey:    strPtrOrNil("rec.missing_branch_protection.action"),
+				SuggestedActionParams: localizedParamsPtr(repoBranchParams),
 			})
 		} else if !d.BlockOnOutdatedBranch {
 			recs = append(recs, generated.DiagnosticRecommendation{
-				Severity:        generated.DiagnosticRecommendationSeverityWarning,
-				Code:            "outdated_branch_not_blocked",
-				Repo:            &repoName,
-				Title:           "Branch protection does not block outdated PR branches",
-				Message:         fmt.Sprintf("%s (%s) allows merging stale PRs without rebasing/updating onto the latest base commit.", d.FullName, d.DefaultBranch),
-				SuggestedAction: fmt.Sprintf("Enable block_on_outdated_branch on %s's branch protection rule.", d.FullName),
+				Severity:              generated.DiagnosticRecommendationSeverityWarning,
+				Code:                  "outdated_branch_not_blocked",
+				Repo:                  &repoName,
+				Title:                 "Branch protection does not block outdated PR branches",
+				TitleKey:              strPtrOrNil("rec.outdated_branch_not_blocked.title"),
+				Message:               fmt.Sprintf("%s (%s) allows merging stale PRs without rebasing/updating onto the latest base commit.", d.FullName, d.DefaultBranch),
+				MessageKey:            strPtrOrNil("rec.outdated_branch_not_blocked.message"),
+				MessageParams:         localizedParamsPtr(repoBranchParams),
+				SuggestedAction:       fmt.Sprintf("Enable block_on_outdated_branch on %s's branch protection rule.", d.FullName),
+				SuggestedActionKey:    strPtrOrNil("rec.outdated_branch_not_blocked.action"),
+				SuggestedActionParams: localizedParamsPtr(repoParams),
 			})
 		}
 		if !gp.BatchEnabled && d.BatchCompatible {
 			recs = append(recs, generated.DiagnosticRecommendation{
-				Severity:        generated.DiagnosticRecommendationSeverityInfo,
-				Code:            "batch_disabled_on_compatible_repo",
-				Repo:            &repoName,
-				Title:           "Speculative batching is disabled on a compatible repository",
-				Message:         fmt.Sprintf("%s satisfies all speculative batch prerequisites (FF-only, manual merge, autodetect) while batch_enabled=false.", d.FullName),
-				SuggestedAction: "Enable speculative batching via `mergerail policy set --batch-enabled true --batch-max-size 3 --batch-min-wait 45` to coalesce bursts into single CI runs.",
+				Severity:           generated.DiagnosticRecommendationSeverityInfo,
+				Code:               "batch_disabled_on_compatible_repo",
+				Repo:               &repoName,
+				Title:              "Speculative batching is disabled on a compatible repository",
+				TitleKey:           strPtrOrNil("rec.batch_disabled_on_compatible_repo.title"),
+				Message:            fmt.Sprintf("%s satisfies all speculative batch prerequisites (FF-only, manual merge, autodetect) while batch_enabled=false.", d.FullName),
+				MessageKey:         strPtrOrNil("rec.batch_disabled_on_compatible_repo.message"),
+				MessageParams:      localizedParamsPtr(repoParams),
+				SuggestedAction:    "Enable speculative batching via `mergerail policy set --batch-enabled true --batch-max-size 3 --batch-min-wait 45` to coalesce bursts into single CI runs.",
+				SuggestedActionKey: strPtrOrNil("rec.batch_disabled_on_compatible_repo.action"),
 			})
 		}
 	}

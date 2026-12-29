@@ -110,7 +110,7 @@ def _check_values_yaml(chart_dir: Path) -> list[Finding]:
         ("drop-all-caps", r"(?ms)^\s*drop:\s*(?:\[\s*[\"']?ALL[\"']?\s*\]|\n\s*-\s*[\"']?ALL[\"']?\s*$)", "values.yaml must drop ALL Linux capabilities"),
         ("probe-health", r"/api/v1/health\b", "values.yaml must configure /api/v1/health probe path"),
         ("probe-ready", r"/api/v1/ready\b", "values.yaml must configure /api/v1/ready probe path"),
-        ("ha-storage-driver", r"(?m)^\s*driver:\s*postgres\s*$", "values.yaml must default storage.driver to postgres for HA"),
+        ("storage-driver", r"(?m)^\s*driver:\s*(?:postgres|sqlite)\s*$", "values.yaml must configure a valid storage.driver (postgres or sqlite)"),
         ("image-repo", r"(?m)^\s*repository:\s*ghcr\.io/gewuyou/mergerail\s*$", "values.yaml must reference ghcr.io/gewuyou/mergerail"),
     )
     for code, pattern, msg in required_checks:
@@ -118,8 +118,8 @@ def _check_values_yaml(chart_dir: Path) -> list[Finding]:
             findings.append(Finding(code, rel, msg))
 
     replica_match = re.search(r"(?m)^replicaCount:\s*(\d+)\s*$", text)
-    if not replica_match or int(replica_match.group(1)) < 2:
-        findings.append(Finding("ha-replicas", rel, "values.yaml must default replicaCount >= 2 for HA"))
+    if not replica_match or int(replica_match.group(1)) != 1:
+        findings.append(Finding("lightweight-replicas", rel, "values.yaml must default replicaCount to 1 for lightweight single-replica operation"))
 
     return findings
 
@@ -156,7 +156,16 @@ def _check_templates(chart_dir: Path) -> list[Finding]:
                 ("deploy-instance-id", "MERGERAIL_INSTANCE_ID", "deployment.yaml must wire MERGERAIL_INSTANCE_ID"),
                 ("deploy-metadata-name", "metadata.name", "deployment.yaml must source MERGERAIL_INSTANCE_ID from metadata.name"),
                 ("deploy-mount-tmp", "mountPath: /tmp", "deployment.yaml must mount /tmp for readOnlyRootFilesystem"),
+                ("deploy-home-tmp", "name: HOME", "deployment.yaml must set HOME=/tmp for readOnlyRootFilesystem"),
                 ("deploy-mount-data", "mountPath: /data", "deployment.yaml must mount /data for git cache/storage"),
+            ):
+                if needle not in text:
+                    findings.append(Finding(code, rel, msg))
+
+        if tpl_name == "ingress.yaml":
+            for code, needle, msg in (
+                ("ingress-sse-buffering", "proxy-buffering", "ingress.yaml must configure unbuffered SSE proxy annotations"),
+                ("ingress-deny-internal", "webhook|metrics", "ingress.yaml must deny external /webhook and /metrics paths by default"),
             ):
                 if needle not in text:
                     findings.append(Finding(code, rel, msg))

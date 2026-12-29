@@ -41,29 +41,30 @@ func (o WaitPROptions) normalized() WaitPROptions {
 
 // WaitPRItem captures a unified snapshot of an active or terminal queue item for a waited PR.
 type WaitPRItem struct {
-	ID            string                   `json:"id,omitempty"`
-	RepoFullName  string                   `json:"repo_full_name"`
-	PRNumber      int                      `json:"pr_number"`
-	BaseBranch    string                   `json:"base_branch,omitempty"`
-	HeadBranch    string                   `json:"head_branch,omitempty"`
-	HeadSHA       string                   `json:"head_sha,omitempty"`
-	Title         string                   `json:"title,omitempty"`
-	Author        string                   `json:"author,omitempty"`
-	HTMLURL       string                   `json:"html_url,omitempty"`
-	State         string                   `json:"state"`
-	BatchID       string                   `json:"batch_id,omitempty"`
-	MergedByQueue *bool                    `json:"merged_by_queue,omitempty"`
-	EjectCategory *generated.EjectCategory `json:"eject_category,omitempty"`
-	LastError     string                   `json:"last_error,omitempty"`
-	LastCISummary string                   `json:"last_ci_summary,omitempty"`
-	LastCIURL     string                   `json:"last_ci_url,omitempty"`
-	EnqueuedAt    *time.Time               `json:"enqueued_at,omitempty"`
-	PromotedAt    *time.Time               `json:"promoted_at,omitempty"`
-	CIStartedAt   *time.Time               `json:"ci_started_at,omitempty"`
-	CompletedAt   *time.Time               `json:"completed_at,omitempty"`
-	LeadTimeSec   *int                     `json:"lead_time_sec,omitempty"`
-	WaitTimeSec   *int                     `json:"wait_time_sec,omitempty"`
-	CITimeSec     *int                     `json:"ci_time_sec,omitempty"`
+	ID             string                   `json:"id,omitempty"`
+	RepoFullName   string                   `json:"repo_full_name"`
+	PRNumber       int                      `json:"pr_number"`
+	BaseBranch     string                   `json:"base_branch,omitempty"`
+	HeadBranch     string                   `json:"head_branch,omitempty"`
+	HeadSHA        string                   `json:"head_sha,omitempty"`
+	MergeCommitSHA string                   `json:"merge_commit_sha,omitempty"`
+	Title          string                   `json:"title,omitempty"`
+	Author         string                   `json:"author,omitempty"`
+	HTMLURL        string                   `json:"html_url,omitempty"`
+	State          string                   `json:"state"`
+	BatchID        string                   `json:"batch_id,omitempty"`
+	MergedByQueue  *bool                    `json:"merged_by_queue,omitempty"`
+	EjectCategory  *generated.EjectCategory `json:"eject_category,omitempty"`
+	LastError      string                   `json:"last_error,omitempty"`
+	LastCISummary  string                   `json:"last_ci_summary,omitempty"`
+	LastCIURL      string                   `json:"last_ci_url,omitempty"`
+	EnqueuedAt     *time.Time               `json:"enqueued_at,omitempty"`
+	PromotedAt     *time.Time               `json:"promoted_at,omitempty"`
+	CIStartedAt    *time.Time               `json:"ci_started_at,omitempty"`
+	CompletedAt    *time.Time               `json:"completed_at,omitempty"`
+	LeadTimeSec    *int                     `json:"lead_time_sec,omitempty"`
+	WaitTimeSec    *int                     `json:"wait_time_sec,omitempty"`
+	CITimeSec      *int                     `json:"ci_time_sec,omitempty"`
 }
 
 // WaitPRResult is the structured outcome returned by WaitPR, CLI `queues wait --json`, and MCP `mq_wait_pr`.
@@ -386,29 +387,30 @@ func waitItemFromActive(it generated.QueueItem) *WaitPRItem {
 func waitItemFromHistory(it generated.QueueHistoryItem) *WaitPRItem {
 	merged := it.MergedByQueue
 	return &WaitPRItem{
-		ID:            it.ID,
-		RepoFullName:  it.RepoFullName,
-		PRNumber:      it.PrNumber,
-		BaseBranch:    it.BaseBranch,
-		HeadBranch:    it.HeadBranch,
-		HeadSHA:       it.HeadSha,
-		Title:         it.Title,
-		Author:        derefString(it.Author),
-		HTMLURL:       derefString(it.HTMLURL),
-		State:         string(it.State),
-		BatchID:       derefString(it.BatchID),
-		MergedByQueue: &merged,
-		EjectCategory: it.EjectCategory,
-		LastError:     derefString(it.LastError),
-		LastCISummary: derefString(it.LastCiSummary),
-		LastCIURL:     derefString(it.LastCiURL),
-		EnqueuedAt:    nonZeroTimePtr(it.EnqueuedAt),
-		PromotedAt:    it.PromotedAt,
-		CIStartedAt:   it.CiStartedAt,
-		CompletedAt:   nonZeroTimePtr(it.CompletedAt),
-		LeadTimeSec:   it.LeadTimeSec,
-		WaitTimeSec:   it.WaitTimeSec,
-		CITimeSec:     it.CiTimeSec,
+		ID:             it.ID,
+		RepoFullName:   it.RepoFullName,
+		PRNumber:       it.PrNumber,
+		BaseBranch:     it.BaseBranch,
+		HeadBranch:     it.HeadBranch,
+		HeadSHA:        it.HeadSha,
+		MergeCommitSHA: derefString(it.MergeCommitSha),
+		Title:          it.Title,
+		Author:         derefString(it.Author),
+		HTMLURL:        derefString(it.HTMLURL),
+		State:          string(it.State),
+		BatchID:        derefString(it.BatchID),
+		MergedByQueue:  &merged,
+		EjectCategory:  it.EjectCategory,
+		LastError:      derefString(it.LastError),
+		LastCISummary:  derefString(it.LastCiSummary),
+		LastCIURL:      derefString(it.LastCiURL),
+		EnqueuedAt:     nonZeroTimePtr(it.EnqueuedAt),
+		PromotedAt:     it.PromotedAt,
+		CIStartedAt:    it.CiStartedAt,
+		CompletedAt:    nonZeroTimePtr(it.CompletedAt),
+		LeadTimeSec:    it.LeadTimeSec,
+		WaitTimeSec:    it.WaitTimeSec,
+		CITimeSec:      it.CiTimeSec,
 	}
 }
 

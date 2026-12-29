@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, RefreshCw, Sliders } from 'lucide-react'
+import { Sliders } from 'lucide-react'
 import { api, type GlobalPolicy } from '@/api/client'
 import {
+  AppConflictBanner,
   AppErrorFeedback,
-  Button,
   DomainCard,
   SettingSwitchList,
   Skeleton,
@@ -60,9 +60,11 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
   const [botAuthorsText, setBotAuthorsText] = useState('')
   const [authorPriorityWeightsMap, setAuthorPriorityWeightsMap] = useState<Record<string, string>>({})
   const [codeownersTeamMap, setCodeownersTeamMap] = useState<Record<string, string>>({})
+  const [dismissedRemoteSnap, setDismissedRemoteSnap] = useState<string | null>(null)
 
   const applyGlobalSnapshot = useCallback((next: GlobalPolicy) => {
     setSyncedGlobal(next)
+    setDismissedRemoteSnap(null)
     setForm(next)
     setAllowText(next.repo_allowlist.join(', '))
     setDenyText(next.repo_denylist.join(', '))
@@ -131,10 +133,12 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
     }
   }, [globalData, syncedGlobal, isGlobalDirty, applyGlobalSnapshot])
 
+  const remoteGlobalSnap = useMemo(() => (globalData ? JSON.stringify(globalData) : null), [globalData])
   const hasRemoteGlobalUpdate = useMemo(() => {
     if (!syncedGlobal || !globalData || !isGlobalDirty) return false
-    return JSON.stringify(globalData) !== JSON.stringify(syncedGlobal)
-  }, [globalData, syncedGlobal, isGlobalDirty])
+    if (remoteGlobalSnap && dismissedRemoteSnap === remoteGlobalSnap) return false
+    return remoteGlobalSnap !== JSON.stringify(syncedGlobal)
+  }, [dismissedRemoteSnap, globalData, isGlobalDirty, remoteGlobalSnap, syncedGlobal])
 
   const saveGlobalMut = useMutation({
     mutationFn: (next: GlobalPolicy) => api.updateGlobalPolicy(next),
@@ -191,24 +195,16 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
   const switchItems = buildGlobalSwitchItems(form, canWritePolicies, t.policies, setForm)
 
   return (
-    <form onSubmit={handleSaveGlobal} className="space-y-4 sm:space-y-6">
+    <form id="global-policy-form" onSubmit={handleSaveGlobal} className="space-y-4 sm:space-y-6">
       {hasRemoteGlobalUpdate && globalData && (
-        <div
-          role="alert"
-          data-testid="policies-remote-update-banner"
-          className="rounded-xl border border-[var(--app-warning-border)] bg-[var(--app-warning-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-        >
-          <div className="flex items-start gap-2.5 min-w-0">
-            <AlertTriangle className="h-4 w-4 text-[var(--app-warning)] shrink-0 mt-0.5" />
-            <div className="min-w-0 space-y-0.5">
-              <div className="text-sm font-semibold text-[var(--app-fg)]">{t.policies.remoteUpdateTitle}</div>
-              <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.remoteUpdateDesc}</p>
-            </div>
-          </div>
-          <Button type="button" size="sm" variant="outline" onClick={() => applyGlobalSnapshot(globalData)}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>{t.policies.reloadLatest}</span>
-          </Button>
+        <div data-testid="policies-remote-update-banner">
+          <AppConflictBanner
+            title={t.policies.remoteUpdateTitle}
+            description={t.policies.remoteUpdateDesc}
+            reloadLabel={t.policies.reloadLatest}
+            onKeepLocal={() => setDismissedRemoteSnap(remoteGlobalSnap)}
+            onReloadSource={() => applyGlobalSnapshot(globalData)}
+          />
         </div>
       )}
 
@@ -281,6 +277,8 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
 
       <StickyFormSaveBar
         visible={isGlobalDirty}
+        form="global-policy-form"
+        submitType="submit"
         versionLabel={`CAS v${form.version}`}
         statusLabel={t.policies.unsavedChanges}
         statusTone="warning"
@@ -288,7 +286,6 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
         resetLabel={t.settings.reset}
         saving={saveGlobalMut.isPending}
         saveDisabled={!canWritePolicies}
-        onSave={submitGlobalPolicy}
         onReset={handleResetGlobal}
       />
 

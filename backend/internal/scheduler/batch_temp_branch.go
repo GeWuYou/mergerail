@@ -57,14 +57,11 @@ func (e *Engine) activateTempBranchCandidate(
 	batchRow.LastError = ""
 	batchRow.StateEnteredAt = startedAt
 	batchRow.UpdatedAt = startedAt
-	if err := e.store.UpdateBatch(ctx, batchRow); err != nil {
-		e.logger.Warn("persist temp-branch candidate failed", "repo", fullName, "batch", batchRow.ID, "error", err)
-		return true
-	}
-
 	ref := domain.FormatCandidateRef(batchRow.ID)
+	transitions := make([]batchMemberTransition, 0, len(includedPRs))
 	for _, prNum := range includedPRs {
 		if it, ok := candByPR[prNum]; ok {
+			prev := it.State
 			it.BatchID = batchRow.ID
 			it.BaseSHA = baseSHA
 			if it.PromotedAt.IsZero() {
@@ -74,10 +71,20 @@ func (e *Engine) activateTempBranchCandidate(
 			it.LastCISummary = fmt.Sprintf("[%s] Waiting for temp branch %s CI", ref, batchRow.BatchBranch)
 			it.LastCISummaryKey = "ci.batch_waiting_ci"
 			it.LastCISummaryParams = map[string]string{"ref": ref, "pr": "0"}
-			e.transitionLocalized(ctx, &it, domain.StateWaitingCI, domain.QueueEventBatchCreated,
-				fmt.Sprintf("Included in %s on %s @ %s", ref, batchRow.BatchBranch, shortSHA(buildRes.BatchHeadSHA)),
-				"event_msg.batch_created", map[string]string{"ref": ref, "pr": "0", "sha": shortSHA(buildRes.BatchHeadSHA)})
+			transitions = append(transitions, batchMemberTransition{
+				item:      it,
+				prevState: prev,
+				nextState: domain.StateWaitingCI,
+				kind:      domain.QueueEventBatchCreated,
+				msg:       fmt.Sprintf("Included in %s on %s @ %s", ref, batchRow.BatchBranch, shortSHA(buildRes.BatchHeadSHA)),
+				msgKey:    "event_msg.batch_created",
+				msgParams: map[string]string{"ref": ref, "pr": "0", "sha": shortSHA(buildRes.BatchHeadSHA)},
+			})
 		}
+	}
+	if err := e.commitBatchAndMemberTransitions(ctx, batchRow, transitions); err != nil {
+		e.logger.Warn("persist temp-branch candidate failed", "repo", fullName, "batch", batchRow.ID, "error", err)
+		return true
 	}
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName:  fullName,
@@ -201,6 +208,94 @@ func resolveSequentialMergeMethod(eff domain.EffectivePolicy, commitStyle string
 	return eff.MergeMethod
 }
 
+func (e *Engine) reconcileMergingTempBranchBatch(
+	ctx context.Context,
+	owner, repo string,
+	repoInfo forge.Repository,
+	eff domain.EffectivePolicy,
+	batch domain.QueueBatch,
+	baseBranch forge.Branch,
+	itemByPR map[int]domain.QueueItem,
+) bool {
+	if batch.BatchHeadSHA != "" && strings.EqualFold(baseBranch.CommitID, batch.BatchHeadSHA) {
+		if eff.DryRun {
+			e.recordBatchMergeProblem(ctx, batch, "Temp-branch candidate landed; member finalization is paused during dry-run")
+			return false
+		}
+		e.finalizeTempBranchBatch(ctx, owner, repo, repoInfo, eff, batch, itemByPR, batch.BatchHeadSHA)
+		return false
+	}
+	if batch.LastError == "" {
+		return true
+	}
+	mergedCount, lastMergeSHA, ok := e.inspectTempBranchMemberMerges(ctx, owner, repo, &batch)
+	if !ok {
+		return false
+	}
+	if mergedCount > 0 {
+		return e.completeRecoveredTempBranchMerge(ctx, owner, repo, repoInfo, eff, batch, itemByPR, mergedCount, lastMergeSHA)
+	}
+	if batch.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, batch.BaseSHA) {
+		e.abortBatch(ctx, owner, repo, batch, itemByPR,
+			fmt.Sprintf("Base branch %s advanced externally to %s before temp-branch merge landed; rebuilding batch", batch.BaseBranch, shortSHA(baseBranch.CommitID)),
+			false)
+		return false
+	}
+	return true
+}
+
+func (e *Engine) inspectTempBranchMemberMerges(
+	ctx context.Context,
+	owner, repo string,
+	batch *domain.QueueBatch,
+) (int, string, bool) {
+	if batch.MemberCommits == nil {
+		batch.MemberCommits = make(map[int]string, len(batch.MemberPRs))
+	}
+	mergedCount := 0
+	lastMergeSHA := batch.BatchHeadSHA
+	for _, prNum := range batch.MemberPRs {
+		pr, err := e.forge.GetPull(ctx, owner, repo, prNum)
+		if err != nil {
+			e.recordBatchMergeProblem(ctx, *batch, fmt.Sprintf("Read member PR #%d during temp-branch recovery failed: %v", prNum, err))
+			return 0, "", false
+		}
+		if pr.Merged {
+			mergedCount++
+			if sha := strings.TrimSpace(pr.MergeCommitSHA); sha != "" {
+				lastMergeSHA = sha
+				batch.MemberCommits[prNum] = sha
+			}
+		}
+	}
+	return mergedCount, lastMergeSHA, true
+}
+
+func (e *Engine) completeRecoveredTempBranchMerge(
+	ctx context.Context,
+	owner, repo string,
+	repoInfo forge.Repository,
+	eff domain.EffectivePolicy,
+	batch domain.QueueBatch,
+	itemByPR map[int]domain.QueueItem,
+	mergedCount int,
+	lastMergeSHA string,
+) bool {
+	if eff.DryRun {
+		e.recordBatchMergeProblem(ctx, batch, "Temp-branch member PRs merged; finalization is paused during dry-run")
+		return false
+	}
+	if mergedCount == len(batch.MemberPRs) {
+		e.finalizeTempBranchBatch(ctx, owner, repo, repoInfo, eff, batch, itemByPR, lastMergeSHA)
+		return false
+	}
+	finalSHA, ok := e.mergeTempBranchSequentialPRs(ctx, owner, repo, repoInfo, eff, batch, itemByPR, eff.EffectiveBatchCommitStyle())
+	if ok {
+		e.finalizeTempBranchBatch(ctx, owner, repo, repoInfo, eff, batch, itemByPR, finalSHA)
+	}
+	return false
+}
+
 func (e *Engine) mergeTempBranchSequentialPRs(
 	ctx context.Context,
 	owner, repo string,
@@ -213,6 +308,9 @@ func (e *Engine) mergeTempBranchSequentialPRs(
 	deleteBranch := resolveDeleteBranchSetting(repoInfo, eff)
 	mergeMethod := resolveSequentialMergeMethod(eff, commitStyle)
 	finalSHA := batch.BatchHeadSHA
+	if batch.MemberCommits == nil {
+		batch.MemberCommits = make(map[int]string, len(batch.MemberPRs))
+	}
 	for _, prNum := range batch.MemberPRs {
 		pr, err := e.forge.GetPull(ctx, owner, repo, prNum)
 		if err != nil {
@@ -222,6 +320,7 @@ func (e *Engine) mergeTempBranchSequentialPRs(
 		if pr.Merged {
 			if pr.MergeCommitSHA != "" {
 				finalSHA = pr.MergeCommitSHA
+				batch.MemberCommits[prNum] = pr.MergeCommitSHA
 			}
 			continue
 		}
@@ -231,6 +330,13 @@ func (e *Engine) mergeTempBranchSequentialPRs(
 			DeleteBranchAfterMerge: deleteBranch,
 		})
 		if err != nil {
+			if delay, limited := rateLimitRetryDelay(err); limited {
+				e.logger.Warn("forge rate limited during sequential temp-branch merge; retrying after backoff",
+					"repo", batch.RepoFullName, "batch", batch.ID, "pr", prNum, "retry_after", delay, "error", err)
+				e.recordBatchMergeProblem(ctx, batch, fmt.Sprintf("Rate limited while merging PR #%d; retrying in %s", prNum, delay.Round(time.Second)))
+				e.scheduleDelayedWake(owner, repo, delay)
+				return "", false
+			}
 			if errors.Is(err, domain.ErrMergeConflict) || errors.Is(err, domain.ErrHeadDrift) {
 				e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Sequential merge for PR #%d conflicted or drifted (%v); rebuilding", prNum, err), false)
 				return "", false
@@ -240,6 +346,7 @@ func (e *Engine) mergeTempBranchSequentialPRs(
 		}
 		if sha != "" {
 			finalSHA = sha
+			batch.MemberCommits[prNum] = sha
 		}
 	}
 	return finalSHA, true
@@ -262,7 +369,11 @@ func (e *Engine) finalizeTempBranchBatch(
 			commitSHA = mergeSHA
 		}
 		it, tracked := itemByPR[prNum]
+		effectiveMergeSHA := strings.TrimSpace(commitSHA)
 		if pr, err := e.forge.GetPull(ctx, owner, repo, prNum); err == nil {
+			if strings.TrimSpace(pr.MergeCommitSHA) != "" {
+				effectiveMergeSHA = strings.TrimSpace(pr.MergeCommitSHA)
+			}
 			if deleteBranch && tracked && it.BatchID == batch.ID {
 				e.deleteMergedBatchMemberBranch(ctx, owner, repo, repoInfo, batch, pr, it.HeadBranch, prNum)
 			}
@@ -271,6 +382,7 @@ func (e *Engine) finalizeTempBranchBatch(
 		if tracked && it.BatchID == batch.ID {
 			it.ForceSerial = false
 			it.MergedByQueue = true
+			it.MergeCommitSHA = effectiveMergeSHA
 			clearItemLastError(&it)
 			if !e.transitionLocalized(ctx, &it, domain.StateMerged, domain.QueueEventMerged,
 				fmt.Sprintf("Merged PR #%d via temp-branch %s (sha=%s)", prNum, domain.FormatCandidateRef(batch.ID), shortSHA(commitSHA)),
@@ -333,7 +445,7 @@ func evaluateTempBranchChecks(
 	if len(requiredContexts) > 0 {
 		return evaluateRequiredContextChecks(requiredContexts, statusByCtx, candRuns, batch.StateEnteredAt, eff, now), nil
 	}
-	if failEval, failed := findFailedActionRun(candRuns); failed {
+	if failEval, failed := findFailedActionRun(candRuns, eff, now); failed {
 		return failEval, nil
 	}
 	return evaluateFallbackChecks(statusByCtx, candRuns, batch.BatchHeadSHA, batch.StateEnteredAt, actionsErr, eff, now), nil

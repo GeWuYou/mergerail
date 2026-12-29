@@ -1,7 +1,7 @@
-# Default production HA values for MergeRail.
+# Default lightweight single-replica values for personal/self-hosted MergeRail deployments.
 # Override secrets via existingSecret (External Secrets / Vault / SOPS) in production.
 
-replicaCount: 2
+replicaCount: 1
 
 image:
   repository: ghcr.io/gewuyou/mergerail
@@ -47,6 +47,9 @@ service:
 ingress:
   enabled: false
   className: ""
+  # Hardens external ingress by blocking /webhook and /metrics at the edge and enabling
+  # unbuffered SSE/MCP streaming timeouts when using ingress-nginx.
+  hardenNginx: true
   annotations: {}
   hosts:
     - host: mergerail.example.com
@@ -56,8 +59,8 @@ ingress:
   tls: []
 
 storage:
-  # Use "postgres" for multi-replica HA deployments (leader election + LISTEN/NOTIFY SSE fanout).
-  # Use "sqlite" only with replicaCount: 1 and sqlitePersistence.enabled: true.
+  # Supported drivers: "postgres" or "sqlite".
+  # Single-replica (replicaCount: 1) is the supported default for lightweight self-hosted deployments.
   driver: postgres
   existingSecret: ""
   postgresDsnKey: MERGERAIL_POSTGRES_DSN
@@ -82,6 +85,9 @@ app:
   webEnabled: true
   metricsEnabled: true
   gitCacheDir: /data/git-cache
+  # Comma-separated CIDRs/IPs trusted for X-Forwarded-For / X-Forwarded-Proto.
+  # Behind a Kubernetes Ingress controller, include your Ingress/pod network CIDR
+  # (e.g. "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12") so Secure refresh cookies and HSTS work over TLS.
   trustedProxies: "127.0.0.1,::1"
 
 secrets:
@@ -123,7 +129,8 @@ probes:
     failureThreshold: 12
 
 podDisruptionBudget:
-  enabled: true
+  # Disabled by default for replicaCount: 1 so cluster node drains are not blocked.
+  enabled: false
   minAvailable: 1
   maxUnavailable: null
 

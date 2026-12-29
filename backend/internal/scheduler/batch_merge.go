@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
@@ -124,6 +125,13 @@ func (e *Engine) handleBatchMergeError(
 	hadPendingAttempt bool,
 	err error,
 ) {
+	if delay, limited := rateLimitRetryDelay(err); limited {
+		e.logger.Warn("forge rate limited during batch merge; retrying after backoff",
+			"repo", batch.RepoFullName, "batch", batch.ID, "retry_after", delay, "error", err)
+		e.recordBatchMergeProblem(ctx, batch, fmt.Sprintf("Forge rate limited during batch merge; retrying in %s", delay.Round(time.Second)))
+		e.scheduleDelayedWake(owner, repo, delay)
+		return
+	}
 	if errors.Is(err, domain.ErrMergeOutcomeUnknown) || hadPendingAttempt {
 		e.recordBatchMergeProblem(ctx, batch, err.Error())
 		return

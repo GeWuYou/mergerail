@@ -1,6 +1,7 @@
 import { Layers } from 'lucide-react'
 import type { GlobalPolicy } from '@/api/client'
-import { AppSelect, DomainCard, Input, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
+import { AppSelect, DomainCard, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
+import { NumericInput } from '@/components/ui/NumericInput'
 import type { getMessages } from '@/locales'
 
 interface BatchPolicySectionProps {
@@ -29,38 +30,35 @@ export function BatchPolicySection({ form, canWritePolicies, t, onChange }: Batc
         <div className="grid grid-cols-1 @md/card:grid-cols-2 @3xl/card:grid-cols-3 @5xl/card:grid-cols-5 gap-4 items-end min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="policy-batch-max-size">{t.policies.batchMaxSize}</Label>
-            <Input
+            <NumericInput
               id="policy-batch-max-size"
-              type="number"
               min={2}
               max={10}
               disabled={!canWritePolicies}
               value={form.batch_max_size ?? 3}
-              onChange={(e) => onChange({ ...form, batch_max_size: Number(e.target.value) })}
+              onValueChange={(v) => onChange({ ...form, batch_max_size: v })}
             />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="policy-batch-min-wait">{t.policies.batchMinWaitSec}</Label>
-            <Input
+            <NumericInput
               id="policy-batch-min-wait"
-              type="number"
               min={0}
               max={300}
               disabled={!canWritePolicies}
               value={form.batch_min_wait_sec ?? 15}
-              onChange={(e) => onChange({ ...form, batch_min_wait_sec: Number(e.target.value) })}
+              onValueChange={(v) => onChange({ ...form, batch_min_wait_sec: v })}
             />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="policy-speculative-depth">{t.policies.speculativeDepth}</Label>
-            <Input
+            <NumericInput
               id="policy-speculative-depth"
-              type="number"
               min={1}
               max={4}
               disabled={!canWritePolicies}
               value={form.speculative_depth ?? 1}
-              onChange={(e) => onChange({ ...form, speculative_depth: Number(e.target.value) })}
+              onValueChange={(v) => onChange({ ...form, speculative_depth: v })}
             />
           </div>
           <div className="space-y-1.5">

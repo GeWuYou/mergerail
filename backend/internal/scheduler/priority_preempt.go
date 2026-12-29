@@ -37,7 +37,8 @@ type baseBatchGroup struct {
 }
 
 // isUrgentQueueItem reports whether a queue item belongs to the urgent priority lane
-// (e.g. priority/urgent=0 or manual promote=-10).
+// (e.g. priority/urgent=0). ManualPromote uses PriorityManualPromote (1) so it sorts
+// first in the waiting queue without triggering urgent preemption of active batches.
 func isUrgentQueueItem(it domain.QueueItem) bool {
 	return it.PriorityWeight <= domain.PriorityUrgent
 }
@@ -161,6 +162,15 @@ func (e *Engine) maybePreemptForUrgent(
 	owner, repo string,
 	eff domain.EffectivePolicy,
 ) {
+	e.maybePreemptForUrgentFiltered(ctx, owner, repo, eff, nil)
+}
+
+func (e *Engine) maybePreemptForUrgentFiltered(
+	ctx context.Context,
+	owner, repo string,
+	eff domain.EffectivePolicy,
+	deferredRulePRs map[int]bool,
+) {
 	if !eff.Enabled || eff.Paused || eff.DryRun || !eff.PreemptOnUrgent {
 		return
 	}
@@ -168,7 +178,8 @@ func (e *Engine) maybePreemptForUrgent(
 	if e.shouldPauseForOfflineRunners(eff, fullName) {
 		return
 	}
-	if fw, frozen := eff.ActiveFreezeWindow(e.now()); frozen && !fw.AllowUrgentBypass {
+	now := e.now()
+	if fw, frozen := eff.ActiveFreezeWindow(now); frozen && !fw.AllowUrgentBypass {
 		return
 	}
 
@@ -176,12 +187,16 @@ func (e *Engine) maybePreemptForUrgent(
 	if err != nil {
 		return
 	}
+	if e.shouldPauseQueuedAdmission(eff, fullName, items) {
+		return
+	}
 	activeBatches, err := e.store.ListActiveBatchesByRepo(ctx, fullName)
 	if err != nil || len(activeBatches) == 0 {
 		return
 	}
 
-	urgentItems := orderedUrgentQueuedItems(items)
+	eligibleForPreempt := excludeDeferredPRs(items, deferredRulePRs)
+	urgentItems := orderedUrgentQueuedItems(eligibleForPreempt)
 	if len(urgentItems) == 0 {
 		return
 	}
@@ -190,6 +205,9 @@ func (e *Engine) maybePreemptForUrgent(
 	byBranch, _ := groupBatchesByBranch(activeBatches)
 	preempted := make(map[string]bool)
 	for _, urgentItem := range urgentItems {
+		if e.batchRetryBackoffRemaining(fullName, urgentItem.BaseBranch, urgentItem.Lane, now) > 0 {
+			continue
+		}
 		branchBatches := filterConflictingLaneBatches(byBranch[urgentItem.BaseBranch], urgentItem.Lane, preempted)
 		if !canPreemptBranchBatches(branchBatches, itemByPR, eff) {
 			continue

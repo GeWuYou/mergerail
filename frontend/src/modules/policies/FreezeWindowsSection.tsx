@@ -1,7 +1,15 @@
 import { useRef, useState } from 'react'
 import { CalendarClock, Plus, Trash2 } from 'lucide-react'
 import type { FreezeWindow } from '@/api/client'
-import { AppCheckbox, AppTimeInput, Button, DomainCard, Input, Label } from '@gewuyou/gkit-ui'
+import {
+  AppCheckbox,
+  AppFormValidationFeedback,
+  AppTimeInput,
+  Button,
+  DomainCard,
+  Input,
+  Label,
+} from '@gewuyou/gkit-ui'
 import type { getMessages } from '@/locales'
 
 type Messages = ReturnType<typeof getMessages>
@@ -57,6 +65,7 @@ export function FreezeWindowsSection({
   }
 
   const [untilDrafts, setUntilDrafts] = useState<Record<string, string>>({})
+  const [untilErrors, setUntilErrors] = useState<Record<string, string>>({})
 
   function updateWindow(idx: number, patch: Partial<FreezeWindow>) {
     onChange(windows.map((w, i) => (i === idx ? { ...w, ...patch } : w)))
@@ -64,6 +73,12 @@ export function FreezeWindowsSection({
 
   function handleUntilChange(idx: number, rowId: string, raw: string) {
     setUntilDrafts((prev) => ({ ...prev, [rowId]: raw }))
+    setUntilErrors((prev) => {
+      if (!(rowId in prev)) return prev
+      const next = { ...prev }
+      delete next[rowId]
+      return next
+    })
     if (!raw.trim()) {
       updateWindow(idx, { until: null })
       return
@@ -75,8 +90,23 @@ export function FreezeWindowsSection({
   }
 
   function handleUntilBlur(rowId: string) {
+    const raw = untilDrafts[rowId]
+    if (raw === undefined) return
+    const trimmed = raw.trim()
+    if (!trimmed) {
+      setUntilDrafts((prev) => {
+        const next = { ...prev }
+        delete next[rowId]
+        return next
+      })
+      return
+    }
+    const parsed = fromDatetimeLocalUTC(trimmed)
+    if (!parsed) {
+      setUntilErrors((prev) => ({ ...prev, [rowId]: t.policies.freezeUntilInvalid }))
+      return
+    }
     setUntilDrafts((prev) => {
-      if (!(rowId in prev)) return prev
       const next = { ...prev }
       delete next[rowId]
       return next
@@ -112,6 +142,12 @@ export function FreezeWindowsSection({
     rowIdsRef.current.splice(idx, 1)
     if (removedId) {
       setUntilDrafts((prev) => {
+        if (!(removedId in prev)) return prev
+        const next = { ...prev }
+        delete next[removedId]
+        return next
+      })
+      setUntilErrors((prev) => {
         if (!(removedId in prev)) return prev
         const next = { ...prev }
         delete next[removedId]
@@ -215,10 +251,14 @@ export function FreezeWindowsSection({
                     disabled={!canWritePolicies}
                     value={untilDrafts[rowId] ?? toDatetimeLocalUTC(win.until)}
                     placeholder="2026-12-31T23:59"
+                    aria-invalid={untilErrors[rowId] ? true : undefined}
                     className="font-mono text-xs"
                     onChange={(e) => handleUntilChange(idx, rowId, e.target.value)}
                     onBlur={() => handleUntilBlur(rowId)}
                   />
+                  {untilErrors[rowId] && (
+                    <AppFormValidationFeedback error={untilErrors[rowId]} fieldId={`${rowId}-until`} />
+                  )}
                 </div>
               </div>
 

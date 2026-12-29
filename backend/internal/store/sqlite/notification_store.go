@@ -11,7 +11,47 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/businessid"
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/store"
 )
+
+func (s *Store) getNotificationSecretKey(ctx context.Context) (string, error) {
+	s.secretKeyMu.Lock()
+	cached := s.notificationSecretKey
+	s.secretKeyMu.Unlock()
+	if cached != "" {
+		return cached, nil
+	}
+	key, err := s.GetOrCreateSystemSecret(ctx, store.NotificationSecretMasterKeyName, store.GenerateRandomSecretKey)
+	if err != nil {
+		return "", err
+	}
+	s.secretKeyMu.Lock()
+	s.notificationSecretKey = key
+	s.secretKeyMu.Unlock()
+	return key, nil
+}
+
+func (s *Store) encryptNotificationSecret(ctx context.Context, plaintext string) (string, error) {
+	if plaintext == "" {
+		return "", nil
+	}
+	key, err := s.getNotificationSecretKey(ctx)
+	if err != nil {
+		return "", err
+	}
+	return store.EncryptAtRest(key, plaintext)
+}
+
+func (s *Store) decryptNotificationSecret(ctx context.Context, stored string) (string, error) {
+	if stored == "" || !strings.HasPrefix(stored, store.SecretBoxPrefix) {
+		return stored, nil
+	}
+	key, err := s.getNotificationSecretKey(ctx)
+	if err != nil {
+		return "", err
+	}
+	return store.DecryptAtRest(key, stored)
+}
 
 // ListNotificationChannels returns all configured notification channels ordered case-insensitively by name.
 func (s *Store) ListNotificationChannels(ctx context.Context) ([]domain.NotificationChannel, error) {
@@ -32,7 +72,20 @@ func (s *Store) ListNotificationChannels(ctx context.Context) ([]domain.Notifica
 		}
 		channels = append(channels, ch)
 	}
-	return channels, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range channels {
+		if strings.HasPrefix(channels[i].Secret, store.SecretBoxPrefix) {
+			plain, decErr := s.decryptNotificationSecret(ctx, channels[i].Secret)
+			if decErr != nil {
+				return nil, fmt.Errorf("decrypt notification channel %s secret: %w", channels[i].ID, decErr)
+			}
+			channels[i].Secret = plain
+			channels[i].HasSecret = plain != ""
+		}
+	}
+	return channels, nil
 }
 
 // GetNotificationChannel returns one notification channel by UUIDv7 ID, or nil when not found.
@@ -47,6 +100,14 @@ func (s *Store) GetNotificationChannel(ctx context.Context, id string) (*domain.
 	}
 	if err != nil {
 		return nil, err
+	}
+	if strings.HasPrefix(ch.Secret, store.SecretBoxPrefix) {
+		plain, decErr := s.decryptNotificationSecret(ctx, ch.Secret)
+		if decErr != nil {
+			return nil, fmt.Errorf("decrypt notification channel %s secret: %w", ch.ID, decErr)
+		}
+		ch.Secret = plain
+		ch.HasSecret = plain != ""
 	}
 	return &ch, nil
 }
@@ -63,6 +124,10 @@ func (s *Store) CreateNotificationChannel(ctx context.Context, ch domain.Notific
 		return domain.NotificationChannel{}, err
 	}
 	cfgJSON, evJSON, patJSON, err := marshalChannelJSON(norm)
+	if err != nil {
+		return domain.NotificationChannel{}, err
+	}
+	storedSecret, err := s.encryptNotificationSecret(ctx, norm.Secret)
 	if err != nil {
 		return domain.NotificationChannel{}, err
 	}
@@ -89,7 +154,7 @@ func (s *Store) CreateNotificationChannel(ctx context.Context, ch domain.Notific
 			id, name, kind, enabled, target_url, secret,
 			config_json, events_json, repo_patterns_json, created_at, updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		newID, norm.Name, string(norm.Kind), boolToInt(norm.Enabled), norm.TargetURL, norm.Secret,
+		newID, norm.Name, string(norm.Kind), boolToInt(norm.Enabled), norm.TargetURL, storedSecret,
 		cfgJSON, evJSON, patJSON, nowStr, nowStr,
 	); err != nil {
 		return domain.NotificationChannel{}, err
@@ -115,6 +180,10 @@ func (s *Store) UpdateNotificationChannel(ctx context.Context, ch domain.Notific
 		return domain.NotificationChannel{}, err
 	}
 	cfgJSON, evJSON, patJSON, err := marshalChannelJSON(norm)
+	if err != nil {
+		return domain.NotificationChannel{}, err
+	}
+	storedSecret, err := s.encryptNotificationSecret(ctx, norm.Secret)
 	if err != nil {
 		return domain.NotificationChannel{}, err
 	}
@@ -151,7 +220,7 @@ func (s *Store) UpdateNotificationChannel(ctx context.Context, ch domain.Notific
 		SET name = ?, kind = ?, enabled = ?, target_url = ?, secret = ?,
 		    config_json = ?, events_json = ?, repo_patterns_json = ?, updated_at = ?
 		WHERE id = ?`,
-		norm.Name, string(norm.Kind), boolToInt(norm.Enabled), norm.TargetURL, norm.Secret,
+		norm.Name, string(norm.Kind), boolToInt(norm.Enabled), norm.TargetURL, storedSecret,
 		cfgJSON, evJSON, patJSON, formatTime(now), norm.ID,
 	); err != nil {
 		return domain.NotificationChannel{}, err

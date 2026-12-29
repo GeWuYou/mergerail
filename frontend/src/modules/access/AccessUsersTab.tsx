@@ -15,7 +15,6 @@ import {
   Button,
   type DataTableRowKey,
   EmptyState,
-  useDataTableSelection,
 } from '@gewuyou/gkit-ui'
 import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
@@ -55,9 +54,18 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
   const [statusFilter, setStatusFilter] = useState('')
   const [sort, setSort] = useState<AppDataTableSort | null>(null)
   const [selectedKeys, setSelectedKeys] = useState<DataTableRowKey[]>([])
-  const clearSelection = useCallback(() => setSelectedKeys([]), [])
+  const [selectedRows, setSelectedRows] = useState<readonly UserProfile[]>([])
+  const clearSelection = useCallback(() => {
+    setSelectedKeys([])
+    setSelectedRows([])
+  }, [])
   const tableSelection = useMemo(
-    () => ({ selectedKeys, onSelectionChange: setSelectedKeys, preserveOffPage: true }),
+    () => ({
+      selectedKeys,
+      onSelectionChange: setSelectedKeys,
+      onSelectedRowsChange: setSelectedRows,
+      preserveOffPage: true,
+    }),
     [selectedKeys],
   )
   const [page, setPage] = useState(1)
@@ -164,7 +172,6 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
       }),
     [filteredUsers, sort],
   )
-  const selectedRows = useDataTableSelection(sortedUsers, getUserRowKey, tableSelection)?.selectedRows ?? []
 
   const handleExport = (format: 'csv' | 'json', rows: readonly UserProfile[]) => {
     exportUsersRows(format, rows)
@@ -281,7 +288,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
                   onExportCsv={() => handleExport('csv', sortedUsers)}
                   onExportJson={() => handleExport('json', sortedUsers)}
                 />
-                <AppTableColumnSettings controller={columnSettings} hideBelow="lg" />
+                <AppTableColumnSettings controller={columnSettings} hideBelow="md" />
                 <Button type="button" size="sm" data-testid="create-user-btn" onClick={() => setCreateOpen(true)}>
                   <UserPlus className="h-3.5 w-3.5" />
                   <span>{t.access.createUserBtn}</span>

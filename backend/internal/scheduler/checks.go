@@ -78,7 +78,7 @@ func EvaluateChecks(
 		return evaluateRequiredContextChecks(requiredContexts, statusByCtx, prRuns, headObservedAt, eff, now), nil
 	}
 	// Fallback mode: fail-fast on any failing or cancelled latest Actions run for this SHA.
-	if failEval, failed := findFailedActionRun(prRuns); failed {
+	if failEval, failed := findFailedActionRun(prRuns, eff, now); failed {
 		return failEval, nil
 	}
 	return evaluateFallbackChecks(statusByCtx, prRuns, headSHA, headObservedAt, actionsErr, eff, now), nil
@@ -162,8 +162,11 @@ func indexLatestCommitStatuses(statuses []forge.CommitStatus) (map[string]forge.
 	return statusByCtx, firstFailURL
 }
 
-func findFailedActionRun(prRuns []forge.ActionRun) (CheckEvaluation, bool) {
+func findFailedActionRun(prRuns []forge.ActionRun, eff domain.EffectivePolicy, now time.Time) (CheckEvaluation, bool) {
 	for _, r := range prRuns {
+		if isQuarantinedActionRun(eff, r, now) {
+			continue
+		}
 		if isFailedConclusion(r.Conclusion) {
 			return CheckEvaluation{
 				Outcome:    ChecksFailed,
@@ -195,7 +198,7 @@ func evaluateRequiredContextChecks(
 		return *res.failed
 	}
 	reqRuns := filterRequiredActionRuns(prRuns, requiredContexts, res.matched)
-	if failEval, failed := findFailedActionRun(reqRuns); failed {
+	if failEval, failed := findFailedActionRun(reqRuns, eff, now); failed {
 		return failEval
 	}
 	if len(res.missing) > 0 {
@@ -297,7 +300,11 @@ func evaluateFallbackChecks(
 			EvidenceIncomplete: actionsErr != nil,
 		}
 	}
-	for ctxName, st := range statusByCtx {
+	for _, ctxName := range ctxNames {
+		st := statusByCtx[ctxName]
+		if isQuarantinedCheck(eff, ctxName, st.Context, now) {
+			continue
+		}
 		if !strings.EqualFold(st.Status, "success") {
 			return CheckEvaluation{
 				Outcome:    ChecksPending,
@@ -311,7 +318,7 @@ func evaluateFallbackChecks(
 			}
 		}
 	}
-	eval, done, lastURL := evaluateFallbackActionRuns(prRuns)
+	eval, done, lastURL := evaluateFallbackActionRuns(prRuns, eff, now)
 	if done {
 		return eval
 	}
@@ -330,9 +337,12 @@ func evaluateFallbackChecks(
 	}
 }
 
-func evaluateFallbackActionRuns(prRuns []forge.ActionRun) (CheckEvaluation, bool, string) {
+func evaluateFallbackActionRuns(prRuns []forge.ActionRun, eff domain.EffectivePolicy, now time.Time) (CheckEvaluation, bool, string) {
 	var lastURL string
 	for _, r := range prRuns {
+		if isQuarantinedActionRun(eff, r, now) {
+			continue
+		}
 		if r.HTMLURL != "" && lastURL == "" {
 			lastURL = r.HTMLURL
 		}

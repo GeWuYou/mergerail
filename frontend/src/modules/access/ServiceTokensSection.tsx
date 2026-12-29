@@ -6,24 +6,22 @@ import {
   Badge,
   Button,
   type AppDataTableSort,
-  type DataTableColumn,
   type DataTableRowKey,
   DomainCard,
   EmptyState,
   Popover,
   PopoverContent,
   PopoverTrigger,
-  useDataTableSelection,
 } from '@gewuyou/gkit-ui'
-import { ChevronDown, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { ChevronDown, KeyRound, Plus } from 'lucide-react'
 import type { APITokenView, UserRole } from '@/api/client'
 import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
 import { sortRowsByAccessor } from '@/lib/tableExport'
-import { cn, formatDateOnly, formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { getTokenStatus, type TokenHealthStatus } from './rbacCatalog'
+import { buildServiceTokenColumns } from './serviceTokenColumns'
 import {
   exportApiTokensRows,
   getTokenExpiryTextClass,
@@ -42,6 +40,8 @@ interface ServiceTokensSectionProps {
   onRetry?: () => void
   onCreateClick: () => void
   onRevokeToken: (id: string) => void | Promise<unknown>
+  onBulkRevokeToken?: (id: string) => Promise<unknown>
+  onBulkRevokeComplete?: () => void
   onRotateToken?: (id: string) => void | Promise<unknown>
   isRevoking?: boolean
   isRotating?: boolean
@@ -56,6 +56,8 @@ export function ServiceTokensSection({
   onRetry,
   onCreateClick,
   onRevokeToken,
+  onBulkRevokeToken,
+  onBulkRevokeComplete,
   onRotateToken,
   isRevoking = false,
   isRotating = false,
@@ -66,9 +68,18 @@ export function ServiceTokensSection({
   const [filter, setFilter] = useState<'active' | 'all'>('active')
   const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'name', direction: 'asc' })
   const [selectedKeys, setSelectedKeys] = useState<DataTableRowKey[]>([])
-  const clearSelection = useCallback(() => setSelectedKeys([]), [])
+  const [selectedRows, setSelectedRows] = useState<readonly APITokenView[]>([])
+  const clearSelection = useCallback(() => {
+    setSelectedKeys([])
+    setSelectedRows([])
+  }, [])
   const tableSelection = useMemo(
-    () => ({ selectedKeys, onSelectionChange: setSelectedKeys, preserveOffPage: true }),
+    () => ({
+      selectedKeys,
+      onSelectionChange: setSelectedKeys,
+      onSelectedRowsChange: setSelectedRows,
+      preserveOffPage: true,
+    }),
     [selectedKeys],
   )
   const [bulkRevoking, setBulkRevoking] = useState(false)
@@ -87,15 +98,14 @@ export function ServiceTokensSection({
       }),
     [activeTokens, filter, sort, tokens],
   )
-  const selectionCtrl = useDataTableSelection(visibleTokens, getTokenRowKey, tableSelection)
-  const selectedRows = useMemo(() => selectionCtrl?.selectedRows ?? [], [selectionCtrl?.selectedRows])
   const selectedActiveTokens = useMemo(() => selectedRows.filter((tok) => !tok.revoked_at), [selectedRows])
 
   async function handleBulkRevoke(targets: readonly APITokenView[]) {
     if (targets.length === 0) return
     setBulkRevoking(true)
+    const revokeSingle = onBulkRevokeToken ?? ((id: string) => Promise.resolve(onRevokeToken(id)))
     try {
-      const result = await runSettledBulk(targets, (tok) => Promise.resolve(onRevokeToken(tok.id)))
+      const result = await runSettledBulk(targets, (tok) => revokeSingle(tok.id))
       reportSettledBulkResult(result, {
         showToast,
         successMessage: (count) => t.p1.bulkRevokeTokensDone.replace('{count}', String(count)),
@@ -104,6 +114,7 @@ export function ServiceTokensSection({
       })
       if (result.succeeded > 0) {
         clearSelection()
+        onBulkRevokeComplete?.()
       }
     } finally {
       setBulkRevoking(false)
@@ -171,132 +182,17 @@ export function ServiceTokensSection({
     )
   }
 
-  const columns: DataTableColumn<APITokenView>[] = [
-    {
-      key: 'name',
-      label: t.access.tokensColName,
-      pinned: true,
-      sortable: true,
-      render: (tok) => {
-        const status = getTokenStatus(tok)
-        const revoked = status === 'revoked'
-        return (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={cn('inline-block h-2 w-2 rounded-full shrink-0', getTokenStatusDotClass(status))}
-                aria-hidden="true"
-              />
-              <span
-                className={cn(
-                  'font-semibold',
-                  revoked ? 'line-through text-[var(--app-fg-muted)]' : 'text-[var(--app-fg)]',
-                )}
-              >
-                {tok.name}
-              </span>
-              {renderStatusBadge(status)}
-            </div>
-            <div className="mt-1 pl-4">
-              <span className="inline-flex rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-1.5 py-0.5 font-mono text-xs text-[var(--app-fg-muted)]">
-                {tok.token_prefix}…
-              </span>
-            </div>
-          </>
-        )
-      },
-    },
-    {
-      key: 'access',
-      label: t.access.tokensColAccess,
-      sortable: true,
-      render: (tok) => (
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={getTokenRoleBadgeVariant(tok.role)}>{roleLabel(tok.role)}</Badge>
-            {renderScopePopover(tok)}
-          </div>
-          {tok.allowed_repos && tok.allowed_repos.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1" data-testid={`token-allowed-repos-${tok.id}`}>
-              {tok.allowed_repos.map((pat) => (
-                <Badge
-                  key={pat}
-                  variant="info"
-                  truncate
-                  className="max-w-[14rem] font-mono text-xs px-1.5 py-0"
-                  title={pat}
-                >
-                  {pat}
-                </Badge>
-              ))}
-            </div>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: 'usage',
-      label: t.access.tokensColUsage,
-      sortable: true,
-      render: (tok) => (
-        <>
-          <div className="font-mono text-xs font-medium text-[var(--app-fg)]">{tok.username}</div>
-          <div className="text-xs text-[var(--app-fg-muted)] tabular-nums mt-0.5">
-            {tok.last_used_at ? formatRelativeTime(tok.last_used_at, locale) : t.access.tokenNeverUsed}
-          </div>
-        </>
-      ),
-    },
-    {
-      key: 'expires',
-      label: t.access.tokensColExpires,
-      sortable: true,
-      cellClassName: 'text-xs tabular-nums',
-      render: (tok) => {
-        const status = getTokenStatus(tok)
-        return (
-          <span className={getTokenExpiryTextClass(status)}>
-            {tok.expires_at ? formatDateOnly(tok.expires_at, locale) : t.access.tokenExpiresNever}
-          </span>
-        )
-      },
-    },
-    {
-      key: 'actions',
-      label: t.access.tokensColActions,
-      align: 'right',
-      pinned: true,
-      render: (tok) =>
-        tok.revoked_at ? (
-          <span className="text-xs text-[var(--app-fg-faint)]">—</span>
-        ) : (
-          <div className="inline-flex items-center justify-end gap-1.5">
-            {onRotateToken && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setPendingRotate(tok)}
-                disabled={isRotating || isRevoking}
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>{t.access.tokenRotate}</span>
-              </Button>
-            )}
-            <Button
-              type="button"
-              size="sm"
-              variant="danger"
-              onClick={() => setPendingRevoke(tok)}
-              disabled={isRevoking || isRotating}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>{t.access.tokenRevoke}</span>
-            </Button>
-          </div>
-        ),
-    },
-  ]
+  const columns = buildServiceTokenColumns({
+    locale,
+    roleLabel,
+    renderStatusBadge,
+    renderScopePopover,
+    canRotate: Boolean(onRotateToken),
+    isRotating,
+    isRevoking,
+    onRotate: setPendingRotate,
+    onRevoke: setPendingRevoke,
+  })
 
   const emptyState =
     tokens.length === 0 ? (
@@ -403,20 +299,16 @@ export function ServiceTokensSection({
       </DomainCard>
 
       <AppFloatingBatchBar
-        visible={selectedKeys.length > 0}
-        selectionLabel={t.p1.bulkSelected.replace('{count}', String(selectedKeys.length))}
+        visible={selectedActiveTokens.length > 0}
+        selectionLabel={t.p1.bulkSelected.replace('{count}', String(selectedActiveTokens.length))}
         onClear={clearSelection}
         clearLabel={t.p1.bulkClear}
-        primaryAction={
-          selectedActiveTokens.length > 0
-            ? {
-                label: t.p1.bulkRevokeTokens,
-                variant: 'danger',
-                loading: bulkRevoking || isRevoking,
-                onClick: () => setPendingBulkRevoke(selectedActiveTokens),
-              }
-            : undefined
-        }
+        primaryAction={{
+          label: t.p1.bulkRevokeTokens,
+          variant: 'danger',
+          loading: bulkRevoking || isRevoking,
+          onClick: () => setPendingBulkRevoke(selectedActiveTokens),
+        }}
       />
 
       <ServiceTokenConfirmDialogs

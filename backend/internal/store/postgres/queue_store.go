@@ -15,7 +15,7 @@ import (
 
 const queueItemCols = `
 	id, repo_full_name, pr_number, base_branch, lane, head_branch, head_sha, base_sha,
-	bot_updated_sha, merge_attempt_method, title, author, html_url, state,
+	merge_commit_sha, bot_updated_sha, merge_attempt_method, title, author, html_url, state,
 	priority_weight, priority_label, depends_on_json, author_push_count,
 	conflict_check_count, auto_resolve_count, branch_update_count, preemption_count, batch_id,
 	force_serial, eject_category, merged_by_queue, last_error, last_error_key,
@@ -29,7 +29,7 @@ func scanQueueItem(scanner interface{ Scan(...any) error }) (domain.QueueItem, e
 	var enq, prom, ciStart, comp, entered, upd string
 	err := scanner.Scan(
 		&it.ID, &it.RepoFullName, &it.PRNumber, &it.BaseBranch, &it.Lane, &it.HeadBranch, &it.HeadSHA, &it.BaseSHA,
-		&it.BotUpdatedSHA, &it.MergeAttemptMethod, &it.Title, &it.Author, &it.HTMLURL, &stateStr,
+		&it.MergeCommitSHA, &it.BotUpdatedSHA, &it.MergeAttemptMethod, &it.Title, &it.Author, &it.HTMLURL, &stateStr,
 		&it.PriorityWeight, &it.PriorityLabel, &depsRaw, &it.AuthorPushCount,
 		&it.ConflictCheckCount, &it.AutoResolveCount, &it.BranchUpdateCount, &it.PreemptionCount, &it.BatchID,
 		&it.ForceSerial, &ejectStr, &it.MergedByQueue, &it.LastError, &it.LastErrorKey,
@@ -127,6 +127,9 @@ func (s *Store) UpsertQueueItem(ctx context.Context, item domain.QueueItem) (dom
 	}
 	if existing != nil {
 		item.ID = existing.ID
+		if item.MergeCommitSHA == "" {
+			item.MergeCommitSHA = existing.MergeCommitSHA
+		}
 		if err := s.UpdateQueueItem(ctx, item); err != nil {
 			return domain.QueueItem{}, err
 		}
@@ -152,10 +155,10 @@ func (s *Store) UpsertQueueItem(ctx context.Context, item domain.QueueItem) (dom
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO queue_items (`+queueItemCols+`) VALUES (
 			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
-			$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40
+			$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41
 		)`,
 		item.ID, item.RepoFullName, item.PRNumber, item.BaseBranch, item.Lane, item.HeadBranch, item.HeadSHA, item.BaseSHA,
-		item.BotUpdatedSHA, item.MergeAttemptMethod, item.Title, item.Author, item.HTMLURL, string(item.State),
+		item.MergeCommitSHA, item.BotUpdatedSHA, item.MergeAttemptMethod, item.Title, item.Author, item.HTMLURL, string(item.State),
 		item.PriorityWeight, item.PriorityLabel, marshalJSONString(item.DependsOn, "[]"), item.AuthorPushCount,
 		item.ConflictCheckCount, item.AutoResolveCount, item.BranchUpdateCount, item.PreemptionCount, item.BatchID,
 		item.ForceSerial, string(item.EjectCategory), item.MergedByQueue, item.LastError, item.LastErrorKey,
@@ -166,25 +169,33 @@ func (s *Store) UpsertQueueItem(ctx context.Context, item domain.QueueItem) (dom
 	return item, err
 }
 
+type pgExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
 // UpdateQueueItem updates a tracked queue item by ID.
 func (s *Store) UpdateQueueItem(ctx context.Context, item domain.QueueItem) error {
+	return updateQueueItemExecPG(ctx, s.db, item)
+}
+
+func updateQueueItemExecPG(ctx context.Context, exec pgExecer, item domain.QueueItem) error {
 	if item.UpdatedAt.IsZero() {
 		item.UpdatedAt = time.Now().UTC()
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := exec.ExecContext(ctx, `
 		UPDATE queue_items SET
 			base_branch=$1, lane=$2, head_branch=$3, head_sha=$4, base_sha=$5,
-			bot_updated_sha=$6, merge_attempt_method=$7, title=$8, author=$9, html_url=$10,
-			state=$11, priority_weight=$12, priority_label=$13, depends_on_json=$14,
-			author_push_count=$15, conflict_check_count=$16, auto_resolve_count=$17,
-			branch_update_count=$18, preemption_count=$19, batch_id=$20, force_serial=$21, eject_category=$22,
-			merged_by_queue=$23, last_error=$24, last_error_key=$25, last_error_params_json=$26,
-			last_ci_summary=$27, last_ci_summary_key=$28, last_ci_summary_params=$29,
-			last_ci_url=$30, ci_observation_json=$31, promoted_at=$32, ci_started_at=$33,
-			completed_at=$34, state_entered_at=$35, updated_at=$36
-		WHERE id=$37`,
+			merge_commit_sha=$6, bot_updated_sha=$7, merge_attempt_method=$8, title=$9, author=$10, html_url=$11,
+			state=$12, priority_weight=$13, priority_label=$14, depends_on_json=$15,
+			author_push_count=$16, conflict_check_count=$17, auto_resolve_count=$18,
+			branch_update_count=$19, preemption_count=$20, batch_id=$21, force_serial=$22, eject_category=$23,
+			merged_by_queue=$24, last_error=$25, last_error_key=$26, last_error_params_json=$27,
+			last_ci_summary=$28, last_ci_summary_key=$29, last_ci_summary_params=$30,
+			last_ci_url=$31, ci_observation_json=$32, promoted_at=$33, ci_started_at=$34,
+			completed_at=$35, state_entered_at=$36, updated_at=$37
+		WHERE id=$38`,
 		item.BaseBranch, item.Lane, item.HeadBranch, item.HeadSHA, item.BaseSHA,
-		item.BotUpdatedSHA, item.MergeAttemptMethod, item.Title, item.Author, item.HTMLURL,
+		item.MergeCommitSHA, item.BotUpdatedSHA, item.MergeAttemptMethod, item.Title, item.Author, item.HTMLURL,
 		string(item.State), item.PriorityWeight, item.PriorityLabel, marshalJSONString(item.DependsOn, "[]"),
 		item.AuthorPushCount, item.ConflictCheckCount, item.AutoResolveCount,
 		item.BranchUpdateCount, item.PreemptionCount, item.BatchID, item.ForceSerial, string(item.EjectCategory),

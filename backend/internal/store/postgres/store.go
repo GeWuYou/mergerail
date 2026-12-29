@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
@@ -24,7 +25,9 @@ var migrationsFS embed.FS
 
 // Store implements store.Store and store.LeaseStore backed by PostgreSQL.
 type Store struct {
-	db *sql.DB
+	db                    *sql.DB
+	secretKeyMu           sync.Mutex
+	notificationSecretKey string
 }
 
 var (

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/jackc/pgx/v5"
@@ -22,10 +23,96 @@ var allowedPGDumpBaseEnv = []string{
 	"TZ",
 	"LC_ALL",
 	"LANG",
+	"PGSSLROOTCERT",
+	"PGSSLCERT",
+	"PGSSLKEY",
+	"PGSSLCRL",
+	"PGSSLCRLDIR",
+	"PGSSLSNI",
 }
 
 func isPostgresOffsiteDriver(driver string) bool {
 	return strings.EqualFold(strings.TrimSpace(driver), "postgres")
+}
+
+func isPostgresBackupArchive(key, metaFilename, driver string) bool {
+	if isPostgresOffsiteDriver(driver) {
+		return true
+	}
+	lowerMeta := strings.ToLower(strings.TrimSpace(metaFilename))
+	if strings.HasSuffix(lowerMeta, ".pgdump") {
+		return true
+	}
+	lowerKey := strings.ToLower(strings.TrimSpace(key))
+	return strings.HasSuffix(lowerKey, ".pgdump") || strings.Contains(lowerKey, ".pgdump.")
+}
+
+func verifyPostgresBackup(ctx context.Context, dumpPath, pgRestoreBin string) error {
+	clean := filepath.Clean(strings.TrimSpace(dumpPath))
+	if clean == "" || clean == "." {
+		return fmt.Errorf("postgres backup path is required")
+	}
+	binName := strings.TrimSpace(pgRestoreBin)
+	if binName == "" {
+		binName = "pg_restore"
+	}
+	binPath, err := exec.LookPath(binName)
+	if err != nil {
+		return fmt.Errorf("pg_restore binary not found in PATH; install postgresql-client to verify PostgreSQL backups: %w", err)
+	}
+	cmd := exec.CommandContext(ctx, binPath, "--list", clean) //nolint:gosec // G204: invokes resolved pg_restore binary with explicit argv and no shell
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		detail := strings.TrimSpace(stderr.String())
+		if len(detail) > 512 {
+			detail = detail[:512] + "..."
+		}
+		if detail != "" {
+			return fmt.Errorf("pg_restore --list failed: %w: %s", err, detail)
+		}
+		return fmt.Errorf("pg_restore --list failed: %w", err)
+	}
+	if strings.TrimSpace(stdout.String()) == "" {
+		return fmt.Errorf("pg_restore --list produced empty archive table of contents")
+	}
+	return nil
+}
+
+func resolvePostgresOffsiteRestoreTarget(workDir, targetDB, targetPath string, now time.Time) (restoreDir, dstPath string, err error) {
+	baseDir := strings.TrimSpace(workDir)
+	if baseDir == "" {
+		if cleanDB := strings.TrimSpace(targetDB); cleanDB != "" && cleanDB != ":memory:" && !strings.HasPrefix(cleanDB, "file:") {
+			baseDir = filepath.Dir(filepath.Clean(cleanDB))
+		}
+	}
+	if baseDir == "" {
+		return "", "", fmt.Errorf("%w: cannot stage PostgreSQL offsite restore without a managed work directory; pass verify_only=true", domain.ErrInvalidPolicy)
+	}
+	rawTarget := strings.TrimSpace(targetPath)
+	var filename string
+	if rawTarget == "" {
+		filename = fmt.Sprintf("restored-%s.pgdump", now.UTC().Format("20060102-150405.000"))
+	} else {
+		if filepath.IsAbs(rawTarget) ||
+			strings.ContainsAny(rawTarget, `/\`) ||
+			strings.Contains(rawTarget, "..") ||
+			strings.ContainsRune(rawTarget, '\x00') ||
+			rawTarget == "." ||
+			filepath.Base(rawTarget) != rawTarget ||
+			filepath.Clean(rawTarget) != rawTarget {
+			return "", "", fmt.Errorf("%w: target_path must be empty or a bare filename without path separators or traversal", domain.ErrInvalidPolicy)
+		}
+		filename = rawTarget
+	}
+	restoreDir = filepath.Join(filepath.Clean(baseDir), "restored")
+	dstPath = filepath.Join(restoreDir, filename)
+	rel, relErr := filepath.Rel(restoreDir, dstPath)
+	if relErr != nil || rel == "." || rel == ".." || strings.Contains(rel, string(filepath.Separator)) {
+		return "", "", fmt.Errorf("%w: invalid restore target filename", domain.ErrInvalidPolicy)
+	}
+	return restoreDir, dstPath, nil
 }
 
 func (m *OffsiteManager) createOffsitePlainSnapshot(ctx context.Context, tmpDir, stamp string) (string, string, error) {
@@ -115,7 +202,35 @@ func buildScrubbedPGDumpEnv(connCfg *pgx.ConnConfig, rawDSN string) []string {
 	if sslMode := resolvePGSSLMode(rawDSN, connCfg); sslMode != "" {
 		env = append(env, "PGSSLMODE="+sslMode)
 	}
+	for _, spec := range [][2]string{
+		{"sslrootcert", "PGSSLROOTCERT"},
+		{"sslcert", "PGSSLCERT"},
+		{"sslkey", "PGSSLKEY"},
+		{"sslcrl", "PGSSLCRL"},
+	} {
+		if val := extractDSNParam(rawDSN, spec[0]); val != "" {
+			env = append(env, spec[1]+"="+val)
+		}
+	}
 	return env
+}
+
+func extractDSNParam(rawDSN, key string) string {
+	trimmed := strings.TrimSpace(rawDSN)
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "postgres://") || strings.HasPrefix(lower, "postgresql://") {
+		if u, err := url.Parse(trimmed); err == nil {
+			return strings.TrimSpace(u.Query().Get(key))
+		}
+		return ""
+	}
+	for _, token := range splitLibpqTokens(trimmed) {
+		k, v, ok := strings.Cut(token, "=")
+		if ok && strings.EqualFold(strings.TrimSpace(k), key) {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 func resolvePGSSLMode(rawDSN string, connCfg *pgx.ConnConfig) string {

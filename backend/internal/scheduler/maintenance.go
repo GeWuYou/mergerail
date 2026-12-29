@@ -55,8 +55,10 @@ func (e *Engine) runPeriodicMaintenance(ctx context.Context, runNow time.Time, w
 	_ = e.store.PruneNotificationDeliveries(dbCtx, runNow.Add(-time.Duration(whDays)*24*time.Hour))
 	_ = e.store.PruneAuditEvents(dbCtx, runNow.Add(-time.Duration(audDays)*24*time.Hour))
 	_ = e.store.PruneSecurityAudits(dbCtx, runNow.Add(-time.Duration(secDays)*24*time.Hour))
+	_ = e.store.PruneCIRunTelemetry(dbCtx, runNow.Add(-time.Duration(audDays)*24*time.Hour))
 	_ = e.store.DeleteExpiredAuthSessions(dbCtx, runNow.Add(-14*24*time.Hour))
 	_ = e.store.PruneExpiredCLIAuthRequests(dbCtx, runNow.Add(-24*time.Hour))
+	e.pruneOrphanedCrossRepoDependencies(dbCtx)
 
 	if hm, ok := e.store.(store.HistoryMaintainer); ok {
 		historyDays := max(audDays, minTerminalHistoryDays)

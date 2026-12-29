@@ -235,6 +235,11 @@ func (e *Engine) advanceParallelBisectBatch(
 			return
 		}
 	}
+	if batch.State == domain.BatchMerging && batch.BatchPRNumber == 0 {
+		if !e.reconcileMergingTempBranchBatch(ctx, owner, repo, repoInfo, eff, batch, baseBranch, itemByPR) {
+			return
+		}
+	}
 	if batch.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, batch.BaseSHA) {
 		e.abortBatch(ctx, owner, repo, batch, itemByPR,
 			fmt.Sprintf("Base branch %s advanced to %s; rebuilding bisect %s", batch.BaseBranch, shortSHA(baseBranch.CommitID), domain.FormatCandidateRef(batch.ID)),

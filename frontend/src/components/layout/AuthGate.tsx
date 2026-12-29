@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { ChevronDown, Fingerprint, GitBranch, Lock } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { BrandMark } from '@/components/branding/BrandMark'
 import {
   AppCollapsible,
@@ -71,15 +72,16 @@ export function AuthGate({
   const showPasskeyButton = passkeyEnabled && passkeyAvailable && isPasskeySupported()
   const hasPrimaryAuth = showPasskeyButton || oauthForgeEnabled
   const [token, setToken] = useState('')
-  const [error, setError] = useState(() => {
+  const [authErrorCode, setAuthErrorCode] = useState(() => {
     if (typeof window === 'undefined') return ''
-    const params = new URLSearchParams(window.location.search)
-    const errCode = params.get('auth_error')
-    return errCode ? `${t.auth.oauthError.replace('{forge}', forgeDisplayName)}: ${errCode}` : ''
+    return new URLSearchParams(window.location.search).get('auth_error') ?? ''
   })
+  const [submitError, setSubmitError] = useState('')
   const [loading, setLoading] = useState(false)
   const [passkeyLoading, setPasskeyLoading] = useState(false)
   const [showTokenForm, setShowTokenForm] = useState(!hasPrimaryAuth)
+  const error =
+    submitError || (authErrorCode ? `${t.auth.oauthError.replace('{forge}', forgeDisplayName)}: ${authErrorCode}` : '')
 
   useEffect(() => {
     document.title = `${t.auth.title} — ${t.brand}`
@@ -90,13 +92,18 @@ export function AuthGate({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     triggerStagePulse()
-    setError('')
+    setAuthErrorCode('')
+    setSubmitError('')
     setLoading(true)
     try {
       await api.login(token.trim())
       onAuthenticated()
     } catch (err) {
-      setError(err instanceof ApiError ? t.auth.invalid : String(err))
+      if (err instanceof ApiError && err.status === 401) {
+        setSubmitError(t.auth.invalid)
+      } else {
+        setSubmitError(resolveApiErrorMessage(err, t.apiErrors))
+      }
     } finally {
       setLoading(false)
     }
@@ -104,7 +111,8 @@ export function AuthGate({
 
   async function handlePasskeyLogin() {
     triggerStagePulse()
-    setError('')
+    setAuthErrorCode('')
+    setSubmitError('')
     setPasskeyLoading(true)
     try {
       const challenge = await api.beginPasskeyLogin()
@@ -112,7 +120,7 @@ export function AuthGate({
       await api.finishPasskeyLogin(challenge.challenge_id, assertion)
       onAuthenticated()
     } catch (err) {
-      setError(formatWebAuthnError(err, t.auth, t.apiErrors))
+      setSubmitError(formatWebAuthnError(err, t.auth, t.apiErrors))
     } finally {
       setPasskeyLoading(false)
     }

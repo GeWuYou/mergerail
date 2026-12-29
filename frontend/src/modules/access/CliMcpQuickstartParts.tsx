@@ -1,39 +1,16 @@
-import { AppScrollArea, AppSegmentedControl, Button } from '@gewuyou/gkit-ui'
-import { Check, Copy } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { AppCodeBlock, AppSegmentedControl } from '@gewuyou/gkit-ui'
 import type { ClientSnippetTab } from './cliMcpQuickstartBuilders'
 
 export interface CopySnippetRowProps {
   text: string
-  copied: boolean
+  copied?: boolean
   ariaLabel: string
   alignStart?: boolean
   onCopy: () => void
 }
 
-export function CopySnippetRow({ text, copied, ariaLabel, alignStart = false, onCopy }: CopySnippetRowProps) {
-  return (
-    <div
-      className={cn(
-        'bg-[var(--app-bg)] border border-[var(--app-border)]/80 rounded-lg px-3 py-2 flex gap-2 min-w-0',
-        alignStart ? 'items-start sm:items-center' : 'items-center',
-      )}
-    >
-      <AppScrollArea orientation="horizontal" className="min-w-0 flex-1">
-        <pre className="m-0 font-mono text-xs text-[var(--app-fg)] leading-5 select-all whitespace-pre">{text}</pre>
-      </AppScrollArea>
-      <Button
-        type="button"
-        size="iconSm"
-        variant="ghost"
-        className="h-7 w-7 shrink-0"
-        aria-label={ariaLabel}
-        onClick={onCopy}
-      >
-        {copied ? <Check className="h-3.5 w-3.5 text-[var(--app-success)]" /> : <Copy className="h-3.5 w-3.5" />}
-      </Button>
-    </div>
-  )
+export function CopySnippetRow({ text, ariaLabel, onCopy }: CopySnippetRowProps) {
+  return <AppCodeBlock code={text} scrollable={!text.includes('\n')} copyLabel={ariaLabel} onCopied={onCopy} />
 }
 
 export function ClientSnippetSwitcher({

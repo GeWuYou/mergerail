@@ -63,7 +63,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 	if eff.DryRun {
 		return nil
 	}
-	e.maybePreemptForUrgent(ctx, owner, repo, eff)
+	e.maybePreemptForUrgentFiltered(ctx, owner, repo, eff, deferredRulePRs)
 	if err := e.runPromotionLoop(ctx, owner, repo, repoInfo, eff, prByNum, deferredRulePRs); err != nil {
 		return err
 	}
@@ -104,7 +104,8 @@ func (e *Engine) syncEligiblePRs(
 	ineligibleReason := make(map[int]string)
 	deferredRulePRs := make(map[int]bool)
 	var runsCache repoActionRunsCache
-	for _, pr := range openPRs {
+	orderedPRs := orderPRsDefaultBaseFirst(openPRs, defaultBranch)
+	for _, pr := range orderedPRs {
 		existing, alreadyTracked := itemByPR[pr.Number]
 		eligible, reason, ruleEval, deferred := e.evaluatePREligibilityWithRules(ctx, owner, repo, defaultBranch, eff, pr)
 		if deferred {
@@ -309,6 +310,7 @@ func (e *Engine) cleanupTrackedItems(
 				continue
 			}
 			if fetched.Merged {
+				it.MergeCommitSHA = strings.TrimSpace(fetched.MergeCommitSHA)
 				e.transitionLocalized(ctx, &it, domain.StateMerged, domain.QueueEventMergedExternally, "PR was merged outside the merge queue", "event_msg.merged_externally", nil)
 			} else if strings.EqualFold(fetched.State, "open") {
 				prByNum[prNum] = fetched

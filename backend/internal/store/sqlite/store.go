@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
@@ -25,9 +26,11 @@ var migrationsFS embed.FS
 
 // Store implements store.Store backed by pure-Go SQLite in WAL mode with dual read/write pools.
 type Store struct {
-	writeDB *sql.DB
-	readDB  *sql.DB
-	dbPath  string
+	writeDB               *sql.DB
+	readDB                *sql.DB
+	dbPath                string
+	secretKeyMu           sync.Mutex
+	notificationSecretKey string
 }
 
 var _ store.Store = (*Store)(nil)
@@ -105,6 +108,12 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("ping sqlite write pool: %w", err)
 	}
 	s := &Store{writeDB: writeDB, readDB: writeDB, dbPath: dbPath}
+	if s.isFileBacked() {
+		_ = os.Chmod(dbPath, 0o600)
+		_ = os.Chmod(dbPath+"-wal", 0o600)
+		_ = os.Chmod(dbPath+"-shm", 0o600)
+	}
+	s.enableIncrementalAutoVacuumIfEmpty(ctx)
 	if err := s.migrate(ctx); err != nil {
 		_ = writeDB.Close()
 		return nil, fmt.Errorf("migrate sqlite: %w", err)
@@ -256,6 +265,10 @@ func (s *Store) Backup(ctx context.Context, destPath string) error {
 	}
 	if _, err := s.writeDB.ExecContext(ctx, `VACUUM INTO ?`, clean); err != nil {
 		return fmt.Errorf("sqlite vacuum backup: %w", err)
+	}
+	if err := os.Chmod(clean, 0o600); err != nil {
+		_ = os.Remove(clean)
+		return fmt.Errorf("chmod sqlite backup: %w", err)
 	}
 	if err := verifyBackupIntegrity(ctx, clean); err != nil {
 		_ = os.Remove(clean)

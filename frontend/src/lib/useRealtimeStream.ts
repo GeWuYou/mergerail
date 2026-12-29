@@ -38,15 +38,15 @@ const TOPIC_QUERY_KEYS: Record<RealtimeTopic, readonly (readonly string[])[]> = 
     ['webhook-delivery-detail'],
   ],
   repos: [['repos'], ['repos-available'], ['repo-onboarding']],
-  policies: [
-    ['policy-global'],
-    ['policy-pools'],
-    ['policy-repos'],
-    ['pools'],
-    ['naming-catalog'],
-    ['policy-simulator-repos'],
+  policies: [['policy-global'], ['policy-pools'], ['policy-repos'], ['naming-catalog'], ['policy-simulator-repos']],
+  settings: [
+    ['system-settings'],
+    ['notification-channels'],
+    ['notification-deliveries'],
+    ['system-backups'],
+    ['offsite-backups'],
+    ['chatops-status'],
   ],
-  settings: [['system-settings'], ['notification-channels'], ['notification-deliveries'], ['system-backups']],
   access: [
     ['access-users'],
     ['roles'],

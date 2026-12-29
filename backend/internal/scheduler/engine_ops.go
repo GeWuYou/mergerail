@@ -191,7 +191,7 @@ func (e *Engine) syncManualRetryLabels(
 	return nil
 }
 
-// ManualPromote raises a queued PR to top priority weight (-10) without preempting an active head.
+// ManualPromote raises a queued PR to the front of the waiting queue without preempting an active head.
 func (e *Engine) ManualPromote(ctx context.Context, owner, repo string, prNumber int) error {
 	fullName := owner + "/" + repo
 	mu := e.repoMutex(fullName)
@@ -205,7 +205,7 @@ func (e *Engine) ManualPromote(ctx context.Context, owner, repo string, prNumber
 	if item == nil {
 		return domain.ErrNotFound
 	}
-	item.PriorityWeight = -10
+	item.PriorityWeight = domain.PriorityManualPromote
 	item.PriorityLabel = "manual/promoted"
 	item.UpdatedAt = e.now()
 	if err := e.store.UpdateQueueItem(ctx, *item); err != nil {

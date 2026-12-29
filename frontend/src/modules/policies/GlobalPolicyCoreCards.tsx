@@ -1,5 +1,6 @@
 import { AppSelect, DomainCard, Input, Label } from '@gewuyou/gkit-ui'
 import type { GlobalPolicy } from '@/api/client'
+import { NumericInput } from '@/components/ui/NumericInput'
 import type { getMessages } from '@/locales'
 import { buildMergeMethodOptions } from './policyHelpers'
 
@@ -166,14 +167,13 @@ export function GlobalPolicyCoreCards({
             ].map((field) => (
               <div key={field.id} className="space-y-1.5">
                 <Label htmlFor={field.id}>{field.label}</Label>
-                <Input
+                <NumericInput
                   id={field.id}
-                  type="number"
                   min={field.min}
                   max={field.max}
                   disabled={!canWritePolicies}
                   value={field.value}
-                  onChange={(e) => onChangeForm({ ...form, [field.key]: Number(e.target.value) })}
+                  onValueChange={(v) => onChangeForm({ ...form, [field.key]: v })}
                 />
               </div>
             ))}

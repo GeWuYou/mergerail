@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  AppCodeBlock,
   AppScrollArea,
   Button,
   DialogDescription,
@@ -138,33 +139,12 @@ export function TokenCreatedRevealPanel({
           const item = snippets[tabKey]
           return (
             <TabsContent key={tabKey} value={tabKey} className="space-y-2">
-              <div
-                className={
-                  item.compact
-                    ? 'bg-[var(--app-bg)] border border-[var(--app-border)] rounded-lg px-3 py-2 flex items-center gap-2 min-w-0'
-                    : 'bg-[var(--app-bg)] border border-[var(--app-border)] rounded-lg p-3 flex items-start gap-2 min-w-0'
-                }
-              >
-                <AppScrollArea orientation="horizontal" className="min-w-0 flex-1">
-                  <pre className="m-0 text-xs font-mono text-[var(--app-fg)] leading-5 select-all whitespace-pre">
-                    {item.text}
-                  </pre>
-                </AppScrollArea>
-                <Button
-                  type="button"
-                  size="iconSm"
-                  variant="ghost"
-                  className="h-7 w-7 shrink-0"
-                  aria-label={item.ariaLabel}
-                  onClick={() => void copy(tabKey, item.text)}
-                >
-                  {copiedKey === tabKey ? (
-                    <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                </Button>
-              </div>
+              <AppCodeBlock
+                code={item.text}
+                scrollable={Boolean(item.compact)}
+                copyLabel={item.ariaLabel}
+                onCopied={() => showToast('success', t.status.copied)}
+              />
             </TabsContent>
           )
         })}

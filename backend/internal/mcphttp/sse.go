@@ -143,8 +143,9 @@ func (h *Handler) handleMCPGet(c *gin.Context) {
 	c.Header("X-Accel-Buffering", "no")
 	c.Status(http.StatusOK)
 
-	_, _ = c.Writer.Write([]byte(": connected\n\n"))
-	_ = rc.Flush()
+	if !writeMCPSSEFrame(c, rc, []byte(": connected\n\n")) {
+		return
+	}
 
 	h.streamMCPSSELoop(c, rc, sid, actor, allowedTopics, sessionCh, brokerEvents)
 }
@@ -184,7 +185,29 @@ func (h *Handler) validateMCPSSERequest(c *gin.Context) (*auth.Actor, string, bo
 	return actor, sid, true
 }
 
+const mcpSSEWriteTimeout = 10 * time.Second
+
+func writeMCPSSEFrame(c *gin.Context, rc *http.ResponseController, frame []byte) bool {
+	if rc != nil {
+		_ = rc.SetWriteDeadline(time.Now().Add(mcpSSEWriteTimeout))
+		defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
+	}
+	if _, err := c.Writer.Write(frame); err != nil {
+		return false
+	}
+	if rc != nil {
+		if err := rc.Flush(); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func writeMCPSSEEvent(c *gin.Context, rc *http.ResponseController, data []byte) bool {
+	if rc != nil {
+		_ = rc.SetWriteDeadline(time.Now().Add(mcpSSEWriteTimeout))
+		defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
+	}
 	if _, err := c.Writer.Write([]byte("event: message\ndata: ")); err != nil {
 		return false
 	}
@@ -194,7 +217,11 @@ func writeMCPSSEEvent(c *gin.Context, rc *http.ResponseController, data []byte) 
 	if _, err := c.Writer.Write([]byte("\n\n")); err != nil {
 		return false
 	}
-	_ = rc.Flush()
+	if rc != nil {
+		if err := rc.Flush(); err != nil {
+			return false
+		}
+	}
 	return true
 }
 
@@ -304,10 +331,9 @@ func (h *Handler) streamMCPSSELoop(
 			if !h.revalidateMCPSSEActor(c, sid, initialActor, allowedTopics) {
 				return
 			}
-			if _, err := c.Writer.Write([]byte(": ping\n\n")); err != nil {
+			if !writeMCPSSEFrame(c, rc, []byte(": ping\n\n")) {
 				return
 			}
-			_ = rc.Flush()
 		}
 	}
 }

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AppDrawer, AppErrorFeedback, Badge, Button, ConfirmDialog, Skeleton } from '@gewuyou/gkit-ui'
-import { ChevronDown, ChevronUp, Clock, ExternalLink, Hand, LogOut, Play, RotateCw, XCircle } from 'lucide-react'
+import { ChevronDown, ChevronUp, Clock, ExternalLink, RotateCw } from 'lucide-react'
 import { api, type QueueItem } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
@@ -12,7 +12,13 @@ import { getMessages } from '@/locales'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
 import { useUIStore } from '@/stores/uiStore'
 import { AnsiLogViewer } from './AnsiLogViewer'
-import { DiagnosticEvidenceSection, NextActionCtaCard, PoolSaturationCard } from './QueueDrawerSections'
+import {
+  DiagnosticEvidenceSection,
+  DiagnosticMetadataList,
+  NextActionCtaCard,
+  PoolSaturationCard,
+  QueueItemDrawerFooter,
+} from './QueueDrawerSections'
 
 export interface QueueInspectTarget {
   repo: string
@@ -25,8 +31,12 @@ interface QueueItemDrawerProps {
   allTargets: readonly QueueInspectTarget[]
   onSelectTarget: (next: QueueInspectTarget | null) => void
   onEject: (target: { full: string; pr: number }) => void
+  onRevertPr?: (repo: string, pr: number) => void
+  onActivateDag?: (repo: string) => void
   onRefresh: () => void
 }
+
+type PrMutVars = { owner: string; name: string; pr: number }
 
 function isEditableElement(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false
@@ -34,7 +44,15 @@ function isEditableElement(el: EventTarget | null): boolean {
   return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable
 }
 
-export function QueueItemDrawer({ target, allTargets, onSelectTarget, onEject, onRefresh }: QueueItemDrawerProps) {
+export function QueueItemDrawer({
+  target,
+  allTargets,
+  onSelectTarget,
+  onEject,
+  onRevertPr,
+  onActivateDag,
+  onRefresh,
+}: QueueItemDrawerProps) {
   const locale = useUIStore((s) => s.locale)
   const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
@@ -89,7 +107,7 @@ export function QueueItemDrawer({ target, allTargets, onSelectTarget, onEject, o
   }
 
   const rerunMut = useMutation({
-    mutationFn: () => api.rerunFailedItem(owner, name, target!.pr),
+    mutationFn: ({ owner: o, name: n, pr }: PrMutVars) => api.rerunFailedItem(o, n, pr),
     onSuccess: () => {
       showToast('success', t.queues.diagnostics.rerunFailedDone)
       invalidateAll()
@@ -98,28 +116,28 @@ export function QueueItemDrawer({ target, allTargets, onSelectTarget, onEject, o
   })
 
   const holdMut = useMutation({
-    mutationFn: () => api.holdItem(owner, name, target!.pr),
-    onSuccess: () => {
-      showToast('success', t.p1.queues.holdDone.replace('{pr}', String(target?.pr ?? '')))
+    mutationFn: ({ owner: o, name: n, pr }: PrMutVars) => api.holdItem(o, n, pr),
+    onSuccess: (_data, vars) => {
+      showToast('success', t.p1.queues.holdDone.replace('{pr}', String(vars.pr)))
       invalidateAll()
     },
     onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const unholdMut = useMutation({
-    mutationFn: () => api.unholdItem(owner, name, target!.pr),
-    onSuccess: () => {
-      showToast('success', t.p1.queues.unholdDone.replace('{pr}', String(target?.pr ?? '')))
+    mutationFn: ({ owner: o, name: n, pr }: PrMutVars) => api.unholdItem(o, n, pr),
+    onSuccess: (_data, vars) => {
+      showToast('success', t.p1.queues.unholdDone.replace('{pr}', String(vars.pr)))
       invalidateAll()
     },
     onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const dequeueMut = useMutation({
-    mutationFn: () => api.dequeueItem(owner, name, target!.pr),
-    onSuccess: () => {
+    mutationFn: ({ owner: o, name: n, pr }: PrMutVars) => api.dequeueItem(o, n, pr),
+    onSuccess: (_data, vars) => {
       setConfirmDequeue(false)
-      showToast('success', t.p1.queues.dequeueDone.replace('{pr}', String(target?.pr ?? '')))
+      showToast('success', t.p1.queues.dequeueDone.replace('{pr}', String(vars.pr)))
       onSelectTarget(null)
       invalidateAll()
     },
@@ -129,7 +147,17 @@ export function QueueItemDrawer({ target, allTargets, onSelectTarget, onEject, o
     },
   })
 
+  const retryMut = useMutation({
+    mutationFn: ({ owner: o, name: n, pr }: PrMutVars) => api.retryItem(o, n, pr),
+    onSuccess: () => {
+      showToast('success', t.queues.retrySuccess)
+      invalidateAll()
+    },
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
+  })
+
   const item = target?.item
+  const effectiveState = diag?.state ?? item?.state
   const isHeld = Boolean(diag?.held ?? item?.held)
   const holdReason = diag?.hold_reason ?? item?.hold_reason
   const pool = diag?.pool
@@ -142,18 +170,25 @@ export function QueueItemDrawer({ target, allTargets, onSelectTarget, onEject, o
       onSelectTarget(null)
       navigate(`/events?repo=${encodeURIComponent(target.repo)}&pr=${target.pr}`)
     } else if (diag.next_action === 'inspect_ci') {
-      const ciUrl = item?.last_ci_url ?? failedJobs.find((j) => j.url)?.url
+      const ciUrl = item?.last_ci_url ?? failedJobs.find((j) => j.url)?.url ?? diag.evidence.find((e) => e.url)?.url
       if (ciUrl) {
         window.open(ciUrl, '_blank', 'noopener,noreferrer')
-      } else if (canOperate && diag.state === 'WAITING_CI') {
-        rerunMut.mutate()
+      } else if (canOperate && diag.state === 'WAITING_CI' && owner && name) {
+        rerunMut.mutate({ owner, name, pr: target.pr })
+      } else {
+        onSelectTarget(null)
+        navigate(`/events?repo=${encodeURIComponent(target.repo)}&pr=${target.pr}`)
       }
     } else if (diag.next_action === 'wait_for_slot') {
       onSelectTarget(null)
       navigate('/policies?tab=pools')
     } else if (diag.next_action === 'review_dependencies') {
       onSelectTarget(null)
-      navigate(`/queues?repo=${encodeURIComponent(target.repo)}`)
+      if (onActivateDag) {
+        onActivateDag(target.repo)
+      } else {
+        navigate(`/queues?repo=${encodeURIComponent(target.repo)}&dag=1`)
+      }
     }
   }
 
@@ -204,55 +239,22 @@ export function QueueItemDrawer({ target, allTargets, onSelectTarget, onEject, o
         }
         description={target ? `${target.repo} · ${t.p1.queues.drawerStepHint}` : undefined}
         footer={
-          target && canOperate ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {isHeld ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={unholdMut.isPending}
-                    data-testid="drawer-unhold-btn"
-                    onClick={() => unholdMut.mutate()}
-                  >
-                    <Play className="h-3.5 w-3.5" />
-                    <span>{t.p1.queues.actionUnhold}</span>
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={holdMut.isPending}
-                    data-testid="drawer-hold-btn"
-                    onClick={() => holdMut.mutate()}
-                  >
-                    <Hand className="h-3.5 w-3.5" />
-                    <span>{t.p1.queues.actionHold}</span>
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={dequeueMut.isPending}
-                  onClick={() => setConfirmDequeue(true)}
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span>{t.p1.queues.actionDequeue}</span>
-                </Button>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="danger"
-                onClick={() => onEject({ full: target.repo, pr: target.pr })}
-              >
-                <XCircle className="h-3.5 w-3.5" />
-                <span>{t.dashboard.eject}</span>
-              </Button>
-            </div>
+          target && canOperate && effectiveState ? (
+            <QueueItemDrawerFooter
+              state={effectiveState}
+              isHeld={isHeld}
+              locale={locale}
+              holdPending={holdMut.isPending}
+              unholdPending={unholdMut.isPending}
+              dequeuePending={dequeueMut.isPending}
+              retryPending={retryMut.isPending}
+              onHold={() => owner && name && holdMut.mutate({ owner, name, pr: target.pr })}
+              onUnhold={() => owner && name && unholdMut.mutate({ owner, name, pr: target.pr })}
+              onDequeue={() => setConfirmDequeue(true)}
+              onEject={() => onEject({ full: target.repo, pr: target.pr })}
+              onRetry={() => owner && name && retryMut.mutate({ owner, name, pr: target.pr })}
+              onRevert={onRevertPr ? () => onRevertPr(target.repo, target.pr) : undefined}
+            />
           ) : undefined
         }
       >
@@ -355,13 +357,15 @@ export function QueueItemDrawer({ target, allTargets, onSelectTarget, onEject, o
                       size="sm"
                       variant="outline"
                       disabled={rerunMut.isPending}
-                      onClick={() => rerunMut.mutate()}
+                      onClick={() => owner && name && rerunMut.mutate({ owner, name, pr: target.pr })}
                     >
                       <RotateCw className={cn('h-3.5 w-3.5', rerunMut.isPending && 'animate-spin')} />
                       <span>{t.queues.diagnostics.rerunFailed}</span>
                     </Button>
                   )}
                 </div>
+
+                <DiagnosticMetadataList diag={diag} locale={locale} />
 
                 {/* Runner Pool Saturation Bar */}
                 {pool && <PoolSaturationCard pool={pool} queueWaitSec={diag.queue_wait_sec} locale={locale} />}
@@ -409,7 +413,7 @@ export function QueueItemDrawer({ target, allTargets, onSelectTarget, onEject, o
         confirmLabel={t.p1.queues.actionDequeue}
         cancelLabel={t.status.cancel}
         loading={dequeueMut.isPending}
-        onConfirm={() => dequeueMut.mutate()}
+        onConfirm={() => target && owner && name && dequeueMut.mutate({ owner, name, pr: target.pr })}
       />
     </>
   )

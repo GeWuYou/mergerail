@@ -8,6 +8,7 @@ import {
   buildCustomViewSlug,
   BUILT_IN_QUEUE_VIEWS,
   isBuiltInQueueView,
+  isItemLevelQueueView,
   loadCustomQueueViews,
   saveCustomQueueViews,
   type BuiltInQueueViewId,
@@ -146,6 +147,7 @@ export function QueueSavedViewsBar({
           {BUILT_IN_QUEUE_VIEWS.map((viewId) => {
             const active = activeViewId === viewId
             const count = counts[viewId]
+            const unitLabel = isItemLevelQueueView(viewId) ? sv.prUnit : sv.repoUnit
             return (
               <Button
                 key={viewId}
@@ -159,8 +161,12 @@ export function QueueSavedViewsBar({
               >
                 <span>{builtInLabels[viewId]}</span>
                 {count > 0 && (
-                  <Badge variant={active ? 'primary' : 'neutral'} className="px-1.5 py-0 font-mono text-[11px]">
-                    {count}
+                  <Badge
+                    variant={active ? 'primary' : 'neutral'}
+                    title={`${count} ${unitLabel}`}
+                    className="px-1.5 py-0 font-mono text-[11px]"
+                  >
+                    {count} {unitLabel}
                   </Badge>
                 )}
               </Button>

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
+import { TooltipProvider } from '@gewuyou/gkit-ui'
 import { api, ApiError, type SystemSettingsResponse } from '@/api/client'
 import { SettingsPage } from './SettingsPage'
 import { useUIStore } from '@/stores/uiStore'
@@ -105,11 +106,13 @@ describe('SettingsPage admin workspace', () => {
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
-      <MemoryRouter initialEntries={['/settings']}>
-        <QueryClientProvider client={client}>
-          <SettingsPage />
-        </QueryClientProvider>
-      </MemoryRouter>,
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/settings']}>
+          <QueryClientProvider client={client}>
+            <SettingsPage />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </TooltipProvider>,
     )
 
     expect(await screen.findByTestId('settings-access-denied')).toBeInTheDocument()
@@ -342,11 +345,13 @@ describe('SettingsPage admin workspace', () => {
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
-      <MemoryRouter initialEntries={['/settings?section=updates']}>
-        <QueryClientProvider client={client}>
-          <SettingsPage />
-        </QueryClientProvider>
-      </MemoryRouter>,
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/settings?section=updates']}>
+          <QueryClientProvider client={client}>
+            <SettingsPage />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </TooltipProvider>,
     )
 
     const banner = await screen.findByTestId('updater-sidecar-drift-warning')
@@ -442,11 +447,13 @@ describe('SettingsPage admin workspace', () => {
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
-      <MemoryRouter initialEntries={['/settings']}>
-        <QueryClientProvider client={client}>
-          <SettingsPage />
-        </QueryClientProvider>
-      </MemoryRouter>,
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/settings']}>
+          <QueryClientProvider client={client}>
+            <SettingsPage />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </TooltipProvider>,
     )
 
     // Webhook Delivery Inspector

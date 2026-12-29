@@ -42,7 +42,7 @@ func (c *Client) doGETWithETag(ctx context.Context, path string) ([]byte, int, e
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg := extractErrorMessage(raw, resp.Status)
-		return nil, resp.StatusCode, classifyHTTPError("github", http.MethodGet, path, resp.StatusCode, msg)
+		return nil, resp.StatusCode, classifyHTTPError("github", http.MethodGet, path, resp.StatusCode, resp.Header, msg)
 	}
 	if etag := strings.TrimSpace(resp.Header.Get("ETag")); etag != "" {
 		c.etagCache.Set(path, forge.ETagEntry{ETag: etag, Body: append([]byte(nil), raw...)})

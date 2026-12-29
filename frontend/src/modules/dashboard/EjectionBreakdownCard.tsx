@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { CheckCircle2, ShieldAlert } from 'lucide-react'
 import type { EChartsCoreOption } from 'echarts/core'
 import type { EjectCategory, EjectionReasonStat } from '@/api/client'
-import { AppErrorFeedback, DomainCard, Skeleton } from '@gewuyou/gkit-ui'
+import { AppErrorFeedback, AppMeter, DomainCard, Skeleton } from '@gewuyou/gkit-ui'
 import { AppEChart } from '@gewuyou/gkit-ui/charts'
 import { useChartPalette } from '@/components/charts/useChartPalette'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
@@ -164,15 +164,22 @@ export function EjectionBreakdownCard({
                       {formatPercent(item.percentage)}
                     </span>
                   </div>
-                  <div className="h-1.5 rounded-full bg-[var(--app-border)]/70 overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{
-                        width: `${Math.max(4, Math.min(100, item.percentage))}%`,
-                        backgroundColor: item.color,
-                      }}
-                    />
-                  </div>
+                  <AppMeter
+                    value={item.percentage}
+                    max={100}
+                    ariaLabel={item.label}
+                    valueText={formatPercent(item.percentage)}
+                    tone={
+                      item.category === 'ci_failed' ||
+                      item.category === 'conflict' ||
+                      item.category === 'merge_rejected'
+                        ? 'danger'
+                        : item.category === 'ci_timeout' || item.category === 'ci_missing'
+                          ? 'warning'
+                          : 'default'
+                    }
+                    size="sm"
+                  />
                 </button>
               </li>
             ))}

@@ -99,11 +99,11 @@ func TestGitLabSubgroupsAndPushPipelines(t *testing.T) {
 	if err != nil || len(runs) != 3 {
 		t.Fatalf("ListActionRuns failed: %+v err=%v", runs, err)
 	}
-	if runs[0].Event != "pull_request" {
-		t.Fatalf("expected push-only pipeline to normalize as pull_request, got %q", runs[0].Event)
+	if runs[0].Event != "push" {
+		t.Fatalf("expected push pipeline to preserve Event=push, got %q", runs[0].Event)
 	}
 	if runs[1].Event != "pull_request" || runs[2].Event != "push" {
-		t.Fatalf("expected MR pipeline to keep push sibling as push, got %q and %q", runs[1].Event, runs[2].Event)
+		t.Fatalf("expected MR pipeline as pull_request and push sibling as push, got %q and %q", runs[1].Event, runs[2].Event)
 	}
 }
 

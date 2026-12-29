@@ -3806,6 +3806,8 @@ components:
           type: string
         head_sha:
           type: string
+        merge_commit_sha:
+          type: string
         title:
           type: string
         author:
@@ -4937,10 +4939,22 @@ components:
           type: string
         title:
           type: string
+        title_key:
+          type: string
+        title_params:
+          $ref: '#/components/schemas/LocalizedParams'
         message:
           type: string
+        message_key:
+          type: string
+        message_params:
+          $ref: '#/components/schemas/LocalizedParams'
         suggested_action:
           type: string
+        suggested_action_key:
+          type: string
+        suggested_action_params:
+          $ref: '#/components/schemas/LocalizedParams'
     DiagnosticBriefResponse:
       type: object
       required:

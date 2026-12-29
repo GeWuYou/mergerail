@@ -3,6 +3,7 @@ import {
   AppDateRangePicker,
   AppFloatingBatchBar,
   AppTimeInput,
+  Badge,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -78,9 +79,14 @@ export function DateTimeRangeFilter({
         onValueChange={handleRangeChange}
         presets={presets}
         clearable
-        placeholder={t.p1.dateRangePlaceholder}
-        ariaLabel={t.p1.dateRangeAria}
+        placeholder={`${t.p1.dateRangePlaceholder} (UTC)`}
+        ariaLabel={`${t.p1.dateRangeAria} (UTC)`}
       />
+      {(startDate || endDate) && (
+        <Badge variant="neutral" className="font-mono text-[11px] px-1.5 py-0" title={t.p1.dateRangeUtcHint}>
+          UTC
+        </Badge>
+      )}
       {startDate && (
         <AppTimeInput
           value={startTime}
@@ -90,7 +96,7 @@ export function DateTimeRangeFilter({
               until: untilIso || null,
             })
           }
-          ariaLabel={t.p1.sinceTimeAria}
+          ariaLabel={`${t.p1.sinceTimeAria} (UTC)`}
           className="h-9"
         />
       )}
@@ -103,7 +109,7 @@ export function DateTimeRangeFilter({
               until: combineIsoUtc(endDate, nextTime, true),
             })
           }
-          ariaLabel={t.p1.untilTimeAria}
+          ariaLabel={`${t.p1.untilTimeAria} (UTC)`}
           className="h-9"
         />
       )}

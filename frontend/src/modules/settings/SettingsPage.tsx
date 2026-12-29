@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  AppConflictBanner,
   AppErrorFeedback,
   AppScrollArea,
   Badge,
-  Button,
   EmptyState,
   PageHeader,
   Skeleton,
@@ -13,7 +13,7 @@ import {
   useCopyWithFeedback,
   useRegisterUnsavedChanges,
 } from '@gewuyou/gkit-ui'
-import { Activity, AlertTriangle, Bell, RefreshCw, Shield, ShieldAlert, Wrench } from 'lucide-react'
+import { Activity, Bell, Shield, ShieldAlert, Wrench } from 'lucide-react'
 import {
   api,
   ApiError,
@@ -81,6 +81,7 @@ export function SettingsPage() {
   const [secretInput, setSecretInput] = useState('')
   const [clearSecret, setClearSecret] = useState(false)
   const [conflictDetected, setConflictDetected] = useState(false)
+  const [dismissedRemoteSnap, setDismissedRemoteSnap] = useState<string | null>(null)
   const { copiedKey, copy: copyText } = useCopyWithFeedback({
     onSuccess: () => showToast('success', t.status.copied),
     onError: () => showToast('error', t.status.clipboardUnavailable),
@@ -91,6 +92,7 @@ export function SettingsPage() {
 
   const applyServerSnapshot = useCallback((next: SystemSettingsResponse) => {
     setSyncedData(next)
+    setDismissedRemoteSnap(null)
     setForm({ ...next.settings, notify_events: normalizeEvents(next.settings.notify_events ?? []) })
     setSecretInput('')
     setClearSecret(false)
@@ -114,10 +116,12 @@ export function SettingsPage() {
     }
   }, [data, syncedData, isDirty, applyServerSnapshot])
 
+  const remoteDataSnap = useMemo(() => (data ? JSON.stringify(data) : null), [data])
   const hasRemoteUpdate = useMemo(() => {
     if (!syncedData || !data || !isDirty) return false
-    return JSON.stringify(data) !== JSON.stringify(syncedData)
-  }, [data, syncedData, isDirty])
+    if (remoteDataSnap && dismissedRemoteSnap === remoteDataSnap) return false
+    return remoteDataSnap !== JSON.stringify(syncedData)
+  }, [data, dismissedRemoteSnap, isDirty, remoteDataSnap, syncedData])
 
   function handleSectionChange(next: SettingsSection) {
     setSearchParams(
@@ -243,52 +247,31 @@ export function SettingsPage() {
       />
 
       {conflictDetected && (
-        <div
-          role="alert"
-          data-testid="settings-conflict-banner"
-          className="rounded-xl border border-[var(--app-warning-border)] bg-[var(--app-warning-soft)] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
-        >
-          <div className="flex items-start gap-2.5 min-w-0">
-            <AlertTriangle className="h-4.5 w-4.5 text-[var(--app-warning)] shrink-0 mt-0.5" />
-            <div className="min-w-0 space-y-0.5">
-              <div className="text-sm font-semibold text-[var(--app-fg)]">{t.settings.conflictTitle}</div>
-              <p className="text-xs text-[var(--app-fg-muted)]">{t.settings.conflictDesc}</p>
-            </div>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => {
+        <div data-testid="settings-conflict-banner">
+          <AppConflictBanner
+            title={t.settings.conflictTitle}
+            description={t.settings.conflictDesc}
+            reloadLabel={t.settings.reloadLatest}
+            onKeepLocal={() => setConflictDetected(false)}
+            onReloadSource={() => {
               setConflictDetected(false)
               void refetch().then((res) => {
                 if (res.data) applyServerSnapshot(res.data)
               })
             }}
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>{t.settings.reloadLatest}</span>
-          </Button>
+          />
         </div>
       )}
 
       {!conflictDetected && hasRemoteUpdate && data && (
-        <div
-          role="alert"
-          data-testid="settings-remote-update-banner"
-          className="rounded-xl border border-[var(--app-warning-border)] bg-[var(--app-warning-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-        >
-          <div className="flex items-start gap-2.5 min-w-0">
-            <AlertTriangle className="h-4.5 w-4.5 text-[var(--app-warning)] shrink-0 mt-0.5" />
-            <div className="min-w-0 space-y-0.5">
-              <div className="text-sm font-semibold text-[var(--app-fg)]">{t.settings.remoteUpdateTitle}</div>
-              <p className="text-xs text-[var(--app-fg-muted)]">{t.settings.remoteUpdateDesc}</p>
-            </div>
-          </div>
-          <Button type="button" size="sm" variant="outline" onClick={() => applyServerSnapshot(data)}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>{t.settings.reloadLatest}</span>
-          </Button>
+        <div data-testid="settings-remote-update-banner">
+          <AppConflictBanner
+            title={t.settings.remoteUpdateTitle}
+            description={t.settings.remoteUpdateDesc}
+            reloadLabel={t.settings.reloadLatest}
+            onKeepLocal={() => setDismissedRemoteSnap(remoteDataSnap)}
+            onReloadSource={() => applyServerSnapshot(data)}
+          />
         </div>
       )}
 

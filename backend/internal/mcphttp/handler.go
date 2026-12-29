@@ -343,6 +343,9 @@ func longRunningMCPToolTimeout(raw []byte) (time.Duration, bool) {
 		return mcpWaitToolWriteTimeout, true
 	case "mq_backup_database",
 		"mq_list_system_backups",
+		"mq_push_offsite_backup",
+		"mq_restore_offsite_backup",
+		"mq_create_revert_pr",
 		"mq_create_diagnostics_bundle",
 		"mq_diagnose",
 		"mq_simulate_policy",

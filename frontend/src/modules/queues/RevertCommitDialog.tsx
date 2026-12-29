@@ -112,20 +112,34 @@ export function RevertHistoryConfirmDialog({
     onClose()
     onCreated(res)
   })
+  const mergeSha = target?.merge_commit_sha?.trim() ?? ''
+
+  if (target && !mergeSha) {
+    return (
+      <RepoRevertCommitDialog
+        repoFullName={target.repo_full_name}
+        initialPrNumber={target.pr_number}
+        notice={t.queues.revert.missingMergeShaNotice.replace('{pr}', String(target.pr_number))}
+        locale={locale}
+        onClose={onClose}
+        onCreated={onCreated}
+      />
+    )
+  }
 
   return (
     <ConfirmDialog
-      open={Boolean(target)}
+      open={Boolean(target && mergeSha)}
       onOpenChange={(open) => {
         if (!open && !revertMut.isPending) onClose()
       }}
       title={t.queues.revert.confirmTitle}
       description={
-        target
+        target && mergeSha
           ? t.queues.revert.confirmDesc
               .replace('{repo}', target.repo_full_name)
               .replace('{pr}', String(target.pr_number))
-              .replace('{sha}', shortSha(target.head_sha))
+              .replace('{sha}', shortSha(mergeSha))
           : ''
       }
       confirmLabel={t.queues.revert.submitLabel}
@@ -137,11 +151,11 @@ export function RevertHistoryConfirmDialog({
         placeholder: t.queues.revert.reasonPlaceholder,
       }}
       onConfirm={(reason) => {
-        if (!target) return
+        if (!target || !mergeSha) return
         revertMut.mutate({
           repoFullName: target.repo_full_name,
           body: {
-            commit_sha: target.head_sha,
+            commit_sha: mergeSha,
             pr_number: target.pr_number,
             reason: reason?.trim() || undefined,
           },
@@ -153,18 +167,24 @@ export function RevertHistoryConfirmDialog({
 
 export function RepoRevertCommitDialog({
   repoFullName,
+  initialPrNumber,
+  notice,
   locale,
   onClose,
   onCreated,
 }: {
   repoFullName: string | null
+  initialPrNumber?: number
+  notice?: string
   locale: Locale
   onClose: () => void
   onCreated: (res: CreateRepoRevertResponse) => void
 }) {
   const t = getMessages(locale)
   const [commitSha, setCommitSha] = useState('')
-  const [prNumberText, setPrNumberText] = useState('')
+  const [prNumberText, setPrNumberText] = useState(() =>
+    initialPrNumber && initialPrNumber > 0 ? String(initialPrNumber) : '',
+  )
   const [reason, setReason] = useState('')
   const [validationError, setValidationError] = useState<string | null>(null)
 
@@ -174,8 +194,13 @@ export function RepoRevertCommitDialog({
       setPrNumberText('')
       setReason('')
       setValidationError(null)
+    } else {
+      setPrNumberText(initialPrNumber && initialPrNumber > 0 ? String(initialPrNumber) : '')
+      setCommitSha('')
+      setReason('')
+      setValidationError(null)
     }
-  }, [repoFullName])
+  }, [initialPrNumber, repoFullName])
 
   const revertMut = useRevertMergeMutation(locale, (res) => {
     onClose()
@@ -218,6 +243,15 @@ export function RepoRevertCommitDialog({
         </DialogHeader>
 
         <form id="repo-revert-commit-form" onSubmit={handleSubmit} className="space-y-3.5">
+          {notice && (
+            <div
+              role="note"
+              data-testid="revert-missing-sha-notice"
+              className="rounded-lg border border-[var(--app-warning-border)] bg-[var(--app-warning-soft)] px-3 py-2 text-xs text-[var(--app-fg)]"
+            >
+              {notice}
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="revert-commit-sha">{t.queues.revert.commitShaLabel}</Label>
             <Input

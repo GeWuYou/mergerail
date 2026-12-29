@@ -41,6 +41,13 @@ type StatusReporter interface {
 	ReportCommitStatus(ctx context.Context, owner, repo, sha, state, contextName, description, targetURL string) error
 }
 
+// BranchActionRunLister is an optional forge capability for listing workflow/pipeline runs
+// filtered server-side by branch and trigger event (preventing busy PR traffic from evicting
+// default-branch push runs out of a fixed top-N window).
+type BranchActionRunLister interface {
+	ListBranchActionRuns(ctx context.Context, owner, repo, branch, event string, limit int) ([]ActionRun, error)
+}
+
 // User represents an authenticated Gitea user or bot account.
 type User struct {
 	ID      int64

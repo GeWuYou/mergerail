@@ -164,6 +164,7 @@ type QueueItem struct {
 	HeadBranch          string            `json:"head_branch"`
 	HeadSHA             string            `json:"head_sha"`
 	BaseSHA             string            `json:"base_sha"`
+	MergeCommitSHA      string            `json:"merge_commit_sha,omitempty"`
 	BotUpdatedSHA       string            `json:"-"`
 	MergeAttemptMethod  string            `json:"-"`
 	RuleFreezeOverride  *bool             `json:"-"`

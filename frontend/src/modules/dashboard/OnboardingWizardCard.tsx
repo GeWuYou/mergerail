@@ -28,7 +28,7 @@ export function OnboardingWizardCard({
 
   const managedCount = overview?.managed_repos ?? analytics?.runtime.managed_repos ?? 0
   const hasActivity = (overview?.active_heads ?? 0) > 0 || (overview?.merged_24h ?? 0) > 0
-  if (dismissed || !overview || managedCount > 0 || hasActivity) {
+  if (dismissed || !overview) {
     return null
   }
 
@@ -71,6 +71,9 @@ export function OnboardingWizardCard({
   ]
 
   const completed = steps.filter((s) => s.done).length
+  if (completed === steps.length && hasActivity) {
+    return null
+  }
 
   function handleDismiss() {
     setDismissed(true)
@@ -105,7 +108,10 @@ export function OnboardingWizardCard({
         </div>
       }
     >
-      <ol className="grid grid-cols-1 md:grid-cols-5 gap-2.5 m-0 p-0 list-none" data-testid="onboarding-wizard">
+      <ol
+        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2.5 m-0 p-0 list-none"
+        data-testid="onboarding-wizard"
+      >
         {steps.map((step, idx) => (
           <li
             key={step.id}

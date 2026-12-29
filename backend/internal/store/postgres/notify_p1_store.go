@@ -46,7 +46,13 @@ func (s *Store) ListNotificationChannels(ctx context.Context) ([]domain.Notifica
 		}
 		out = append(out, ch)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.decryptNotificationChannelSecrets(ctx, out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // GetNotificationChannel fetches one notification channel by ID.
@@ -57,6 +63,9 @@ func (s *Store) GetNotificationChannel(ctx context.Context, id string) (*domain.
 		return nil, nil
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := s.decryptNotificationChannelSecret(ctx, &ch); err != nil {
 		return nil, err
 	}
 	return &ch, nil
@@ -75,6 +84,10 @@ func (s *Store) CreateNotificationChannel(ctx context.Context, ch domain.Notific
 			return domain.NotificationChannel{}, err
 		}
 		norm.ID = id
+	}
+	storedSecret, err := s.encryptNotificationSecret(ctx, norm.Secret)
+	if err != nil {
+		return domain.NotificationChannel{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -96,7 +109,7 @@ func (s *Store) CreateNotificationChannel(ctx context.Context, ch domain.Notific
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO notification_channels (id, name, kind, enabled, target_url, secret, config_json, events_json, repo_patterns_json, created_at, updated_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		norm.ID, norm.Name, string(norm.Kind), norm.Enabled, norm.TargetURL, norm.Secret,
+		norm.ID, norm.Name, string(norm.Kind), norm.Enabled, norm.TargetURL, storedSecret,
 		marshalJSONString(norm.Config, "{}"), marshalJSONString(norm.Events, "[]"), marshalJSONString(norm.RepoPatterns, "[]"),
 		formatTime(norm.CreatedAt), formatTime(norm.UpdatedAt)); err != nil {
 		return domain.NotificationChannel{}, err
@@ -114,6 +127,10 @@ func (s *Store) UpdateNotificationChannel(ctx context.Context, ch domain.Notific
 		return domain.NotificationChannel{}, domain.ErrNotFound
 	}
 	if err := domain.ValidateNotificationChannel(norm); err != nil {
+		return domain.NotificationChannel{}, err
+	}
+	storedSecret, err := s.encryptNotificationSecret(ctx, norm.Secret)
+	if err != nil {
 		return domain.NotificationChannel{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -146,7 +163,7 @@ func (s *Store) UpdateNotificationChannel(ctx context.Context, ch domain.Notific
 		UPDATE notification_channels
 		SET name=$1, kind=$2, enabled=$3, target_url=$4, secret=$5, config_json=$6, events_json=$7, repo_patterns_json=$8, updated_at=$9
 		WHERE id=$10`,
-		norm.Name, string(norm.Kind), norm.Enabled, norm.TargetURL, norm.Secret,
+		norm.Name, string(norm.Kind), norm.Enabled, norm.TargetURL, storedSecret,
 		marshalJSONString(norm.Config, "{}"), marshalJSONString(norm.Events, "[]"), marshalJSONString(norm.RepoPatterns, "[]"),
 		formatTime(norm.UpdatedAt), norm.ID); err != nil {
 		return domain.NotificationChannel{}, err
@@ -430,15 +447,21 @@ func (s *Store) RecordCIRunTelemetry(ctx context.Context, entries []domain.CIRun
 	return tx.Commit()
 }
 
-// ListCIRunTelemetrySinceScoped lists CI run telemetry scoped by window, repo, and allowedRepos.
+// ListCIRunTelemetrySinceScoped lists CI run telemetry scoped by window, repo, and allowedRepos in SQL before LIMIT.
 func (s *Store) ListCIRunTelemetrySinceScoped(ctx context.Context, since *time.Time, repoFilter string, allowedRepos []string) ([]domain.CIRunTelemetry, error) {
 	sinceStr := formatOptionalTimePtr(since)
+	repo := strings.TrimSpace(repoFilter)
+	unrestricted, scopeJSON := encodeAllowedReposPGParam(allowedRepos)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, repo_full_name, job_name, test_name, head_sha, run_id, outcome, observed_at
 		FROM ci_run_telemetry
-		WHERE ($1 = '' OR observed_at >= $2)
-		  AND ($3 = '' OR lower(repo_full_name) = lower($4))
-		ORDER BY observed_at DESC LIMIT 20000`, sinceStr, sinceStr, repoFilter, repoFilter)
+		WHERE ($1 = '' OR observed_at >= $1)
+		  AND ($2 = '' OR lower(repo_full_name) = lower($2))
+		  AND ($3 OR EXISTS (
+		        SELECT 1 FROM jsonb_array_elements_text($4::jsonb) AS pat
+		        WHERE repo_full_name != '' AND lower(repo_full_name) ~ pat
+		  ))
+		ORDER BY observed_at DESC LIMIT 20000`, sinceStr, repo, unrestricted, scopeJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -449,9 +472,6 @@ func (s *Store) ListCIRunTelemetrySinceScoped(ctx context.Context, since *time.T
 		var runIDStr, obs string
 		if err := rows.Scan(&t.ID, &t.RepoFullName, &t.JobName, &t.TestName, &t.HeadSHA, &runIDStr, &t.Outcome, &obs); err != nil {
 			return nil, err
-		}
-		if !repoAllowed(t.RepoFullName, allowedRepos) {
-			continue
 		}
 		t.RunID, _ = strconv.ParseInt(strings.TrimSpace(runIDStr), 10, 64)
 		t.ObservedAt = parseTime(obs)

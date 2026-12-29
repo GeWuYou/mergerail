@@ -13,6 +13,7 @@ export interface I18nViolation {
     | 'placeholder-parity'
     | 'catalog-value-locale'
     | 'backend-presentation-parity'
+    | 'unused-catalog-key'
     | 'no-inline-locale-map'
     | 'no-raw-api-error-toast'
     | 'no-hardcoded-jsx-copy'
@@ -335,6 +336,64 @@ function walkSourceFiles(dir: string, out: string[] = []): string[] {
   return out
 }
 
+const DYNAMIC_ENUM_PREFIXES: readonly string[] = [
+  'apiErrors.',
+  'userSources.',
+  'webhookOutcomes.',
+  'batchIncompatibility.',
+  'queues.stackStateLabels.',
+  'queues.diagnostics.reasons.',
+  'queues.diagnostics.actions.',
+  'events.kinds.',
+  'audit.actorTypes.',
+  'audit.categories.',
+  'audit.actions.',
+  'audit.results.',
+  'settings.diagnostics.authModes.',
+  'appearance.presets.',
+  'dashboard.ejectCategories.',
+  'policies.simulateSources.',
+  'update.stages.',
+  'settings.updates.events.',
+  'settings.maintenance.logLevels.',
+  'p1.dashboard.severityLabels.',
+]
+
+function collectLeafKeys(obj: Readonly<Record<string, unknown>>, prefix = '', out: string[] = []): string[] {
+  for (const key of Object.keys(obj).sort()) {
+    const full = prefix ? `${prefix}.${key}` : key
+    const val = obj[key]
+    if (val && typeof val === 'object' && !Array.isArray(val)) {
+      collectLeafKeys(val as Record<string, unknown>, full, out)
+    } else {
+      out.push(full)
+    }
+  }
+  return out
+}
+
+export function checkUnusedCatalogKeys(
+  catalog: Readonly<Record<string, unknown>>,
+  sources: readonly string[],
+): I18nViolation[] {
+  const combined = sources.join('\n')
+  const violations: I18nViolation[] = []
+  for (const fullKey of collectLeafKeys(catalog)) {
+    if (DYNAMIC_ENUM_PREFIXES.some((prefix) => fullKey.startsWith(prefix))) continue
+    const leaf = fullKey.split('.').pop() ?? fullKey
+    const escaped = leaf.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const refRe = new RegExp(`(?:\\.|["'\`])${escaped}(?:\\b|["'\`])`)
+    if (!refRe.test(combined)) {
+      violations.push({
+        rule: 'unused-catalog-key',
+        file: 'src/locales/en.ts',
+        message: `Unused catalog key "${fullKey}" is never referenced in non-locale src/ files.`,
+      })
+    }
+  }
+  return violations
+}
+
 export function runI18nGovernance(frontendRoot: string): I18nViolation[] {
   const violations: I18nViolation[] = []
   violations.push(...checkCatalogPair(zhCN, en, 'src/locales/{zh-CN,en}.ts', true))
@@ -362,10 +421,14 @@ export function runI18nGovernance(frontendRoot: string): I18nViolation[] {
   const snapshot = JSON.parse(fs.readFileSync(snapshotPath, 'utf8')) as BackendPresentationSnapshot
   violations.push(...checkBackendPresentationParity(snapshot))
 
+  const nonLocaleSources: string[] = []
   for (const file of walkSourceFiles(path.join(frontendRoot, 'src'))) {
     const rel = path.relative(frontendRoot, file).replace(/\\/g, '/')
-    violations.push(...auditI18nSourceFile(fs.readFileSync(file, 'utf8'), rel))
+    const source = fs.readFileSync(file, 'utf8')
+    nonLocaleSources.push(source)
+    violations.push(...auditI18nSourceFile(source, rel))
   }
+  violations.push(...checkUnusedCatalogKeys(en, nonLocaleSources))
 
   return violations
 }

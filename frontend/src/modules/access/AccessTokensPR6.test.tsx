@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { TooltipProvider } from '@gewuyou/gkit-ui'
 import { api } from '@/api/client'
 import { useUIStore } from '@/stores/uiStore'
 import { AccessControlPage } from './AccessControlPage'
@@ -81,11 +82,13 @@ describe('AccessControlPage PR 6 token allowed_repos and rotation', () => {
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
-      <MemoryRouter initialEntries={['/access?tab=tokens']}>
-        <QueryClientProvider client={client}>
-          <AccessControlPage />
-        </QueryClientProvider>
-      </MemoryRouter>,
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/access?tab=tokens']}>
+          <QueryClientProvider client={client}>
+            <AccessControlPage />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </TooltipProvider>,
     )
 
     // Renders allowed_repos badges on token row

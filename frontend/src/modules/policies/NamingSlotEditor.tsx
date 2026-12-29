@@ -8,7 +8,7 @@ import {
   type NamingSource,
   type NamingVariableSpec,
 } from '@/api/naming'
-import { Badge, Button, Input, Label, Tooltip } from '@gewuyou/gkit-ui'
+import { Badge, Button, Input, Label, Textarea, Tooltip } from '@gewuyou/gkit-ui'
 import type { getMessages, Locale } from '@/locales'
 import { getNamingErrorCopy, getNamingSlotCopy, getNamingVariableDesc } from '@/locales/namingPresentation'
 
@@ -124,14 +124,14 @@ export function NamingSlotEditor({
       <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{slotCopy.description}</p>
 
       {spec.allow_newlines ? (
-        <textarea
+        <Textarea
           id={inputId}
           rows={2}
           disabled={!canWrite}
           value={isSet ? value : ''}
           placeholder={inheritedValue ?? spec.default_template}
           onChange={(e) => onChange(e.target.value)}
-          className="flex w-full rounded-lg border border-[var(--app-border-control)] bg-[var(--app-surface)] px-3 py-2 font-mono text-xs text-[var(--app-fg)] placeholder:text-[var(--app-fg-faint)] shadow-2xs transition-colors focus-visible:outline-none focus-visible:border-[var(--app-primary)] focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] disabled:opacity-50"
+          className="font-mono text-xs"
         />
       ) : (
         <Input

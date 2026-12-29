@@ -216,6 +216,24 @@ func (e *Engine) recordPendingSerialMergeIntent(ctx context.Context, item *domai
 	return true
 }
 
+func rateLimitRetryDelay(err error) (time.Duration, bool) {
+	if !errors.Is(err, domain.ErrRateLimited) {
+		return 0, false
+	}
+	var rlErr *domain.RateLimitError
+	if errors.As(err, &rlErr) && rlErr.RetryAfter > 0 {
+		delay := rlErr.RetryAfter
+		if delay < 5*time.Second {
+			delay = 5 * time.Second
+		}
+		if delay > 5*time.Minute {
+			delay = 5 * time.Minute
+		}
+		return delay, true
+	}
+	return 30 * time.Second, true
+}
+
 func (e *Engine) handleSerialMergeError(
 	ctx context.Context,
 	owner, repo string,
@@ -226,6 +244,16 @@ func (e *Engine) handleSerialMergeError(
 	hadPendingAttempt bool,
 	err error,
 ) {
+	if delay, limited := rateLimitRetryDelay(err); limited {
+		e.logger.Warn("forge rate limited during serial merge; keeping PR queued and retrying after backoff",
+			"repo", item.RepoFullName, "pr", item.PRNumber, "retry_after", delay, "error", err)
+		item.MergeAttemptMethod = ""
+		setItemLastError(&item, fmt.Sprintf("Forge rate limited during merge; retrying in %s", delay.Round(time.Second)), "queue_err.raw_detail", rawDetailParams(err.Error()))
+		item.UpdatedAt = e.now()
+		_ = e.store.UpdateQueueItem(ctx, item)
+		e.scheduleDelayedWake(owner, repo, delay)
+		return
+	}
 	if errors.Is(err, domain.ErrMergeOutcomeUnknown) || hadPendingAttempt {
 		e.recordUnconfirmedMerge(ctx, &item, err.Error())
 		return
@@ -317,6 +345,7 @@ func (e *Engine) recordUnconfirmedMerge(ctx context.Context, item *domain.QueueI
 
 func (e *Engine) finishSerialMerge(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, item domain.QueueItem, mergeSHA string, kind domain.QueueEventKind) {
 	item.MergedByQueue = true
+	item.MergeCommitSHA = strings.TrimSpace(mergeSHA)
 	item.MergeAttemptMethod = ""
 	clearItemLastError(&item)
 	if !e.transitionLocalized(ctx, &item, domain.StateMerged, kind,

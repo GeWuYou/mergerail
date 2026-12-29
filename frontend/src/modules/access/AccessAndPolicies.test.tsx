@@ -268,12 +268,14 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
         }) as unknown as MediaQueryList,
     )
     render(
-      <MemoryRouter initialEntries={['/access?tab=sessions']}>
-        <QueryClientProvider client={client}>
-          <AccessControlPage />
-          <LocationProbe />
-        </QueryClientProvider>
-      </MemoryRouter>,
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/access?tab=sessions']}>
+          <QueryClientProvider client={client}>
+            <AccessControlPage />
+            <LocationProbe />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </TooltipProvider>,
     )
 
     const cliRow = await screen.findByTestId('session-row-fam-cli-1')

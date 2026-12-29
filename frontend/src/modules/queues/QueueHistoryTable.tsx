@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AppDataTable,
@@ -9,7 +8,6 @@ import {
   AppSelect,
   AppTableColumnSettings,
   EmptyState,
-  useDataTableSelection,
   type AppDataTableSort,
   type AppliedFilterChip,
   type DataTableRowKey,
@@ -24,7 +22,7 @@ import { getEjectCategoryMeta } from '@/lib/eventMeta'
 import { sortRowsByAccessor, useDebouncedValue } from '@/lib/tableExport'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
-import { useServerPageBounds } from '@/lib/useUrlPagination'
+import { useServerPageBounds, useUrlPagination } from '@/lib/useUrlPagination'
 import { cn, splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -56,6 +54,8 @@ const EJECT_CATEGORIES: readonly EjectCategory[] = [
   'other',
 ]
 
+const HISTORY_PAGE_SIZES = [10, 20, 50, 100] as const
+
 export function QueueHistoryTable({
   initialRepo = '',
   initialState = '',
@@ -67,7 +67,7 @@ export function QueueHistoryTable({
   const qc = useQueryClient()
   const { can } = useAuthCapabilities()
   const canOperate = can('queues.operate')
-  const [, setSearchParams] = useSearchParams()
+  const { page, pageSize, setPage, updateParams, buildPagination } = useUrlPagination(HISTORY_PAGE_SIZES, 20)
 
   const [repoFilter, setRepoFilter] = useState(initialRepo)
   const debouncedRepo = useDebouncedValue(repoFilter, 250)
@@ -86,27 +86,28 @@ export function QueueHistoryTable({
 
   const syncHistoryUrl = useCallback(
     (patch: Record<string, string>) => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev)
-          for (const [k, v] of Object.entries(patch)) {
-            if (v.trim()) next.set(k, v.trim())
-            else next.delete(k)
-          }
-          return next
-        },
-        { replace: true },
-      )
+      const normalized: Record<string, string | null> = { page: null }
+      for (const [k, v] of Object.entries(patch)) {
+        normalized[k] = v.trim() || null
+      }
+      updateParams(normalized)
     },
-    [setSearchParams],
+    [updateParams],
   )
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
   const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'completed', direction: 'desc' })
   const [selectedKeys, setSelectedKeys] = useState<DataTableRowKey[]>([])
-  const clearSelection = useCallback(() => setSelectedKeys([]), [])
+  const [selectedRows, setSelectedRows] = useState<readonly QueueHistoryItem[]>([])
+  const clearSelection = useCallback(() => {
+    setSelectedKeys([])
+    setSelectedRows([])
+  }, [])
   const tableSelection = useMemo(
-    () => ({ selectedKeys, onSelectionChange: setSelectedKeys, preserveOffPage: true }),
+    () => ({
+      selectedKeys,
+      onSelectionChange: setSelectedKeys,
+      onSelectedRowsChange: setSelectedRows,
+      preserveOffPage: true,
+    }),
     [selectedKeys],
   )
   const [retryTarget, setRetryTarget] = useState<QueueHistoryItem | null>(null)
@@ -189,8 +190,6 @@ export function QueueHistoryTable({
     [rawItems, sort],
   )
   const total = data?.total ?? 0
-  const selectionCtrl = useDataTableSelection(items, getHistoryRowKey, tableSelection)
-  const selectedRows = useMemo(() => selectionCtrl?.selectedRows ?? [], [selectionCtrl?.selectedRows])
   const selectedEjected = useMemo(() => selectedRows.filter((item) => item.state === 'EJECTED'), [selectedRows])
 
   const stateOptions = useMemo(
@@ -260,7 +259,7 @@ export function QueueHistoryTable({
       })
     }
     return chips
-  }, [categoryFilter, locale, repoFilter, stateFilter, stateOptions, syncHistoryUrl, t.events.repo, t.queues])
+  }, [categoryFilter, locale, repoFilter, setPage, stateFilter, stateOptions, syncHistoryUrl, t.events.repo, t.queues])
 
   const renderOutcomeBadges = useCallback(
     (item: QueueHistoryItem) => <QueueHistoryOutcomeBadges item={item} locale={locale} />,
@@ -327,7 +326,7 @@ export function QueueHistoryTable({
                 onExportCsv={() => exportRows('csv', items)}
                 onExportJson={() => exportRows('json', items)}
               />
-              <AppTableColumnSettings controller={columnSettings} hideBelow="lg" />
+              <AppTableColumnSettings controller={columnSettings} hideBelow="md" />
             </div>
           }
           appliedFilters={appliedFilters}
@@ -369,17 +368,7 @@ export function QueueHistoryTable({
               onRevert={setRevertTarget}
             />
           )}
-          pagination={{
-            mode: 'server',
-            page,
-            pageSize,
-            total,
-            onPageChange: setPage,
-            onPageSizeChange: (nextSize) => {
-              setPageSize(nextSize)
-              setPage(1)
-            },
-          }}
+          pagination={buildPagination(total)}
         />
       </div>
 

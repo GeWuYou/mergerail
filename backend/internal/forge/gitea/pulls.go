@@ -2,6 +2,7 @@ package gitea
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -53,6 +54,9 @@ func (c *Client) UpdatePullBranch(ctx context.Context, owner, repo string, numbe
 	if err == nil {
 		return nil
 	}
+	if errors.Is(err, domain.ErrRateLimited) {
+		return err
+	}
 	switch status {
 	case http.StatusConflict, http.StatusUnprocessableEntity:
 		return fmt.Errorf("%w: %s", domain.ErrMergeConflict, msg)
@@ -85,6 +89,9 @@ func (c *Client) MergePull(ctx context.Context, owner, repo string, number int, 
 	p := fmt.Sprintf("/repos/%s/%s/pulls/%d/merge", url.PathEscape(owner), url.PathEscape(repo), number)
 	status, msg, err := c.doRaw(ctx, http.MethodPost, p, payload, nil)
 	if err != nil {
+		if errors.Is(err, domain.ErrRateLimited) {
+			return "", err
+		}
 		if status == 0 || status == http.StatusRequestTimeout || status >= 500 {
 			return "", fmt.Errorf("%w: %w", domain.ErrMergeOutcomeUnknown, err)
 		}

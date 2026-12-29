@@ -11,7 +11,19 @@ interface AnsiSegment {
   className?: string
 }
 
-const ANSI_SGR_RE = new RegExp(`${String.fromCharCode(0x1b)}\\[([0-9;]*)m`, 'g')
+const ESC = String.fromCharCode(0x1b)
+const BEL = String.fromCharCode(0x07)
+const ANSI_OSC_RE = new RegExp(`${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)`, 'g')
+const ANSI_SGR_RE = new RegExp(`${ESC}\\[([0-9;]*)m`, 'g')
+const ANSI_NON_SGR_CSI_RE = new RegExp(`${ESC}\\[[0-9;?]*[ -/]*[A-LN-Za-ln-z@~]`, 'g')
+const ANSI_STRIP_ALL_RE = new RegExp(
+  `${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)|${ESC}\\[[0-9;?]*[ -/]*[@-~]|${ESC}[@-Z\\\\-_]`,
+  'g',
+)
+
+export function stripAnsi(raw: string): string {
+  return raw.replace(ANSI_STRIP_ALL_RE, '')
+}
 
 function mapSgrCodes(codes: number[], prev: { color?: string; bold?: boolean; dim?: boolean }) {
   const next = { ...prev }
@@ -48,15 +60,16 @@ function mapSgrCodes(codes: number[], prev: { color?: string; bold?: boolean; di
 }
 
 export function parseAnsiSegments(raw: string): AnsiSegment[] {
+  const cleaned = raw.replace(ANSI_OSC_RE, '').replace(ANSI_NON_SGR_CSI_RE, '')
   const segments: AnsiSegment[] = []
   let style: { color?: string; bold?: boolean; dim?: boolean } = {}
   let lastIdx = 0
   ANSI_SGR_RE.lastIndex = 0
   let match: RegExpExecArray | null
-  while ((match = ANSI_SGR_RE.exec(raw)) !== null) {
+  while ((match = ANSI_SGR_RE.exec(cleaned)) !== null) {
     if (match.index > lastIdx) {
       segments.push({
-        text: raw.slice(lastIdx, match.index),
+        text: cleaned.slice(lastIdx, match.index),
         className: cn(style.color, style.bold && 'font-semibold', style.dim && 'opacity-70') || undefined,
       })
     }
@@ -69,9 +82,9 @@ export function parseAnsiSegments(raw: string): AnsiSegment[] {
     style = mapSgrCodes(codes, style)
     lastIdx = ANSI_SGR_RE.lastIndex
   }
-  if (lastIdx < raw.length) {
+  if (lastIdx < cleaned.length) {
     segments.push({
-      text: raw.slice(lastIdx),
+      text: cleaned.slice(lastIdx),
       className: cn(style.color, style.bold && 'font-semibold', style.dim && 'opacity-70') || undefined,
     })
   }
@@ -96,6 +109,7 @@ export function AnsiLogViewer({
   })
 
   const rawText = job.log_tail?.trim() ?? ''
+  const plainText = useMemo(() => (rawText ? stripAnsi(rawText) : ''), [rawText])
   const segments = useMemo(() => (rawText ? parseAnsiSegments(rawText) : []), [rawText])
   const copied = copiedKey === String(job.id)
 
@@ -124,7 +138,7 @@ export function AnsiLogViewer({
               variant="ghost"
               size="iconSm"
               aria-label={t.p1.queues.ansiCopy}
-              onClick={() => void copy(String(job.id), rawText)}
+              onClick={() => void copy(String(job.id), plainText)}
             >
               {copied ? <Check className="h-3.5 w-3.5 text-[var(--app-success)]" /> : <Copy className="h-3.5 w-3.5" />}
             </Button>

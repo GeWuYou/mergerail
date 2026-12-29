@@ -234,6 +234,12 @@ type WALCheckpointer interface {
 	CheckpointWAL(ctx context.Context) error
 }
 
+// BatchStateTransactioner is optionally implemented by Store adapters to atomically persist
+// a batch state transition together with its member queue items in a single transaction.
+type BatchStateTransactioner interface {
+	CommitBatchAndItems(ctx context.Context, batch domain.QueueBatch, items []domain.QueueItem) error
+}
+
 // DBSizeCapResult summarizes a database size-cap enforcement pass.
 type DBSizeCapResult struct {
 	TotalBytesBefore     int64

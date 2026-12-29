@@ -11,6 +11,7 @@ import {
   Label,
   SettingSwitchList,
 } from '@gewuyou/gkit-ui'
+import { NumericInput } from '@/components/ui/NumericInput'
 import { cn } from '@/lib/utils'
 import type { getMessages } from '@/locales'
 import { GlobalPolicyHygieneFields } from './GlobalPolicyHygieneFields'
@@ -120,14 +121,13 @@ export function GlobalPolicyAdvancedSection({
             <Label htmlFor="policy-runner-backpressure-threshold">
               {t.policies.runnerBackpressureWaitingThreshold}
             </Label>
-            <Input
+            <NumericInput
               id="policy-runner-backpressure-threshold"
-              type="number"
               min={1}
               max={200}
               disabled={!canWritePolicies}
               value={form.runner_backpressure_waiting_threshold ?? 4}
-              onChange={(e) => onChangeForm({ ...form, runner_backpressure_waiting_threshold: Number(e.target.value) })}
+              onValueChange={(v) => onChangeForm({ ...form, runner_backpressure_waiting_threshold: v })}
             />
             <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.runnerBackpressureWaitingThresholdHint}</p>
           </div>
@@ -136,39 +136,36 @@ export function GlobalPolicyAdvancedSection({
         <div className="grid grid-cols-1 @md/card:grid-cols-2 @4xl/card:grid-cols-4 gap-4 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="policy-ci-queue-wait-timeout">{t.policies.ciQueueWaitTimeoutMin}</Label>
-            <Input
+            <NumericInput
               id="policy-ci-queue-wait-timeout"
-              type="number"
               min={0}
               max={1440}
               disabled={!canWritePolicies}
               value={form.ci_queue_wait_timeout_min ?? 0}
-              onChange={(e) => onChangeForm({ ...form, ci_queue_wait_timeout_min: Number(e.target.value) })}
+              onValueChange={(v) => onChangeForm({ ...form, ci_queue_wait_timeout_min: v })}
             />
             <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.ciQueueWaitTimeoutMinHint}</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="policy-ci-flaky-retry-max">{t.policies.ciFlakyRetryMax}</Label>
-            <Input
+            <NumericInput
               id="policy-ci-flaky-retry-max"
-              type="number"
               min={0}
               max={3}
               disabled={!canWritePolicies}
               value={form.ci_flaky_retry_max ?? 0}
-              onChange={(e) => onChangeForm({ ...form, ci_flaky_retry_max: Number(e.target.value) })}
+              onValueChange={(v) => onChangeForm({ ...form, ci_flaky_retry_max: v })}
             />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="policy-ci-flaky-retry-max-jobs">{t.policies.ciFlakyRetryMaxFailedJobs}</Label>
-            <Input
+            <NumericInput
               id="policy-ci-flaky-retry-max-jobs"
-              type="number"
               min={1}
               max={5}
               disabled={!canWritePolicies}
               value={form.ci_flaky_retry_max_failed_jobs ?? 2}
-              onChange={(e) => onChangeForm({ ...form, ci_flaky_retry_max_failed_jobs: Number(e.target.value) })}
+              onValueChange={(v) => onChangeForm({ ...form, ci_flaky_retry_max_failed_jobs: v })}
             />
           </div>
           <div className="space-y-1.5">
@@ -214,14 +211,13 @@ export function GlobalPolicyAdvancedSection({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="policy-max-push-retries">{t.policies.maxActivePushRetries}</Label>
-            <Input
+            <NumericInput
               id="policy-max-push-retries"
-              type="number"
               min={0}
               max={20}
               disabled={!canWritePolicies}
               value={form.max_active_push_retries}
-              onChange={(e) => onChangeForm({ ...form, max_active_push_retries: Number(e.target.value) })}
+              onValueChange={(v) => onChangeForm({ ...form, max_active_push_retries: v })}
             />
           </div>
         </div>

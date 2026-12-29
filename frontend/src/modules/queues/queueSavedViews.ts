@@ -16,6 +16,10 @@ export interface CustomQueueSavedView {
 
 export const QUEUE_SAVED_VIEWS_STORAGE_KEY = 'mergerail.queue-saved-views.v1'
 
+export function isItemLevelQueueView(viewId: BuiltInQueueViewId): boolean {
+  return viewId === 'held' || viewId === 'blocked_deps' || viewId === 'urgent'
+}
+
 export function isBuiltInQueueView(value: string | null): value is BuiltInQueueViewId {
   return value !== null && (BUILT_IN_QUEUE_VIEWS as readonly string[]).includes(value)
 }

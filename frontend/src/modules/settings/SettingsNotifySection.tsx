@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AppCheckbox, Badge, Button, DomainCard, Input, Label } from '@gewuyou/gkit-ui'
+import { AppCheckbox, Badge, Button, ConfirmDialog, DomainCard, Input, Label } from '@gewuyou/gkit-ui'
 import { AlertTriangle, ArrowRightLeft, Send } from 'lucide-react'
 import {
   api,
@@ -50,6 +51,7 @@ export function SettingsNotifySection({
   const t = getMessages(locale)
   const showToast = useUIStore((s) => s.showToast)
   const qc = useQueryClient()
+  const [confirmNoSecretMigrate, setConfirmNoSecretMigrate] = useState(false)
 
   const migrateMut = useMutation({
     mutationFn: async () => {
@@ -59,7 +61,7 @@ export function SettingsNotifySection({
         form.notify_events && form.notify_events.length > 0 ? form.notify_events : ['pr_ejected', 'batch_fallback']
       ) as NotificationEventType[]
       return api.createNotificationChannel({
-        name: 'Migrated Legacy Webhook',
+        name: t.p1.settings.legacyNotifyDefaultName,
         kind: 'generic_webhook',
         enabled: true,
         target_url: url,
@@ -68,10 +70,12 @@ export function SettingsNotifySection({
       })
     },
     onSuccess: () => {
+      setConfirmNoSecretMigrate(false)
       showToast('success', t.p1.settings.legacyNotifyMigratedToast)
       void qc.invalidateQueries({ queryKey: ['notification-channels'] })
     },
     onError: (err: Error) => {
+      setConfirmNoSecretMigrate(false)
       if (err.message === 'missing_url') {
         showToast('error', t.p1.settings.legacyNotifyNeedUrl)
         return
@@ -79,6 +83,14 @@ export function SettingsNotifySection({
       showToast('error', resolveApiErrorMessage(err, t.apiErrors))
     },
   })
+
+  function handleMigrateClick() {
+    if (secretConfigured && !secretInput.trim()) {
+      setConfirmNoSecretMigrate(true)
+      return
+    }
+    migrateMut.mutate()
+  }
 
   return (
     <DomainCard
@@ -113,7 +125,7 @@ export function SettingsNotifySection({
             variant="outline"
             data-testid="migrate-legacy-notify-btn"
             disabled={migrateMut.isPending || !form.notify_webhook_url.trim()}
-            onClick={() => migrateMut.mutate()}
+            onClick={handleMigrateClick}
             className="shrink-0 bg-[var(--app-surface)]"
           >
             <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -208,6 +220,18 @@ export function SettingsNotifySection({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmNoSecretMigrate}
+        onOpenChange={(open) => !open && !migrateMut.isPending && setConfirmNoSecretMigrate(false)}
+        title={t.p1.settings.legacyNotifySecretWarnTitle}
+        description={t.p1.settings.legacyNotifySecretWarnDesc}
+        confirmLabel={t.p1.settings.legacyNotifySecretWarnConfirm}
+        cancelLabel={t.status.cancel}
+        danger
+        loading={migrateMut.isPending}
+        onConfirm={() => migrateMut.mutate()}
+      />
     </DomainCard>
   )
 }

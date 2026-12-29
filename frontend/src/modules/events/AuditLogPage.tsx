@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   AppAdaptiveFilterToolbar,
@@ -10,7 +10,6 @@ import {
   EmptyState,
   PageHeader,
   Tooltip,
-  useDataTableSelection,
   type AdaptiveFilterField,
   type AppDataTableSort,
   type DataTableColumn,
@@ -47,9 +46,18 @@ export function AuditLogPage() {
   const [expandedKeys, setExpandedKeys] = useState<(string | number)[]>([])
   const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'time', direction: 'desc' })
   const [selectedKeys, setSelectedKeys] = useState<DataTableRowKey[]>([])
-  const clearSelection = useCallback(() => setSelectedKeys([]), [])
+  const [selectedRows, setSelectedRows] = useState<readonly AuditEvent[]>([])
+  const clearSelection = useCallback(() => {
+    setSelectedKeys([])
+    setSelectedRows([])
+  }, [])
   const tableSelection = useMemo(
-    () => ({ selectedKeys, onSelectionChange: setSelectedKeys, preserveOffPage: true }),
+    () => ({
+      selectedKeys,
+      onSelectionChange: setSelectedKeys,
+      onSelectedRowsChange: setSelectedRows,
+      preserveOffPage: true,
+    }),
     [selectedKeys],
   )
   const expandedKeySet = useMemo(() => new Set(expandedKeys), [expandedKeys])
@@ -63,6 +71,7 @@ export function AuditLogPage() {
 
   const repoFilter = searchParams.get('repo') ?? ''
   const [repoInput, setRepoInput] = useState(repoFilter)
+  useEffect(() => setRepoInput(repoFilter), [repoFilter])
   const debouncedRepo = useDebouncedValue(repoInput, 200)
   const kindFilter = searchParams.get('kind') ?? ''
   const prParam = searchParams.get('pr') ?? ''
@@ -100,7 +109,6 @@ export function AuditLogPage() {
     [data?.events, sort],
   )
   const total = data?.total ?? events.length
-  const selectedRows = useDataTableSelection(events, getEventRowKey, tableSelection)?.selectedRows ?? []
 
   const kindOptions = useMemo(
     () => [
@@ -296,7 +304,7 @@ export function AuditLogPage() {
                   onExportCsv={() => exportEvents('csv', events)}
                   onExportJson={() => exportEvents('json', events)}
                 />
-                <AppTableColumnSettings controller={columnSettings} hideBelow="lg" />
+                <AppTableColumnSettings controller={columnSettings} hideBelow="md" />
               </div>
             }
             onResetAll={() => {

@@ -1,4 +1,5 @@
-import { useNavigate } from 'react-router-dom'
+import { useCallback } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { ChevronDown, Fingerprint, KeyRound, Laptop, LogOut, Shield } from 'lucide-react'
 import {
   AppAvatar,
@@ -9,6 +10,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  useUnsavedChanges,
 } from '@gewuyou/gkit-ui'
 import type { UserProfile, UserRole } from '@/api/client'
 import { getMessages } from '@/locales'
@@ -34,7 +36,24 @@ export function getUserInitials(displayName?: string | null, username?: string |
 export function UserAccountMenu({ user, onLogout }: UserAccountMenuProps) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
+  const location = useLocation()
   const navigate = useNavigate()
+  const { hasUnsavedChanges, confirmNavigation } = useUnsavedChanges()
+
+  const navigateGuarded = useCallback(
+    (to: string) => {
+      const current = `${location.pathname}${location.search}`
+      if (to === current) return
+      if (!hasUnsavedChanges) {
+        navigate(to)
+        return
+      }
+      void confirmNavigation().then((ok) => {
+        if (ok) navigate(to)
+      })
+    },
+    [confirmNavigation, hasUnsavedChanges, location.pathname, location.search, navigate],
+  )
 
   const displayName = (user?.display_name || user?.username || t.access.roleAdmin).trim()
   const username = user?.username || 'admin'
@@ -93,19 +112,19 @@ export function UserAccountMenu({ user, onLogout }: UserAccountMenuProps) {
 
         <DropdownMenuSeparator />
 
-        <DropdownMenuItem onSelect={() => navigate('/access')}>
+        <DropdownMenuItem onSelect={() => navigateGuarded('/access')}>
           <Shield className="h-4 w-4 text-[var(--app-fg-muted)] shrink-0" />
           <span className="truncate">{t.nav.access}</span>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => navigate('/access?tab=sessions')}>
+        <DropdownMenuItem onSelect={() => navigateGuarded('/access?tab=sessions')}>
           <Laptop className="h-4 w-4 text-[var(--app-fg-muted)] shrink-0" />
           <span className="truncate">{t.access.tabSessions}</span>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => navigate('/access?tab=passkeys')}>
+        <DropdownMenuItem onSelect={() => navigateGuarded('/access?tab=passkeys')}>
           <Fingerprint className="h-4 w-4 text-[var(--app-fg-muted)] shrink-0" />
           <span className="truncate">{t.access.tabPasskeys}</span>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => navigate('/access?tab=tokens')}>
+        <DropdownMenuItem onSelect={() => navigateGuarded('/access?tab=tokens')}>
           <KeyRound className="h-4 w-4 text-[var(--app-fg-muted)] shrink-0" />
           <span className="truncate">{t.access.tabTokens}</span>
         </DropdownMenuItem>

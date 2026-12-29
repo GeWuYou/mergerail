@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -130,6 +132,44 @@ func (h *Handler) ReplayDelivery(ctx context.Context, delivery domain.WebhookDel
 		"repo", parsed.RepoName,
 	)
 	return nil
+}
+
+func (h *Handler) acceptAndNotifyWebhook(
+	c *gin.Context,
+	deliveryID, event string,
+	parsed ParsedWebhook,
+	body []byte,
+	startedAt time.Time,
+) {
+	if h.notifier != nil {
+		h.notifier.NotifyRepo(parsed.Owner, parsed.Repo)
+	}
+	h.logger.Info("webhook accepted",
+		"provider", parsed.Provider, "event", event, "event_type", parsed.EventType,
+		"action", parsed.Action, "repo", parsed.RepoName,
+	)
+	storedPayload := ""
+	if shouldPersistAcceptedPayload(event, parsed.EventType) {
+		storedPayload = redactAndBoundPayload(body)
+	}
+	h.recordDelivery(deliveryRecordMeta{
+		deliveryID: deliveryID, event: event, eventType: parsed.EventType, action: parsed.Action, repo: parsed.RepoName,
+		outcome: "accepted", httpStatus: http.StatusAccepted, startedAt: startedAt,
+		message: "reconciliation queued", payloadJSON: storedPayload,
+	})
+	c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation queued"})
+}
+
+func shouldPersistAcceptedPayload(event, eventType string) bool {
+	switch strings.ToLower(strings.TrimSpace(event)) {
+	case "status", "check_run", "check_suite", "workflow_run", "pipeline", "push":
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(eventType)) {
+	case "status", "check_run", "check_suite", "workflow_run", "pipeline", "push":
+		return false
+	}
+	return true
 }
 
 func redactAndBoundPayload(raw []byte) string {

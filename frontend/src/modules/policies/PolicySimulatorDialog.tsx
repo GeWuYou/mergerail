@@ -15,8 +15,8 @@ import {
   Input,
   Label,
   Switch,
-  Textarea,
 } from '@gewuyou/gkit-ui'
+import { AppCodeEditor } from '@gewuyou/gkit-ui/editor'
 import { AlertTriangle, CheckCircle2, Layers, Play, ShieldAlert, Snowflake } from 'lucide-react'
 import {
   api,
@@ -93,17 +93,35 @@ export function PolicySimulatorDialog({
   }, [reposData?.repos, selectedRepo])
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      setResult(null)
+      setBaselineResult(null)
+      return
+    }
     if (initialRepo) {
       setSelectedRepo(initialRepo)
-    } else if (!selectedRepo && repoOptions.length > 0) {
-      setSelectedRepo(repoOptions[0].value)
+      setResult(null)
+      setBaselineResult(null)
     }
     if (initialDraftOverride) {
       setDiffEnabled(true)
       setDraftJson(JSON.stringify(initialDraftOverride, null, 2))
+    } else {
+      setDiffEnabled(false)
+      setDraftJson('')
     }
-  }, [open, initialRepo, initialDraftOverride, selectedRepo, repoOptions])
+  }, [open, initialRepo, initialDraftOverride])
+
+  useEffect(() => {
+    if (!open || initialRepo || repoOptions.length === 0) return
+    setSelectedRepo((prev) => prev || repoOptions[0].value)
+  }, [open, initialRepo, repoOptions])
+
+  function handleSelectRepo(nextRepo: string) {
+    setSelectedRepo(nextRepo)
+    setResult(null)
+    setBaselineResult(null)
+  }
 
   const simulateMut = useMutation({
     mutationFn: async () => {
@@ -212,14 +230,14 @@ export function PolicySimulatorDialog({
                   layout="field"
                   value={selectedRepo}
                   ariaLabel={t.policies.simulateRepoLabel}
-                  onValueChange={setSelectedRepo}
+                  onValueChange={handleSelectRepo}
                   options={repoOptions}
                 />
               ) : (
                 <Input
                   id="sim-repo-input"
                   value={selectedRepo}
-                  onChange={(e) => setSelectedRepo(e.target.value)}
+                  onChange={(e) => handleSelectRepo(e.target.value)}
                   placeholder={t.policies.simulateRepoPlaceholder}
                   required
                 />
@@ -257,13 +275,15 @@ export function PolicySimulatorDialog({
                 <Label htmlFor="sim-draft-json" className="text-xs">
                   {t.p1.policies.draftJsonLabel}
                 </Label>
-                <Textarea
+                <AppCodeEditor
                   id="sim-draft-json"
-                  rows={4}
+                  language="json"
+                  minRows={5}
+                  maxHeight={180}
                   value={draftJson}
-                  onChange={(e) => setDraftJson(e.target.value)}
+                  onChange={setDraftJson}
+                  ariaLabel={t.p1.policies.draftJsonLabel}
                   placeholder='{"repo_full_name":"acme/app","paused":false,"batch_enabled":true}'
-                  className="font-mono text-xs"
                 />
               </div>
             )}

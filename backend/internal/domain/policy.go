@@ -7,8 +7,13 @@ import (
 	"time"
 )
 
-// PriorityUrgent is the maximum priority weight considered urgent (e.g. priority/urgent=0, manual promote=-10).
+// PriorityUrgent is the maximum priority weight considered urgent (e.g. priority/urgent=0).
 const PriorityUrgent = 0
+
+// PriorityManualPromote is the priority weight assigned by ManualPromote.
+// It stays strictly above PriorityUrgent so manual promotion moves a PR to the front of
+// the waiting queue without accidentally triggering urgent preemption of an active batch.
+const PriorityManualPromote = 1
 
 // DefaultPriorityWeight is assigned to PRs without an explicit priority label or author rule.
 const DefaultPriorityWeight = 50

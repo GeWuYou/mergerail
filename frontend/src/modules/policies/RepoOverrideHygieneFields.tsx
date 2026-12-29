@@ -55,7 +55,7 @@ export function RepoOverrideHygieneFields({
           options={triOptions}
         />
       </div>
-      <div className="space-y-1.5 @md/card:col-span-2">
+      <div className="space-y-1.5 sm:col-span-2">
         <Label htmlFor="ov-bot-authors">{t.policies.overrideBotAuthors}</Label>
         <Input
           id="ov-bot-authors"
@@ -64,7 +64,7 @@ export function RepoOverrideHygieneFields({
           onChange={(e) => onChangeBotAuthors(e.target.value)}
         />
       </div>
-      <div className="space-y-1.5 @md/card:col-span-2" data-testid="ov-author-priority-weights-editor">
+      <div className="space-y-1.5 sm:col-span-2" data-testid="ov-author-priority-weights-editor">
         <Label>{t.policies.overrideAuthorPriorityWeights}</Label>
         <AuthorPriorityWeightsEditor
           value={authorPriorityWeights}

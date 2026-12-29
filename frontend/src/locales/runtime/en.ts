@@ -160,4 +160,66 @@ export const RUNTIME_MESSAGES_EN = {
   'queue_err.merge_write_pending_candidate_readback': 'Merge write pending candidate PR readback',
   'queue_err.merge_write_pending_readback': 'Merge write pending PR readback',
   'queue_err.raw_detail': '{detail}',
+
+  // Diagnostic recommendations (rec.*)
+  'rec.api_token_expiring.title': 'Service API token(s) expiring within 14 days',
+  'rec.api_token_expiring.message': '{count} active API token(s) expire within {days} day(s): {tokens}.',
+  'rec.api_token_expiring.action':
+    'Rotate expiring API tokens from an interactive browser session in the Access settings console before expiration.',
+  'rec.batch_disabled_on_compatible_repo.title': 'Speculative batching is disabled on a compatible repository',
+  'rec.batch_disabled_on_compatible_repo.message':
+    '{repo} satisfies all speculative batch prerequisites (FF-only, manual merge, autodetect) while batch_enabled=false.',
+  'rec.batch_disabled_on_compatible_repo.action':
+    'Enable speculative batching via `mergerail policy set --batch-enabled true --batch-max-size 3 --batch-min-wait 45` to coalesce bursts into single CI runs.',
+  'rec.batch_zero_hits.title': 'Speculative batching is enabled with zero merged batches',
+  'rec.batch_zero_hits.message':
+    '{merged} PR(s) merged in window {window} while batches_merged=0; PRs are arriving serially or at depth <= 2 outside batch_min_wait_sec ({wait_sec}s).',
+  'rec.batch_zero_hits.action':
+    'Increase `batch_min_wait_sec` (e.g. 45s) for rapid bursts, or enable speculative pipelining (`merge_method=fast-forward-only`, `speculative_depth=2`) when your runner pool has spare capacity.',
+  'rec.dry_run_global.title': 'Global dry-run mode is active',
+  'rec.dry_run_global.message':
+    'Merge queue is running in dry-run mode; branches are not updated and pull requests are not merged automatically.',
+  'rec.dry_run_global.action':
+    'Set global dry_run=false via `mergerail policy set --dry-run false` once verification is complete.',
+  'rec.dry_run_repo.title': 'Repository dry-run override is active',
+  'rec.dry_run_repo.message': '{repo} has dry_run=true in its repository override; PRs will not be merged.',
+  'rec.dry_run_repo.action': 'Disable dry-run override for {repo} when ready for automated merges.',
+  'rec.external_bypass_detected.title': 'Pull requests are bypassing the merge queue',
+  'rec.external_bypass_detected.message':
+    '{external} PR(s) were merged externally vs {queue} merged by queue (automation rate {rate}%).',
+  'rec.external_bypass_detected.action':
+    'Route PR merges through the merge queue (prefer auto_ready mode and block admin merge override on protected branches).',
+  'rec.missing_branch_protection.title': 'Default branch lacks branch protection',
+  'rec.missing_branch_protection.message':
+    '{repo} ({branch}) has no matching branch protection rule; required status checks and outdated-branch blocking cannot be enforced.',
+  'rec.missing_branch_protection.action':
+    'Configure a branch protection rule for {branch} on {repo} with status checks and BlockOnOutdatedBranch enabled.',
+  'rec.outdated_branch_not_blocked.title': 'Branch protection does not block outdated PR branches',
+  'rec.outdated_branch_not_blocked.message':
+    '{repo} ({branch}) allows merging stale PRs without rebasing/updating onto the latest base commit.',
+  'rec.outdated_branch_not_blocked.action': "Enable block_on_outdated_branch on {repo}'s branch protection rule.",
+  'rec.queued_pr_ci_cancellation_disabled.title': 'Preempted queued PR CI cancellation is disabled',
+  'rec.queued_pr_ci_cancellation_disabled.message':
+    'Waiting PRs continue consuming CI runner slots while an active head or batch is already testing on the same base branch.',
+  'rec.queued_pr_ci_cancellation_disabled.action':
+    'Enable `cancel_queued_pr_ci` via `mergerail policy set --cancel-queued-pr-ci true` to prioritize active queue verification.',
+  'rec.runner_queue_backlog_high.title': 'High Forge Actions waiting job backlog',
+  'rec.runner_queue_backlog_high.message':
+    '{waiting} Actions job(s) are waiting for runners (oldest wait {max_wait}s, {running} running).',
+  'rec.runner_queue_backlog_high.action_disabled':
+    'Enable adaptive runner backpressure via `mergerail policy set --runner-backpressure-enabled true` so speculative slots do not starve the head PR.',
+  'rec.runner_queue_backlog_high.action_enabled':
+    'Inspect waiting job pressure via `mergerail runners list`, scale runner capacity, or tune `runner_backpressure_waiting_threshold`.',
+  'rec.runners_all_offline.title': 'All registered Forge Actions runners are offline',
+  'rec.runners_all_offline.message':
+    '{offline} registered runner(s) are offline ({stale} stale >24h) and 0 are online.',
+  'rec.runners_all_offline.action': 'Check runner host services and inspect live status with `mergerail runners list`.',
+  'rec.runners_stale_offline.title': 'Stale offline Forge runners detected',
+  'rec.runners_stale_offline.message': '{stale} registered runner(s) have been offline for more than 24 hours.',
+  'rec.runners_stale_offline.action':
+    'Inspect stale runners via `mergerail runners list` and prune decommissioned runner registrations on your Forge.',
+  'rec.webhook_signature_failures.title': 'Webhook HMAC signature failures detected',
+  'rec.webhook_signature_failures.message': '{count} webhook delivery(ies) failed HMAC verification in the last 24h.',
+  'rec.webhook_signature_failures.action':
+    'Verify that your forge webhook secret matches MERGERAIL_WEBHOOK_SECRET on the MergeRail server.',
 } as const satisfies Record<string, string>

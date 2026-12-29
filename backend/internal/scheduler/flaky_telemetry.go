@@ -306,11 +306,11 @@ func evalRequiredStatusContexts(
 			}
 			continue
 		}
+		if isQuarantinedCheck(eff, reqCtx, st.Context, now) {
+			continue
+		}
 		res.matched = append(res.matched, st)
 		if isFailureStatus(st.Status) {
-			if isQuarantinedCheck(eff, reqCtx, st.Context, now) {
-				continue
-			}
 			ev := CheckEvaluation{
 				Outcome:    ChecksFailed,
 				Summary:    fmt.Sprintf("Required check %q failed (%s)", reqCtx, st.Status),
@@ -358,6 +358,17 @@ func isQuarantinedCheck(eff domain.EffectivePolicy, checkName, statusContext str
 		return false
 	}
 	return eff.IsCheckQuarantined(checkName, now) || (statusContext != "" && eff.IsCheckQuarantined(statusContext, now))
+}
+
+func isQuarantinedActionRun(eff domain.EffectivePolicy, r forge.ActionRun, now time.Time) bool {
+	if len(eff.QuarantinedChecks) == 0 {
+		return false
+	}
+	if r.Path != "" && eff.IsCheckQuarantined(r.Path, now) {
+		return true
+	}
+	wf := workflowKey(r)
+	return wf != "" && eff.IsCheckQuarantined(wf, now)
 }
 
 func (e *Engine) recordPassedRunTelemetry(
