@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"net/url"
@@ -44,9 +45,31 @@ func (b *ExecBuilder) authUsername() string {
 	return user
 }
 
-func (b *ExecBuilder) gitBasicAuthHeader() string {
-	basic := base64.StdEncoding.EncodeToString([]byte(b.authUsername() + ":" + b.token))
-	return "Authorization: Basic " + basic
+// WithTokenProvider attaches a dynamic token source (such as a GitHub App installation token provider)
+// resolved per authenticated Git command, falling back to the static token when nil.
+func (b *ExecBuilder) WithTokenProvider(fn func(context.Context) (string, error)) *ExecBuilder {
+	if b == nil {
+		return nil
+	}
+	b.tokenProvider = fn
+	return b
+}
+
+func (b *ExecBuilder) gitBasicAuthHeader(ctx context.Context) (string, bool, error) {
+	tok := b.token
+	if b.tokenProvider != nil {
+		resolved, err := b.tokenProvider(ctx)
+		if err != nil {
+			return "", false, err
+		}
+		tok = resolved
+	}
+	tok = strings.TrimSpace(tok)
+	if tok == "" {
+		return "", false, nil
+	}
+	basic := base64.StdEncoding.EncodeToString([]byte(b.authUsername() + ":" + tok))
+	return "Authorization: Basic " + basic, true, nil
 }
 
 func normalizeGitBaseURL(rawURL string) string {

@@ -165,7 +165,7 @@ Open `http://127.0.0.1:8090`, sign in with `MERGERAIL_ADMIN_TOKEN`, inspect your
 
 Create **one System Webhook** in Gitea Site Administration (`Site Admin → System Webhooks → Add Webhook`):
 
-- **Target URL**: `http://mergerail:8090/webhook/gitea` (or your reverse-proxy HTTPS URL)
+- **Target URL**: `http://mergerail:8090/webhook` (or your reverse-proxy HTTPS URL)
 - **Secret**: `MERGERAIL_WEBHOOK_SECRET`
 - **Events**: `Pull Request`, `Pull Request Label`, `Pull Request Sync`, `Push`, `Status` / `Workflow Run`
 

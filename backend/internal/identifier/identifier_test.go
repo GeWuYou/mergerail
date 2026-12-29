@@ -86,3 +86,17 @@ func TestNewV7AtOrdersByTimestampAndSequence(t *testing.T) {
 		t.Fatalf("expected monotonic UUIDv7 order a < b < c, got %q, %q, %q", a, b, c)
 	}
 }
+
+func TestNewTraceHexGeneratesUniformNonZeroHex(t *testing.T) {
+	traceID, err := NewTraceHex(16)
+	if err != nil || len(traceID) != 32 || traceID == strings.Repeat("0", 32) {
+		t.Fatalf("unexpected 16-byte trace ID: %q err=%v", traceID, err)
+	}
+	spanID, err := NewTraceHex(8)
+	if err != nil || len(spanID) != 16 || spanID == strings.Repeat("0", 16) {
+		t.Fatalf("unexpected 8-byte span ID: %q err=%v", spanID, err)
+	}
+	if _, err := newTraceHex(16, failingReader{err: errors.New("boom")}); err == nil {
+		t.Fatal("expected entropy failure to propagate")
+	}
+}

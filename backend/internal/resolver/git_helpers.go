@@ -16,6 +16,7 @@ import (
 type gitExecConfig struct {
 	GitBin          string
 	Token           string
+	TokenProvider   func(context.Context) (string, error)
 	GitAuthUsername string
 	BaseURL         string
 	RemoteURLFunc   func(repoFullName string) string
@@ -40,9 +41,19 @@ func (g gitExecConfig) runGitRaw(ctx context.Context, dir string, withAuth bool,
 	cmd := exec.CommandContext(ctx, defaultStr(g.GitBin, "git"), fullArgs...) //nolint:gosec // G204: invokes configured git binary with explicit argv (no shell)
 	cmd.Dir = dir
 	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	if withAuth && strings.TrimSpace(g.Token) != "" {
-		basic := base64.StdEncoding.EncodeToString([]byte(defaultStr(g.GitAuthUsername, defaultGitAuthUsername) + ":" + strings.TrimSpace(g.Token)))
-		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic "+basic)
+	if withAuth {
+		tok := g.Token
+		if g.TokenProvider != nil {
+			resolved, err := g.TokenProvider(ctx)
+			if err != nil {
+				return "", fmt.Errorf("resolve resolver git auth token: %w", err)
+			}
+			tok = resolved
+		}
+		if tok = strings.TrimSpace(tok); tok != "" {
+			basic := base64.StdEncoding.EncodeToString([]byte(defaultStr(g.GitAuthUsername, defaultGitAuthUsername) + ":" + tok))
+			env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic "+basic)
+		}
 	}
 	cmd.Env = env
 	var buf bytes.Buffer

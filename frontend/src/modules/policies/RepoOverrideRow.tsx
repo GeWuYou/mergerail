@@ -1,6 +1,7 @@
 import { Pencil, Trash2 } from 'lucide-react'
 import type { RepoOverride } from '@/api/client'
-import { Badge, Button } from '@gewuyou/gkit-ui'
+import { Badge, Button, ConfirmDialog } from '@gewuyou/gkit-ui'
+import { splitRepoPath } from '@/lib/utils'
 import type { getMessages } from '@/locales'
 import { countNamingOverrides, formatMergeMethodLabel } from './policyHelpers'
 
@@ -17,7 +18,7 @@ export function RepoOverrideRow({
   onEdit: (ov: RepoOverride) => void
   onDelete: (target: { owner: string; repo: string }) => void
 }) {
-  const [owner, repo] = ov.repo_full_name.split('/')
+  const parsedRepo = splitRepoPath(ov.repo_full_name)
   const renderMergeMethodLabel = (method: string) => formatMergeMethodLabel(method, t.policies)
 
   return (
@@ -194,12 +195,78 @@ export function RepoOverrideRow({
             variant="danger"
             className="h-9 w-9 sm:h-8 sm:w-8"
             aria-label={`${t.policies.delete} ${ov.repo_full_name}`}
-            onClick={() => onDelete({ owner, repo })}
+            onClick={() => parsedRepo && onDelete(parsedRepo)}
           >
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
         </div>
       )}
     </div>
+  )
+}
+
+export interface PendingBulkPauseOverrides {
+  rows: readonly RepoOverride[]
+  paused: boolean
+}
+
+export function RepoOverridesConfirmDialogs({
+  t,
+  deleteTarget,
+  deleting,
+  onCloseDelete,
+  onConfirmDelete,
+  pendingBulkPause,
+  bulkPending,
+  onCloseBulkPause,
+  onConfirmBulkPause,
+}: {
+  t: ReturnType<typeof getMessages>
+  deleteTarget: { owner: string; repo: string } | null
+  deleting: boolean
+  onCloseDelete: () => void
+  onConfirmDelete: (target: { owner: string; repo: string }) => void
+  pendingBulkPause: PendingBulkPauseOverrides | null
+  bulkPending: boolean
+  onCloseBulkPause: () => void
+  onConfirmBulkPause: (bulk: PendingBulkPauseOverrides) => void
+}) {
+  return (
+    <>
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && onCloseDelete()}
+        title={t.policies.deleteOverrideConfirmTitle}
+        description={
+          deleteTarget
+            ? `${deleteTarget.owner}/${deleteTarget.repo} — ${t.policies.deleteOverrideConfirmDesc}`
+            : t.policies.deleteOverrideConfirmDesc
+        }
+        confirmLabel={t.policies.delete}
+        cancelLabel={t.status.cancel}
+        danger
+        loading={deleting}
+        onConfirm={() => deleteTarget && onConfirmDelete(deleteTarget)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingBulkPause)}
+        onOpenChange={(open) => !open && onCloseBulkPause()}
+        title={pendingBulkPause?.paused ? t.p1.bulkPauseOverridesConfirmTitle : t.p1.bulkResumeOverridesConfirmTitle}
+        description={
+          pendingBulkPause
+            ? (pendingBulkPause.paused
+                ? t.p1.bulkPauseOverridesConfirmDesc
+                : t.p1.bulkResumeOverridesConfirmDesc
+              ).replace('{count}', String(pendingBulkPause.rows.length))
+            : ''
+        }
+        confirmLabel={t.status.confirm}
+        cancelLabel={t.status.cancel}
+        danger={Boolean(pendingBulkPause?.paused)}
+        loading={bulkPending}
+        onConfirm={() => pendingBulkPause && onConfirmBulkPause(pendingBulkPause)}
+      />
+    </>
   )
 }

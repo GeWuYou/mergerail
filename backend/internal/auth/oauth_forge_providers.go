@@ -248,18 +248,19 @@ func parseProviderOAuthUser(provider string, body []byte) (forgeOAuthUser, error
 		if err := json.Unmarshal(body, &oidc); err != nil {
 			return forgeOAuthUser{}, err
 		}
+		sub := strings.TrimSpace(oidc.Sub)
+		if sub == "" {
+			return forgeOAuthUser{}, fmt.Errorf("oidc userinfo missing subject (sub)")
+		}
 		login := strings.TrimSpace(oidc.PreferredUsername)
 		if login == "" {
 			login = strings.TrimSpace(oidc.Nickname)
 		}
-		if login == "" && strings.Contains(oidc.Email, "@") {
-			login = strings.TrimSpace(strings.SplitN(oidc.Email, "@", 2)[0])
-		}
 		if login == "" {
-			login = strings.TrimSpace(oidc.Sub)
+			login = sub
 		}
 		return forgeOAuthUser{
-			ExternalID: strings.TrimSpace(oidc.Sub),
+			ExternalID: sub,
 			Login:      login,
 			FullName:   strings.TrimSpace(oidc.Name),
 			Email:      strings.TrimSpace(oidc.Email),

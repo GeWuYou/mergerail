@@ -223,14 +223,23 @@ func TestRouterWebhookRawBodyAndSPAFallbackVsAPI404(t *testing.T) {
 		t.Fatalf("expected SPA fallback for /queues, got %d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// 3. Unknown /api/* routes return JSON 404 (never SPA HTML).
-	for _, path := range []string{"/api/unknown", "/api/v1/does-not-exist", "/mcp/missing"} {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
+	// 3. Unknown /api/*, /mcp/*, and /webhook/* subpaths return JSON 404 (never SPA HTML).
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/unknown"},
+		{http.MethodGet, "/api/v1/does-not-exist"},
+		{http.MethodGet, "/mcp/missing"},
+		{http.MethodPost, "/webhook/gitea"},
+		{http.MethodGet, "/webhook/github"},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
 		req.Header.Set("Authorization", "Bearer router-admin-secret")
 		rec = httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
-		if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "<html>") {
-			t.Fatalf("expected JSON 404 for %s, got %d body=%s", path, rec.Code, rec.Body.String())
+		if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "<html>") || !strings.Contains(rec.Header().Get("Content-Type"), "application/json") {
+			t.Fatalf("expected JSON 404 for %s %s, got %d ct=%q body=%s", tc.method, tc.path, rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
 		}
 	}
 

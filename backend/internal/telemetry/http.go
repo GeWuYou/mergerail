@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -141,6 +142,7 @@ func WrapHTTPClient(base *http.Client, tracer *Tracer, peer string) *http.Client
 	}
 	if base == nil {
 		return &http.Client{
+			Timeout:   30 * time.Second,
 			Transport: &TracingRoundTripper{Tracer: tracer, Base: http.DefaultTransport, Peer: peer},
 		}
 	}

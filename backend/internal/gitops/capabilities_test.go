@@ -18,8 +18,8 @@ func TestWithForgeCapabilitiesAuthAndRefs(t *testing.T) {
 		t.Fatalf("expected default refs/pull/42/head, got %q", got)
 	}
 	wantGiteaAuth := "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:tok-gitea"))
-	if got := giteaBuilder.gitBasicAuthHeader(); got != wantGiteaAuth {
-		t.Fatalf("unexpected gitea auth header: %q", got)
+	if got, ok, err := giteaBuilder.gitBasicAuthHeader(context.Background()); err != nil || !ok || got != wantGiteaAuth {
+		t.Fatalf("unexpected gitea auth header: %q ok=%v err=%v", got, ok, err)
 	}
 	if got := giteaBuilder.remoteURL("acme", "app"); got != "https://gitea.example.com/acme/app.git" {
 		t.Fatalf("unexpected gitea remote URL: %q", got)
@@ -35,8 +35,8 @@ func TestWithForgeCapabilitiesAuthAndRefs(t *testing.T) {
 		t.Fatalf("expected github.com remote URL, got %q", got)
 	}
 	wantGHAuth := "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:tok-gh"))
-	if got := ghBuilder.gitBasicAuthHeader(); got != wantGHAuth {
-		t.Fatalf("unexpected github auth header: %q", got)
+	if got, ok, err := ghBuilder.gitBasicAuthHeader(context.Background()); err != nil || !ok || got != wantGHAuth {
+		t.Fatalf("unexpected github auth header: %q ok=%v err=%v", got, ok, err)
 	}
 
 	// GitLab: refs/merge-requests/%d/head + oauth2.
@@ -49,8 +49,8 @@ func TestWithForgeCapabilitiesAuthAndRefs(t *testing.T) {
 		t.Fatalf("unexpected gitlab remote URL: %q", got)
 	}
 	wantGLAuth := "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("oauth2:tok-gl"))
-	if got := glBuilder.gitBasicAuthHeader(); got != wantGLAuth {
-		t.Fatalf("unexpected gitlab auth header: %q", got)
+	if got, ok, err := glBuilder.gitBasicAuthHeader(context.Background()); err != nil || !ok || got != wantGLAuth {
+		t.Fatalf("unexpected gitlab auth header: %q ok=%v err=%v", got, ok, err)
 	}
 }
 

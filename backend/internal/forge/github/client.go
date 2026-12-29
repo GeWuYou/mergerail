@@ -102,7 +102,12 @@ func (c *Client) Capabilities() forge.Capabilities {
 }
 
 // GetCurrentUser returns the authenticated bot or user identity.
+// When GitHub App authentication is active, queries GET /app using an App JWT
+// because installation tokens are not permitted on GET /user.
 func (c *Client) GetCurrentUser(ctx context.Context) (forge.User, error) {
+	if c.appAuth != nil {
+		return c.getAppCurrentUser(ctx)
+	}
 	var u apiUser
 	if err := c.doJSON(ctx, http.MethodGet, "/user", nil, &u); err != nil {
 		return forge.User{}, err
@@ -110,13 +115,68 @@ func (c *Client) GetCurrentUser(ctx context.Context) (forge.User, error) {
 	return forge.User{ID: u.ID, Login: u.Login, IsAdmin: u.SiteAdmin}, nil
 }
 
-// ListAccessibleRepos returns non-archived repositories accessible to the configured token.
+func (c *Client) getAppCurrentUser(ctx context.Context) (forge.User, error) {
+	jwtStr, err := c.appAuth.SignAppJWT(c.appAuth.now())
+	if err != nil {
+		return forge.User{}, err
+	}
+	var app struct {
+		ID   int64  `json:"id"`
+		Slug string `json:"slug"`
+		Name string `json:"name"`
+	}
+	if _, _, err := c.doRawWithAuth(ctx, "Bearer "+jwtStr, http.MethodGet, "/app", nil, &app); err != nil {
+		return forge.User{}, err
+	}
+	login := strings.TrimSpace(app.Slug)
+	if login == "" {
+		login = strings.TrimSpace(app.Name)
+	}
+	if login == "" {
+		login = fmt.Sprintf("app-%d", app.ID)
+	}
+	if !strings.HasSuffix(strings.ToLower(login), "[bot]") {
+		login += "[bot]"
+	}
+	return forge.User{ID: app.ID, Login: login, IsAdmin: false}, nil
+}
+
+// ListAccessibleRepos returns non-archived repositories accessible to the configured token
+// or GitHub App installation.
 func (c *Client) ListAccessibleRepos(ctx context.Context) ([]forge.Repository, error) {
 	authHdr, err := c.authHeader(ctx)
 	if err != nil {
 		return nil, err
 	}
+	if c.appAuth != nil {
+		return c.listInstallationReposWithAuth(ctx, authHdr)
+	}
 	return c.listReposWithAuth(ctx, authHdr)
+}
+
+func (c *Client) listInstallationReposWithAuth(ctx context.Context, authHeader string) ([]forge.Repository, error) {
+	out := make([]forge.Repository, 0)
+	const perPage = 100
+	for page := 1; page <= 20; page++ {
+		var resp struct {
+			TotalCount   int       `json:"total_count"`
+			Repositories []apiRepo `json:"repositories"`
+		}
+		p := fmt.Sprintf("/installation/repositories?per_page=%d&page=%d", perPage, page)
+		if _, _, err := c.doRawWithAuth(ctx, authHeader, http.MethodGet, p, nil, &resp); err != nil {
+			return nil, err
+		}
+		for _, r := range resp.Repositories {
+			if r.Archived {
+				continue
+			}
+			out = append(out, toRepo(r))
+		}
+		if len(resp.Repositories) < perPage {
+			break
+		}
+	}
+	return out, nil
 }
 
 // ListUserReposWithToken returns non-archived repositories accessible using a user OAuth bearer token.

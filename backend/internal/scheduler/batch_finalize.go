@@ -38,8 +38,15 @@ func (e *Engine) finalizeBatch(
 	deleteBranch := resolveDeleteBranchSetting(repoInfo, eff)
 	mergeSHA := batch.BatchHeadSHA
 	now := e.now()
+	memberHeads := make(map[int]string, len(batch.MemberPRs))
 	for _, prNum := range batch.MemberPRs {
-		if !e.finalizeBatchMember(ctx, owner, repo, repoInfo, eff, batch, itemByPR, prNum, mergeSHA, deleteBranch) {
+		if it, ok := itemByPR[prNum]; ok && strings.TrimSpace(it.HeadBranch) != "" {
+			memberHeads[prNum] = it.HeadBranch
+		}
+	}
+	for idx, prNum := range batch.MemberPRs {
+		predHead := batchMemberPredecessorHeadBranch(batch, idx, nil, itemByPR, memberHeads)
+		if !e.finalizeBatchMember(ctx, owner, repo, repoInfo, eff, batch, itemByPR, idx, prNum, predHead, mergeSHA, deleteBranch) {
 			return
 		}
 	}
@@ -74,7 +81,7 @@ func (e *Engine) finalizeBatch(
 func (e *Engine) finalizeBatchMember(
 	ctx context.Context, owner, repo string, repoInfo forge.Repository,
 	eff domain.EffectivePolicy, batch domain.QueueBatch, itemByPR map[int]domain.QueueItem,
-	prNum int, mergeSHA string, deleteBranch bool,
+	memberIdx, prNum int, predHead, mergeSHA string, deleteBranch bool,
 ) bool {
 	commitSHA := batch.MemberCommits[prNum]
 	if commitSHA == "" {
@@ -87,7 +94,7 @@ func (e *Engine) finalizeBatchMember(
 	}
 	it, tracked := itemByPR[prNum]
 	if !pr.Merged {
-		proceed, ok := e.handleUnmergedBatchMember(ctx, owner, repo, repoInfo, eff, batch, pr, it, tracked, prNum, commitSHA)
+		proceed, ok := e.handleUnmergedBatchMember(ctx, owner, repo, repoInfo, eff, batch, pr, it, tracked, memberIdx, prNum, predHead, commitSHA)
 		if !ok || !proceed {
 			return ok
 		}
@@ -113,12 +120,13 @@ func (e *Engine) finalizeBatchMember(
 func (e *Engine) handleUnmergedBatchMember(
 	ctx context.Context, owner, repo string, repoInfo forge.Repository,
 	eff domain.EffectivePolicy, batch domain.QueueBatch, pr forge.PullRequest, it domain.QueueItem,
-	tracked bool, prNum int, commitSHA string,
+	tracked bool, memberIdx, prNum int, predHead, commitSHA string,
 ) (proceed bool, ok bool) {
 	// Never close an unmerged PR whose head or target changed while the
 	// candidate was in flight; its new changes must follow the queue again.
+	baseOK := isBatchMemberBaseValid(batch, memberIdx, pr.BaseBranch, it.BaseBranch, predHead)
 	changed := !tracked || it.BatchID != batch.ID || !strings.EqualFold(pr.HeadSHA, it.HeadSHA) ||
-		pr.BaseBranch != batch.BaseBranch || pr.State != "open"
+		!baseOK || pr.State != "open"
 	if changed {
 		if tracked && it.BatchID == batch.ID {
 			it.BatchID = ""

@@ -2446,9 +2446,13 @@ type OffsiteBackupPushResponse struct {
 
 // OffsiteBackupRestoreRequest defines model for OffsiteBackupRestoreRequest.
 type OffsiteBackupRestoreRequest struct {
-	Key        string  `json:"key"`
+	Key string `json:"key"`
+
+	// TargetPath Optional bare filename (no path separators or traversal) staged under the managed restored/ directory when verify_only is false.
 	TargetPath *string `json:"target_path,omitempty"`
-	VerifyOnly *bool   `json:"verify_only,omitempty"`
+
+	// VerifyOnly When true (or omitted, defaulting to true), decrypt and run PRAGMA quick_check without staging a restored SQLite file.
+	VerifyOnly *bool `json:"verify_only,omitempty"`
 }
 
 // OffsiteBackupRestoreResponse defines model for OffsiteBackupRestoreResponse.

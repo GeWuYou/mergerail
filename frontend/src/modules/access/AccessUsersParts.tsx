@@ -1,4 +1,4 @@
-import { AppSelect, Badge, Switch } from '@gewuyou/gkit-ui'
+import { AppSelect, Badge, ConfirmDialog, Switch } from '@gewuyou/gkit-ui'
 import type { RoleRecord, UserProfile } from '@/api/client'
 import { exportRowsAsCsv, exportRowsAsJson } from '@/lib/tableExport'
 import { cn, formatRelativeTime } from '@/lib/utils'
@@ -24,6 +24,102 @@ export function exportUsersRows(format: 'csv' | 'json', rows: readonly UserProfi
 export interface RoleOption {
   value: string
   label: string
+}
+
+export interface PendingUserChange {
+  user: UserProfile
+  nextRole: string
+  nextDisabled: boolean
+  kind: 'role' | 'status'
+}
+
+export interface PendingBulkUserStatus {
+  targets: readonly UserProfile[]
+  disabled: boolean
+}
+
+export function AccessUserConfirmDialogs({
+  locale,
+  roleOptions,
+  pendingChange,
+  onCloseChange,
+  onConfirmChange,
+  updatingSingle,
+  pendingBulkStatus,
+  onCloseBulkStatus,
+  onConfirmBulkStatus,
+  updatingBulk,
+}: {
+  locale: Locale
+  roleOptions: readonly RoleOption[]
+  pendingChange: PendingUserChange | null
+  onCloseChange: () => void
+  onConfirmChange: (change: PendingUserChange) => void
+  updatingSingle: boolean
+  pendingBulkStatus: PendingBulkUserStatus | null
+  onCloseBulkStatus: () => void
+  onConfirmBulkStatus: (bulk: PendingBulkUserStatus) => void
+  updatingBulk: boolean
+}) {
+  const t = getMessages(locale)
+  return (
+    <>
+      <ConfirmDialog
+        open={Boolean(pendingChange)}
+        onOpenChange={(open) => !open && onCloseChange()}
+        danger={pendingChange?.kind === 'status' ? pendingChange.nextDisabled : pendingChange?.user.role === 'admin'}
+        loading={updatingSingle}
+        title={
+          pendingChange?.kind === 'role'
+            ? t.access.userChangeRoleConfirmTitle
+            : pendingChange?.nextDisabled
+              ? t.access.userDisableConfirmTitle
+              : t.access.userEnableConfirmTitle
+        }
+        description={
+          pendingChange
+            ? pendingChange.kind === 'role'
+              ? t.access.userChangeRoleConfirmDesc
+                  .replace('{user}', pendingChange.user.username)
+                  .replace(
+                    '{from}',
+                    roleOptions.find((o) => o.value === pendingChange.user.role)?.label ?? pendingChange.user.role,
+                  )
+                  .replace(
+                    '{to}',
+                    roleOptions.find((o) => o.value === pendingChange.nextRole)?.label ?? pendingChange.nextRole,
+                  )
+              : (pendingChange.nextDisabled ? t.access.userDisableConfirmDesc : t.access.userEnableConfirmDesc).replace(
+                  '{user}',
+                  pendingChange.user.username,
+                )
+            : ''
+        }
+        confirmLabel={t.status.confirm}
+        cancelLabel={t.status.cancel}
+        onConfirm={() => pendingChange && onConfirmChange(pendingChange)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingBulkStatus)}
+        onOpenChange={(open) => !open && onCloseBulkStatus()}
+        danger={Boolean(pendingBulkStatus?.disabled)}
+        loading={updatingBulk}
+        title={pendingBulkStatus?.disabled ? t.p1.bulkDisableUsersConfirmTitle : t.p1.bulkEnableUsersConfirmTitle}
+        description={
+          pendingBulkStatus
+            ? (pendingBulkStatus.disabled ? t.p1.bulkDisableUsersConfirmDesc : t.p1.bulkEnableUsersConfirmDesc).replace(
+                '{count}',
+                String(pendingBulkStatus.targets.length),
+              )
+            : ''
+        }
+        confirmLabel={t.status.confirm}
+        cancelLabel={t.status.cancel}
+        onConfirm={() => pendingBulkStatus && onConfirmBulkStatus(pendingBulkStatus)}
+      />
+    </>
+  )
 }
 
 export function AccessRoleFilterGrid({

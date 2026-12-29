@@ -3184,7 +3184,9 @@ export interface components {
         };
         OffsiteBackupRestoreRequest: {
             key: string;
+            /** @description When true (or omitted, defaulting to true), decrypt and run PRAGMA quick_check without staging a restored SQLite file. */
             verify_only?: boolean;
+            /** @description Optional bare filename (no path separators or traversal) staged under the managed restored/ directory when verify_only is false. */
             target_path?: string;
         };
         OffsiteBackupRestoreResponse: {

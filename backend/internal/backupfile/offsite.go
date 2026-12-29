@@ -2,10 +2,14 @@ package backupfile
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -106,8 +110,66 @@ func normalizeOffsitePrefix(prefix string) string {
 
 func sanitizeOffsiteKey(key string) (string, error) {
 	cleaned := strings.TrimLeft(strings.ReplaceAll(strings.TrimSpace(key), "\\", "/"), "/")
-	if cleaned == "" || strings.Contains(cleaned, "..") {
+	if cleaned == "" || strings.Contains(cleaned, "..") || strings.ContainsRune(cleaned, '\x00') {
 		return "", errors.New("invalid offsite backup object key")
 	}
 	return cleaned, nil
+}
+
+func sha256FileHex(path string) (string, error) {
+	f, err := os.Open(filepath.Clean(path)) //nolint:gosec // G304: managed temp backup path
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// resolveOffsiteRestoreTarget validates caller-supplied targetPath and resolves a safe staged
+// file path strictly inside <filepath.Dir(targetDB)>/restored/ without ever targeting targetDB.
+func resolveOffsiteRestoreTarget(targetDB, targetPath string, now time.Time) (restoreDir, dstPath string, err error) {
+	cleanDB := strings.TrimSpace(targetDB)
+	if cleanDB == "" || cleanDB == ":memory:" || strings.HasPrefix(cleanDB, "file:") {
+		return "", "", fmt.Errorf("%w: cannot stage offsite restore without a file-backed MERGERAIL_SQLITE_PATH; pass verify_only=true", domain.ErrInvalidPolicy)
+	}
+	rawTarget := strings.TrimSpace(targetPath)
+	var filename string
+	if rawTarget == "" {
+		filename = fmt.Sprintf("restored-%s.db", now.UTC().Format("20060102-150405.000"))
+	} else {
+		if filepath.IsAbs(rawTarget) ||
+			strings.ContainsAny(rawTarget, `/\`) ||
+			strings.Contains(rawTarget, "..") ||
+			strings.ContainsRune(rawTarget, '\x00') ||
+			rawTarget == "." ||
+			filepath.Base(rawTarget) != rawTarget ||
+			filepath.Clean(rawTarget) != rawTarget {
+			return "", "", fmt.Errorf("%w: target_path must be empty or a bare filename without path separators or traversal", domain.ErrInvalidPolicy)
+		}
+		filename = rawTarget
+	}
+	restoreDir = filepath.Join(filepath.Dir(filepath.Clean(cleanDB)), "restored")
+	dstPath = filepath.Join(restoreDir, filename)
+	rel, relErr := filepath.Rel(restoreDir, dstPath)
+	if relErr != nil || rel == "." || rel == ".." || strings.Contains(rel, string(filepath.Separator)) {
+		return "", "", fmt.Errorf("%w: invalid restore target filename", domain.ErrInvalidPolicy)
+	}
+	return restoreDir, dstPath, nil
+}
+
+func stageRestoredDatabase(plainPath, restoreDir, dstPath string) error {
+	if err := os.MkdirAll(restoreDir, 0o700); err != nil {
+		return fmt.Errorf("create managed restore directory %s: %w", restoreDir, err)
+	}
+	if err := os.Chmod(restoreDir, 0o700); err != nil { //nolint:gosec // G302: managed restore directory requires owner-only 0700 traverse perms
+		return fmt.Errorf("chmod managed restore directory %s: %w", restoreDir, err)
+	}
+	if err := copyFileAtomic(plainPath, dstPath, 0o600); err != nil {
+		return fmt.Errorf("stage restored backup into %s: %w", dstPath, err)
+	}
+	return nil
 }

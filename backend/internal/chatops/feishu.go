@@ -119,19 +119,20 @@ func (s *Service) verifyFeishuAuth(headers http.Header, rawBody []byte, bodyToke
 		return nil
 	}
 
-	// Fallback to verification token + optional timestamp/nonce replay check when only verification token is set.
+	// Fallback to verification token + mandatory timestamp replay check when only verification token is set.
 	if verifyToken == "" || subtle.ConstantTimeCompare([]byte(verifyToken), []byte(strings.TrimSpace(bodyToken))) != 1 {
 		return ErrInvalidSig
 	}
-	if tsStr != "" {
-		tsSec, err := strconv.ParseInt(tsStr, 10, 64)
-		if err != nil {
-			return ErrInvalidSig
-		}
-		replayKey := "feishu-tok:" + tsStr + ":" + nonce + ":" + hexSHA256(rawBody)
-		if err := s.checkAndRecordReplay(replayKey, time.Unix(tsSec, 0).UTC()); err != nil {
-			return err
-		}
+	if tsStr == "" {
+		return ErrInvalidSig
+	}
+	tsSec, err := strconv.ParseInt(tsStr, 10, 64)
+	if err != nil {
+		return ErrInvalidSig
+	}
+	replayKey := "feishu-tok:" + tsStr + ":" + nonce + ":" + hexSHA256(rawBody)
+	if err := s.checkAndRecordReplay(replayKey, time.Unix(tsSec, 0).UTC()); err != nil {
+		return err
 	}
 	return nil
 }

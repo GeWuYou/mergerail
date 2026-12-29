@@ -228,7 +228,7 @@ func writeDomainError(c *gin.Context, errorWriter *httpresponse.Writer, err erro
 func noRouteHandler(errorWriter *httpresponse.Writer, opts Options) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		p := c.Request.URL.Path
-		if strings.HasPrefix(p, "/api/") || p == "/webhook" || p == "/metrics" ||
+		if strings.HasPrefix(p, "/api/") || p == "/webhook" || strings.HasPrefix(p, "/webhook/") || p == "/metrics" ||
 			p == "/mcp" || strings.HasPrefix(p, "/mcp/") ||
 			strings.HasPrefix(p, "/oauth/") || strings.HasPrefix(p, "/.well-known/") {
 			errorWriter.WriteError(c, http.StatusNotFound, "not_found", "route not found")

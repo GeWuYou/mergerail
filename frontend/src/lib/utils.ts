@@ -41,3 +41,19 @@ export function formatNumber(n?: number | null, locale: Locale = 'en'): string {
 export function formatBytes(bytes?: number | null, locale: Locale = 'en'): string {
   return gkitFormatBytes(bytes, locale)
 }
+
+/**
+ * Splits a repository full name ("owner/repo" or nested GitLab "group/sub/project")
+ * on the last "/" so subgroup paths remain intact inside owner.
+ */
+export function splitRepoPath(full: string): { owner: string; repo: string } | null {
+  const trimmed = full.trim().replace(/^\/+|\/+$/g, '')
+  if (!trimmed || /\s/.test(trimmed)) return null
+  const idx = trimmed.lastIndexOf('/')
+  if (idx <= 0 || idx >= trimmed.length - 1) return null
+  const owner = trimmed.slice(0, idx).trim()
+  const repo = trimmed.slice(idx + 1).trim()
+  if (!owner || !repo) return null
+  if (owner.split('/').some((segment) => segment.trim() === '')) return null
+  return { owner, repo }
+}

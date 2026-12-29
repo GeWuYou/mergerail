@@ -63,6 +63,8 @@ type ActionResult struct {
 	Message string `json:"message"`
 }
 
+const defaultMaxReplayEntries = 4096
+
 // Service verifies signed callbacks, prevents replays, checks authorization, executes queue actions,
 // and appends security audit records.
 type Service struct {
@@ -72,8 +74,9 @@ type Service struct {
 	now     func() time.Time
 	allowed map[string]struct{}
 
-	replayMu   sync.Mutex
-	replaySeen map[string]time.Time
+	replayMu         sync.Mutex
+	replaySeen       map[string]time.Time
+	maxReplayEntries int
 }
 
 // NewService constructs a ChatOps interactive callback service.
@@ -88,12 +91,13 @@ func NewService(cfg Config, queue QueueController, st store.Store) *Service {
 		}
 	}
 	return &Service{
-		cfg:        cfg,
-		queue:      queue,
-		store:      st,
-		now:        func() time.Time { return time.Now().UTC() },
-		allowed:    allowed,
-		replaySeen: make(map[string]time.Time),
+		cfg:              cfg,
+		queue:            queue,
+		store:            st,
+		now:              func() time.Time { return time.Now().UTC() },
+		allowed:          allowed,
+		replaySeen:       make(map[string]time.Time),
+		maxReplayEntries: defaultMaxReplayEntries,
 	}
 }
 
@@ -139,35 +143,49 @@ func (s *Service) checkAndRecordReplay(replayKey string, reqTime time.Time) erro
 	if exp, seen := s.replaySeen[replayKey]; seen && now.Before(exp) {
 		return fmt.Errorf("%w: duplicate callback replay", ErrReplayDetected)
 	}
-	if len(s.replaySeen) > 4096 {
-		for k, exp := range s.replaySeen {
-			if !now.Before(exp) {
-				delete(s.replaySeen, k)
-			}
-		}
+	limit := s.maxReplayEntries
+	if limit <= 0 {
+		limit = defaultMaxReplayEntries
+	}
+	if len(s.replaySeen) >= limit {
+		s.evictReplayCacheLocked(now, limit)
 	}
 	s.replaySeen[replayKey] = now.Add(s.cfg.ReplayWindow * 2)
 	return nil
 }
 
-func (s *Service) authorizeUser(req ActionRequest) (*auth.Actor, error) {
-	identities := []string{
-		strings.ToLower(strings.TrimSpace(req.UserID)),
-		strings.ToLower(strings.TrimSpace(req.UserName)),
+func (s *Service) evictReplayCacheLocked(now time.Time, limit int) {
+	for k, exp := range s.replaySeen {
+		if !now.Before(exp) {
+			delete(s.replaySeen, k)
+		}
 	}
-	if len(s.allowed) > 0 {
-		permitted := false
-		for _, id := range identities {
-			if id != "" {
-				if _, ok := s.allowed[id]; ok {
-					permitted = true
-					break
-				}
+	for len(s.replaySeen) >= limit {
+		evictKey := ""
+		var evictExp time.Time
+		for k, exp := range s.replaySeen {
+			if evictKey == "" || exp.Before(evictExp) || (exp.Equal(evictExp) && k < evictKey) {
+				evictKey = k
+				evictExp = exp
 			}
 		}
-		if !permitted {
-			return nil, ErrUnauthorizedOp
+		if evictKey == "" {
+			break
 		}
+		delete(s.replaySeen, evictKey)
+	}
+}
+
+func (s *Service) authorizeUser(req ActionRequest) (*auth.Actor, error) {
+	if len(s.allowed) == 0 {
+		return nil, fmt.Errorf("%w: authorization required (MERGERAIL_CHATOPS_ALLOWED_USERS is empty)", ErrUnauthorizedOp)
+	}
+	userID := strings.ToLower(strings.TrimSpace(req.UserID))
+	if userID == "" {
+		return nil, fmt.Errorf("%w: missing immutable provider user id", ErrUnauthorizedOp)
+	}
+	if _, ok := s.allowed[userID]; !ok {
+		return nil, ErrUnauthorizedOp
 	}
 	display := strings.TrimSpace(req.UserName)
 	if display == "" {

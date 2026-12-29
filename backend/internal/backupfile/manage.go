@@ -113,7 +113,7 @@ func RestoreBackup(backupPath, targetDBPath string) (safetyBackupPath string, er
 
 	if dstInfo, statErr := os.Stat(dst); statErr == nil && dstInfo.Mode().IsRegular() {
 		safetyBackupPath = uniqueSafetyBackupPath(targetDir, time.Now().UTC())
-		if err := copyFileAtomic(dst, safetyBackupPath, 0o600); err != nil {
+		if err := createPreRestoreSafetyBackup(ctx, dst, safetyBackupPath); err != nil {
 			return "", fmt.Errorf("create pre-restore safety backup: %w", err)
 		}
 	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
@@ -201,6 +201,49 @@ func uniqueSafetyBackupPath(dir string, now time.Time) string {
 		return candidate
 	}
 	return filepath.Join(dir, fmt.Sprintf("pre-restore-%s-%d.db", stamp, now.UTC().UnixNano()))
+}
+
+// createPreRestoreSafetyBackup preserves the existing target SQLite database before replacement.
+// When a WAL sidecar is present, it first attempts a self-contained SQLite VACUUM INTO snapshot
+// so committed WAL frames are preserved in the single pre-restore file; if the existing DB cannot
+// be opened/vacuumed (for example during disaster recovery of a damaged DB), it falls back to
+// atomically copying the main DB file along with any existing -wal/-shm sidecars.
+func createPreRestoreSafetyBackup(ctx context.Context, dst, safetyPath string) error {
+	walInfo, walErr := os.Stat(dst + "-wal")
+	hasWAL := walErr == nil && walInfo.Mode().IsRegular()
+	if hasWAL {
+		if err := vacuumSQLiteSnapshot(ctx, dst, safetyPath); err == nil {
+			return nil
+		}
+		_ = os.Remove(safetyPath)
+	}
+	if err := copyFileAtomic(dst, safetyPath, 0o600); err != nil {
+		return err
+	}
+	if hasWAL {
+		for _, suffix := range []string{"-wal", "-shm"} {
+			srcSidecar := dst + suffix
+			if info, err := os.Stat(srcSidecar); err == nil && info.Mode().IsRegular() {
+				if cpErr := copyFileAtomic(srcSidecar, safetyPath+suffix, 0o600); cpErr != nil {
+					return cpErr
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func vacuumSQLiteSnapshot(ctx context.Context, srcDB, destPath string) error {
+	db, err := sql.Open("sqlite", srcDB+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	db.SetMaxOpenConns(1)
+	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, destPath); err != nil {
+		return err
+	}
+	return os.Chmod(destPath, 0o600)
 }
 
 func copyFileAtomic(src, dst string, mode os.FileMode) error {

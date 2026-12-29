@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useWorkbenchTabs, WorkbenchTabStrip, type WorkbenchTabItem, type WorkbenchTabRecord } from '@gewuyou/gkit-ui'
+import {
+  useUnsavedChanges,
+  useWorkbenchTabs,
+  WorkbenchTabStrip,
+  type WorkbenchTabItem,
+  type WorkbenchTabRecord,
+} from '@gewuyou/gkit-ui'
 import type { ConsoleRouteId } from '@/app/routeManifest'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -30,6 +36,20 @@ export function WorkspaceTabBar({ allowedRouteIds, liveQueueCount }: WorkspaceTa
   const t = getMessages(locale)
   const location = useLocation()
   const navigate = useNavigate()
+  const { hasUnsavedChanges, confirmNavigation } = useUnsavedChanges()
+
+  const runGuarded = useCallback(
+    (leavingActive: boolean, action: () => void) => {
+      if (!leavingActive || !hasUnsavedChanges) {
+        action()
+        return
+      }
+      void confirmNavigation().then((ok) => {
+        if (ok) action()
+      })
+    },
+    [confirmNavigation, hasUnsavedChanges],
+  )
 
   const { tabs, openTab, closeTab, closeOtherTabs, closeRightTabs, closeAllClosableTabs, reconcileTabs } =
     useWorkbenchTabs({
@@ -61,12 +81,13 @@ export function WorkspaceTabBar({ allowedRouteIds, liveQueueCount }: WorkspaceTa
 
   const handleSelectTab = useCallback(
     (id: string) => {
+      if (id === activeRouteId) return
       const target = tabs.find((tab) => tab.id === id)
       if (target) {
-        navigate(tabUrl(target))
+        runGuarded(true, () => navigate(tabUrl(target)))
       }
     },
-    [tabs, navigate],
+    [activeRouteId, navigate, runGuarded, tabs],
   )
 
   const handleCloseTab = useCallback(
@@ -75,46 +96,54 @@ export function WorkspaceTabBar({ allowedRouteIds, liveQueueCount }: WorkspaceTa
       if (idx === -1 || tabs[idx].pinned) return
       const remaining = tabs.filter((tab) => tab.id !== id)
       const fallback = remaining[Math.min(idx, remaining.length - 1)] ?? remaining[0] ?? HOME_TAB
-      closeTab(id)
-      if (activeRouteId === id) {
-        navigate(tabUrl(fallback))
-      }
+      const leaving = activeRouteId === id
+      runGuarded(leaving, () => {
+        closeTab(id)
+        if (leaving) navigate(tabUrl(fallback))
+      })
     },
-    [tabs, closeTab, activeRouteId, navigate],
+    [activeRouteId, closeTab, navigate, runGuarded, tabs],
   )
 
   const handleCloseOthers = useCallback(
     (id: string) => {
       const remaining = tabs.filter((tab) => tab.pinned || tab.id === id)
-      closeOtherTabs(id)
-      if (activeRouteId && !remaining.some((tab) => tab.id === activeRouteId)) {
-        const target = remaining.find((tab) => tab.id === id) ?? remaining[0]
-        if (target) navigate(tabUrl(target))
-      }
+      const leaving = Boolean(activeRouteId && !remaining.some((tab) => tab.id === activeRouteId))
+      runGuarded(leaving, () => {
+        closeOtherTabs(id)
+        if (leaving) {
+          const target = remaining.find((tab) => tab.id === id) ?? remaining[0]
+          if (target) navigate(tabUrl(target))
+        }
+      })
     },
-    [tabs, closeOtherTabs, activeRouteId, navigate],
+    [activeRouteId, closeOtherTabs, navigate, runGuarded, tabs],
   )
 
   const handleCloseRight = useCallback(
     (id: string) => {
       const idx = tabs.findIndex((tab) => tab.id === id)
       const remaining = idx === -1 ? tabs : tabs.filter((tab, i) => tab.pinned || i <= idx)
-      closeRightTabs(id)
-      if (activeRouteId && !remaining.some((tab) => tab.id === activeRouteId)) {
-        const target = remaining.find((tab) => tab.id === id) ?? remaining[remaining.length - 1]
-        if (target) navigate(tabUrl(target))
-      }
+      const leaving = Boolean(activeRouteId && !remaining.some((tab) => tab.id === activeRouteId))
+      runGuarded(leaving, () => {
+        closeRightTabs(id)
+        if (leaving) {
+          const target = remaining.find((tab) => tab.id === id) ?? remaining[remaining.length - 1]
+          if (target) navigate(tabUrl(target))
+        }
+      })
     },
-    [tabs, closeRightTabs, activeRouteId, navigate],
+    [activeRouteId, closeRightTabs, navigate, runGuarded, tabs],
   )
 
   const handleCloseAll = useCallback(() => {
     const home = tabs.find((tab) => tab.pinned) ?? HOME_TAB
-    closeAllClosableTabs()
-    if (activeRouteId && activeRouteId !== home.id) {
-      navigate(tabUrl(home))
-    }
-  }, [tabs, closeAllClosableTabs, activeRouteId, navigate])
+    const leaving = Boolean(activeRouteId && activeRouteId !== home.id)
+    runGuarded(leaving, () => {
+      closeAllClosableTabs()
+      if (leaving) navigate(tabUrl(home))
+    })
+  }, [activeRouteId, closeAllClosableTabs, navigate, runGuarded, tabs])
 
   const tabItems = useMemo<WorkbenchTabItem[]>(
     () =>

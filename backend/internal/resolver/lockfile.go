@@ -43,6 +43,7 @@ type LockfileResolverConfig struct {
 	BaseURL            string
 	RemoteURLFunc      func(repoFullName string) string
 	Token              string
+	TokenProvider      func(context.Context) (string, error)
 	PRRefFormat        string
 	GitAuthUsername    string
 	AuthorName         string
@@ -156,6 +157,9 @@ func (r *DeterministicLockfileResolver) Resolve(ctx context.Context, req Request
 
 	if err := r.resolveAllLockfiles(runCtx, tmpDir, conflicted); err != nil {
 		r.abortMergeBestEffort(runCtx, tmpDir)
+		if errors.Is(err, errUnsafeLockfileConfig) {
+			return Result{Resolved: false, SkippedBy: "unsafe_lockfile_config", Summary: err.Error()}, nil
+		}
 		if errors.Is(err, errLockfileRegenUnavailable) {
 			return Result{Resolved: false, SkippedBy: "command_runner_unavailable", Summary: err.Error()}, nil
 		}
@@ -412,6 +416,7 @@ func (r *DeterministicLockfileResolver) gitConfig() gitExecConfig {
 	return gitExecConfig{
 		GitBin:          r.GitBin,
 		Token:           r.Token,
+		TokenProvider:   r.TokenProvider,
 		GitAuthUsername: r.GitAuthUsername,
 		BaseURL:         r.BaseURL,
 		RemoteURLFunc:   r.RemoteURLFunc,

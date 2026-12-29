@@ -105,6 +105,9 @@ type Store interface {
 
 	// Webhook telemetry
 	AppendWebhookDelivery(ctx context.Context, d domain.WebhookDelivery) error
+	ListWebhookDeliveries(ctx context.Context, filter domain.WebhookDeliveryFilter) ([]domain.WebhookDelivery, int, error)
+	GetWebhookDelivery(ctx context.Context, id int64) (*domain.WebhookDelivery, error)
+	MarkWebhookDeliveryReplayed(ctx context.Context, id int64, actor string, at time.Time) error
 	GetWebhookStats(ctx context.Context, since time.Time) (domain.WebhookStats, error)
 	GetWebhookStatsScoped(ctx context.Context, since time.Time, allowedRepos []string) (domain.WebhookStats, error)
 	LatestAcceptedWebhookDelivery(ctx context.Context, repoFullName string) (*domain.WebhookDelivery, error)
@@ -162,6 +165,7 @@ type Store interface {
 	GetCLIAuthRequestByDeviceHash(ctx context.Context, deviceCodeHash string) (*domain.CLIAuthRequest, error)
 	GetCLIAuthRequestByAuthCodeHash(ctx context.Context, authCodeHash string) (*domain.CLIAuthRequest, error)
 	ApproveCLIAuthRequest(ctx context.Context, id string, userID string, role string, scopes []string, expiresInDays int, authCodeHash string, authCodeExpiresAt time.Time) (domain.CLIAuthRequest, error)
+	ApproveCLIAuthRequestWithRepos(ctx context.Context, id string, userID string, role string, scopes []string, allowedRepos []string, expiresInDays int, authCodeHash string, authCodeExpiresAt time.Time) (domain.CLIAuthRequest, error)
 	DenyCLIAuthRequest(ctx context.Context, id string) error
 	ConsumeCLIAuthRequest(ctx context.Context, id string) (domain.CLIAuthRequest, error)
 	PruneExpiredCLIAuthRequests(ctx context.Context, before time.Time) error
@@ -174,6 +178,7 @@ type Store interface {
 
 	CreateAPIToken(ctx context.Context, tok domain.APIToken) (domain.APIToken, error)
 	FindAPITokenByHash(ctx context.Context, tokenHash string) (*domain.APIToken, error)
+	FindAPITokenByID(ctx context.Context, id string) (*domain.APIToken, error)
 	TouchAPIToken(ctx context.Context, id string, at time.Time) error
 	ListAPITokens(ctx context.Context, userID string) ([]domain.APIToken, error)
 	RevokeAPIToken(ctx context.Context, id string, ownerUserID string, allowAny bool) error

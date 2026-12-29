@@ -2,7 +2,7 @@ import { AppCheckbox, AppSelect, Button, Input, Label } from '@gewuyou/gkit-ui'
 import { Plus, Trash2 } from 'lucide-react'
 import type { PolicyRule } from '@/api/client'
 import type { getMessages } from '@/locales'
-import { csvToList } from './policyHelpers'
+import { CsvListInput } from './CsvListInput'
 
 type Messages = ReturnType<typeof getMessages>
 
@@ -117,49 +117,45 @@ export function RepoOverrideRulesEditor({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="space-y-1">
                   <Label htmlFor={`rule-branches-${idx}`}>{tr.branchesLabel}</Label>
-                  <Input
+                  <CsvListInput
                     id={`rule-branches-${idx}`}
                     disabled={!canWritePolicies}
-                    value={(rule.match.base_branches ?? []).join(', ')}
+                    values={rule.match.base_branches ?? []}
                     placeholder={tr.branchesPlaceholder}
                     className="font-mono text-xs"
-                    onChange={(e) =>
-                      updateRule(idx, { match: { ...rule.match, base_branches: csvToList(e.target.value) } })
-                    }
+                    onChangeValues={(base_branches) => updateRule(idx, { match: { ...rule.match, base_branches } })}
                   />
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor={`rule-paths-${idx}`}>{tr.pathsLabel}</Label>
-                  <Input
+                  <CsvListInput
                     id={`rule-paths-${idx}`}
                     disabled={!canWritePolicies}
-                    value={(rule.match.paths ?? []).join(', ')}
+                    values={rule.match.paths ?? []}
                     placeholder={tr.pathsPlaceholder}
                     className="font-mono text-xs"
-                    onChange={(e) => updateRule(idx, { match: { ...rule.match, paths: csvToList(e.target.value) } })}
+                    onChangeValues={(paths) => updateRule(idx, { match: { ...rule.match, paths } })}
                   />
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor={`rule-labels-${idx}`}>{tr.labelsLabel}</Label>
-                  <Input
+                  <CsvListInput
                     id={`rule-labels-${idx}`}
                     disabled={!canWritePolicies}
-                    value={(rule.match.labels ?? []).join(', ')}
+                    values={rule.match.labels ?? []}
                     placeholder={tr.labelsPlaceholder}
-                    onChange={(e) => updateRule(idx, { match: { ...rule.match, labels: csvToList(e.target.value) } })}
+                    onChangeValues={(labels) => updateRule(idx, { match: { ...rule.match, labels } })}
                   />
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor={`rule-owners-${idx}`}>{tr.codeownersLabel}</Label>
-                  <Input
+                  <CsvListInput
                     id={`rule-owners-${idx}`}
                     disabled={!canWritePolicies}
-                    value={(rule.match.codeowners ?? []).join(', ')}
+                    values={rule.match.codeowners ?? []}
                     placeholder={tr.codeownersPlaceholder}
                     className="font-mono text-xs"
-                    onChange={(e) =>
-                      updateRule(idx, { match: { ...rule.match, codeowners: csvToList(e.target.value) } })
-                    }
+                    onChangeValues={(codeowners) => updateRule(idx, { match: { ...rule.match, codeowners } })}
                   />
                 </div>
               </div>
@@ -217,14 +213,14 @@ export function RepoOverrideRulesEditor({
                 </div>
                 <div className="space-y-1 sm:col-span-2">
                   <Label htmlFor={`rule-checks-${idx}`}>{tr.requiredChecksLabel}</Label>
-                  <Input
+                  <CsvListInput
                     id={`rule-checks-${idx}`}
                     disabled={!canWritePolicies}
-                    value={(rule.actions.required_checks ?? []).join(', ')}
+                    values={rule.actions.required_checks ?? []}
                     placeholder={tr.requiredChecksPlaceholder}
                     className="font-mono text-xs"
-                    onChange={(e) =>
-                      updateRule(idx, { actions: { ...rule.actions, required_checks: csvToList(e.target.value) } })
+                    onChangeValues={(required_checks) =>
+                      updateRule(idx, { actions: { ...rule.actions, required_checks } })
                     }
                   />
                 </div>

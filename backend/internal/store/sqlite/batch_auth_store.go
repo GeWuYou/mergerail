@@ -55,7 +55,7 @@ func (s *Store) UpsertUserByExternal(ctx context.Context, u domain.User, default
 
 	var existingID string
 	err = tx.QueryRowContext(ctx,
-		`SELECT id FROM users WHERE (source = ? AND external_id != '' AND external_id = ?) OR (source IN (?, 'manual') AND lower(username) = lower(?)) LIMIT 1`,
+		`SELECT id FROM users WHERE (source = ? AND external_id != '' AND external_id = ?) OR (source IN (?, 'manual') AND external_id = '' AND lower(username) = lower(?)) LIMIT 1`,
 		u.Source, u.ExternalID, u.Source, u.Username).Scan(&existingID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return domain.User{}, err

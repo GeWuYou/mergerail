@@ -7,7 +7,7 @@ import { api, type QueueItem } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
-import { cn, formatDateTime, shortSha } from '@/lib/utils'
+import { cn, formatDateTime, shortSha, splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
 import { useUIStore } from '@/stores/uiStore'
@@ -26,11 +26,6 @@ interface QueueItemDrawerProps {
   onSelectTarget: (next: QueueInspectTarget | null) => void
   onEject: (target: { full: string; pr: number }) => void
   onRefresh: () => void
-}
-
-function splitRepo(full: string): [string, string] {
-  const idx = full.indexOf('/')
-  return idx > 0 ? [full.slice(0, idx), full.slice(idx + 1)] : [full, '']
 }
 
 function isEditableElement(el: EventTarget | null): boolean {
@@ -69,7 +64,9 @@ export function QueueItemDrawer({ target, allTargets, onSelectTarget, onEject, o
     return () => window.removeEventListener('keydown', handleKey)
   }, [allTargets, canNext, canPrev, currentIdx, onSelectTarget, target])
 
-  const [owner, name] = target ? splitRepo(target.repo) : ['', '']
+  const parsed = target ? splitRepoPath(target.repo) : null
+  const owner = parsed?.owner ?? ''
+  const name = parsed?.repo ?? ''
   const diagPollMs = useAdaptiveRefetchInterval(5000)
 
   const {

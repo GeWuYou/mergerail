@@ -13,19 +13,26 @@ import {
   AppSelect,
   AppTableColumnSettings,
   Badge,
-  ConfirmDialog,
   type DataTableColumn,
   EmptyState,
   Switch,
 } from '@gewuyou/gkit-ui'
 import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
+import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
 import { sortRowsByAccessor, useTableSelection } from '@/lib/tableExport'
 import { formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { formatUserSource } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
-import { AccessRoleFilterGrid, AccessUserMobileCard, exportUsersRows } from './AccessUsersParts'
+import {
+  AccessRoleFilterGrid,
+  AccessUserConfirmDialogs,
+  AccessUserMobileCard,
+  exportUsersRows,
+  type PendingBulkUserStatus,
+  type PendingUserChange,
+} from './AccessUsersParts'
 import { buildFallbackRoles, getRoleDisplayName } from './rbacCatalog'
 
 export interface AccessUsersTabProps {
@@ -33,13 +40,6 @@ export interface AccessUsersTabProps {
   isLoading: boolean
   isError?: boolean
   onRetry?: () => void
-}
-
-interface PendingUserChange {
-  user: UserProfile
-  nextRole: string
-  nextDisabled: boolean
-  kind: 'role' | 'status'
 }
 
 export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUsersTabProps) {
@@ -55,6 +55,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [pendingChange, setPendingChange] = useState<PendingUserChange | null>(null)
+  const [pendingBulkStatus, setPendingBulkStatus] = useState<PendingBulkUserStatus | null>(null)
 
   const rolesQuery = useQuery({
     queryKey: ['roles'],
@@ -84,16 +85,22 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
   })
 
   const bulkStatusMut = useMutation({
-    mutationFn: async ({ targets, disabled }: { targets: readonly UserProfile[]; disabled: boolean }) => {
-      await Promise.all(targets.map((u) => api.updateUser(u.id, { role: u.role, disabled })))
+    mutationFn: ({ targets, disabled }: PendingBulkUserStatus) =>
+      runSettledBulk(targets, (u) => api.updateUser(u.id, { role: u.role, disabled })),
+    onSuccess: (result) => {
+      setPendingBulkStatus(null)
+      reportSettledBulkResult(result, {
+        showToast,
+        successMessage: (count) => t.p1.bulkUsersUpdated.replace('{count}', String(count)),
+        partialMessageTemplate: t.p1.bulkPartialResult,
+        apiErrors: t.apiErrors,
+      })
+      if (result.succeeded > 0) {
+        clearSelection()
+        void qc.invalidateQueries({ queryKey: ['access-users'] })
+        void qc.invalidateQueries({ queryKey: ['roles'] })
+      }
     },
-    onSuccess: () => {
-      clearSelection()
-      showToast('success', t.access.userUpdated)
-      void qc.invalidateQueries({ queryKey: ['access-users'] })
-      void qc.invalidateQueries({ queryKey: ['roles'] })
-    },
-    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const roleOptions = useMemo(() => {
@@ -372,7 +379,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
           icon: <UserX className="h-3.5 w-3.5" />,
           variant: 'danger',
           loading: bulkStatusMut.isPending,
-          onClick: () => bulkStatusMut.mutate({ targets: selectedRows, disabled: true }),
+          onClick: () => setPendingBulkStatus({ targets: selectedRows, disabled: true }),
         }}
         secondaryActions={[
           {
@@ -380,7 +387,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
             label: t.p1.bulkEnableUsers,
             icon: <UserCheck className="h-3.5 w-3.5" />,
             loading: bulkStatusMut.isPending,
-            onClick: () => bulkStatusMut.mutate({ targets: selectedRows, disabled: false }),
+            onClick: () => setPendingBulkStatus({ targets: selectedRows, disabled: false }),
           },
           {
             key: 'export',
@@ -393,48 +400,23 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
         clearLabel={t.p1.bulkClear}
       />
 
-      <ConfirmDialog
-        open={Boolean(pendingChange)}
-        onOpenChange={(open) => !open && setPendingChange(null)}
-        danger={pendingChange?.kind === 'status' ? pendingChange.nextDisabled : pendingChange?.user.role === 'admin'}
-        loading={updateUserMut.isPending}
-        title={
-          pendingChange?.kind === 'role'
-            ? t.access.userChangeRoleConfirmTitle
-            : pendingChange?.nextDisabled
-              ? t.access.userDisableConfirmTitle
-              : t.access.userEnableConfirmTitle
+      <AccessUserConfirmDialogs
+        locale={locale}
+        roleOptions={roleOptions}
+        pendingChange={pendingChange}
+        onCloseChange={() => setPendingChange(null)}
+        onConfirmChange={(change) =>
+          updateUserMut.mutate({
+            id: change.user.id,
+            role: change.nextRole,
+            disabled: change.nextDisabled,
+          })
         }
-        description={
-          pendingChange
-            ? pendingChange.kind === 'role'
-              ? t.access.userChangeRoleConfirmDesc
-                  .replace('{user}', pendingChange.user.username)
-                  .replace(
-                    '{from}',
-                    roleOptions.find((o) => o.value === pendingChange.user.role)?.label ?? pendingChange.user.role,
-                  )
-                  .replace(
-                    '{to}',
-                    roleOptions.find((o) => o.value === pendingChange.nextRole)?.label ?? pendingChange.nextRole,
-                  )
-              : (pendingChange.nextDisabled ? t.access.userDisableConfirmDesc : t.access.userEnableConfirmDesc).replace(
-                  '{user}',
-                  pendingChange.user.username,
-                )
-            : ''
-        }
-        confirmLabel={t.status.confirm}
-        cancelLabel={t.status.cancel}
-        onConfirm={() => {
-          if (pendingChange) {
-            updateUserMut.mutate({
-              id: pendingChange.user.id,
-              role: pendingChange.nextRole,
-              disabled: pendingChange.nextDisabled,
-            })
-          }
-        }}
+        updatingSingle={updateUserMut.isPending}
+        pendingBulkStatus={pendingBulkStatus}
+        onCloseBulkStatus={() => setPendingBulkStatus(null)}
+        onConfirmBulkStatus={(bulk) => bulkStatusMut.mutate(bulk)}
+        updatingBulk={bulkStatusMut.isPending}
       />
     </div>
   )

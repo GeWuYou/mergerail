@@ -1,7 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, type MouseEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  AppErrorBoundary,
   AppShortcutDialog,
   AppWorkbenchShell,
   Badge,
@@ -9,6 +10,7 @@ import {
   Tooltip,
   useCommandBindings,
   useMediaQuery,
+  useUnsavedChanges,
   type CommandDefinition,
   type ShellLinkRenderProps,
   type ShellNavGroup,
@@ -62,8 +64,40 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   const location = useLocation()
   const navigate = useNavigate()
   const { isAdmin, isReadOnly } = useAuthCapabilities()
+  const { hasUnsavedChanges, confirmNavigation } = useUnsavedChanges()
   const isDesktop = useMediaQuery('(min-width: 1024px)', true)
   const mainScrollRef = useRef<HTMLDivElement | null>(null)
+
+  const navigateGuarded = useCallback(
+    (to: string) => {
+      if (to === location.pathname) return
+      if (!hasUnsavedChanges) {
+        navigate(to)
+        return
+      }
+      void confirmNavigation().then((ok) => {
+        if (ok) navigate(to)
+      })
+    },
+    [confirmNavigation, hasUnsavedChanges, location.pathname, navigate],
+  )
+
+  const handleGuardedLinkClick = useCallback(
+    (to: string, e: MouseEvent<HTMLAnchorElement>, onClick?: ShellLinkRenderProps['onClick']) => {
+      if (hasUnsavedChanges && to !== location.pathname && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+        e.preventDefault()
+        void confirmNavigation().then((ok) => {
+          if (ok) {
+            onClick?.()
+            navigate(to)
+          }
+        })
+        return
+      }
+      onClick?.()
+    },
+    [confirmNavigation, hasUnsavedChanges, location.pathname, navigate],
+  )
 
   useEffect(() => {
     mainScrollRef.current?.scrollTo({ top: 0 })
@@ -91,26 +125,31 @@ export function AppShell({ authRequired, user }: AppShellProps) {
         id: 'nav.dashboard',
         label: t.shortcuts.goDashboard,
         group: t.shortcuts.groupNav,
-        execute: () => navigate('/'),
+        execute: () => navigateGuarded('/'),
       },
       {
         id: 'nav.queues',
         label: t.shortcuts.goQueues,
         group: t.shortcuts.groupNav,
-        execute: () => navigate('/queues'),
+        execute: () => navigateGuarded('/queues'),
       },
-      { id: 'nav.repos', label: t.shortcuts.goRepos, group: t.shortcuts.groupNav, execute: () => navigate('/repos') },
+      {
+        id: 'nav.repos',
+        label: t.shortcuts.goRepos,
+        group: t.shortcuts.groupNav,
+        execute: () => navigateGuarded('/repos'),
+      },
       {
         id: 'nav.policies',
         label: t.shortcuts.goPolicies,
         group: t.shortcuts.groupNav,
-        execute: () => navigate('/policies'),
+        execute: () => navigateGuarded('/policies'),
       },
       {
         id: 'nav.events',
         label: t.shortcuts.goEvents,
         group: t.shortcuts.groupNav,
-        execute: () => navigate('/events'),
+        execute: () => navigateGuarded('/events'),
       },
       ...(isAdmin
         ? [
@@ -118,13 +157,13 @@ export function AppShell({ authRequired, user }: AppShellProps) {
               id: 'nav.audit',
               label: t.shortcuts.goAudit,
               group: t.shortcuts.groupNav,
-              execute: () => navigate('/audit'),
+              execute: () => navigateGuarded('/audit'),
             },
             {
               id: 'nav.settings',
               label: t.shortcuts.goSettings,
               group: t.shortcuts.groupNav,
-              execute: () => navigate('/settings'),
+              execute: () => navigateGuarded('/settings'),
             },
           ]
         : []),
@@ -141,7 +180,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
         execute: () => setShortcutsOpen(true),
       },
     ],
-    [isAdmin, navigate, setCommandOpen, setShortcutsOpen, t.shortcuts],
+    [isAdmin, navigateGuarded, setCommandOpen, setShortcutsOpen, t.shortcuts],
   )
 
   const globalBindings = useMemo<ShortcutBinding[]>(
@@ -237,12 +276,12 @@ export function AppShell({ authRequired, user }: AppShellProps) {
         aria-current={ariaCurrent}
         aria-label={railCollapsed ? navLabelByPath.get(to) : undefined}
         data-active={active ? 'true' : 'false'}
-        onClick={onClick}
+        onClick={(e) => handleGuardedLinkClick(to, e, onClick)}
       >
         {children}
       </NavLink>
     ),
-    [navLabelByPath, railCollapsed],
+    [handleGuardedLinkClick, navLabelByPath, railCollapsed],
   )
 
   return (
@@ -282,6 +321,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
           <Link
             to="/"
             aria-label={`${t.brand} - ${t.nav.dashboard}`}
+            onClick={(e) => handleGuardedLinkClick('/', e)}
             className="md:hidden shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
           >
             <BrandMark className="h-7 w-7 rounded-lg shadow-2xs" />
@@ -291,6 +331,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
           <div className="flex items-center gap-1.5 text-sm min-w-0">
             <Link
               to="/"
+              onClick={(e) => handleGuardedLinkClick('/', e)}
               className="hidden xl:inline text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] transition-colors truncate font-normal"
             >
               {t.brand}
@@ -360,7 +401,13 @@ export function AppShell({ authRequired, user }: AppShellProps) {
             <span>{t.access.readOnlyHint}</span>
           </div>
         )}
-        <Outlet />
+        <AppErrorBoundary
+          resetKey={location.pathname}
+          title={t.status.unexpectedErrorTitle}
+          retryLabel={t.status.retry}
+        >
+          <Outlet />
+        </AppErrorBoundary>
       </AppWorkbenchShell>
 
       {updateModalOpen && (

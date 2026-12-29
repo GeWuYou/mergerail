@@ -175,9 +175,9 @@ async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
   return fn()
 }
 
-async function rawFetch(path: string, init?: RequestInit): Promise<Response> {
+async function rawFetch(path: string, init?: RequestInit, defaultJsonContentType = true): Promise<Response> {
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(defaultJsonContentType ? { 'Content-Type': 'application/json' } : {}),
     ...((init?.headers as Record<string, string> | undefined) ?? {}),
   }
   if (memoryAccessToken && !headers.Authorization) {
@@ -256,7 +256,12 @@ export async function ensureFreshAccessToken(): Promise<string | null> {
   return memoryAccessToken
 }
 
-export async function request<T>(path: string, init?: RequestInit, allowRefresh = true): Promise<T> {
+async function fetchWithAuthRetry(
+  path: string,
+  init: RequestInit | undefined,
+  allowRefresh: boolean,
+  defaultJsonContentType: boolean,
+): Promise<Response> {
   const pathname = path.split('?')[0]
   const canRefresh = allowRefresh && !NO_AUTO_REFRESH_PATHS.has(pathname)
 
@@ -265,21 +270,36 @@ export async function request<T>(path: string, init?: RequestInit, allowRefresh 
   }
 
   const sentToken = memoryAccessToken
-  const res = await rawFetch(path, init)
+  const res = await rawFetch(path, init, defaultJsonContentType)
   if (res.status === 401 && canRefresh) {
     // If a sibling request or tab already rotated the token while our request was in flight,
     // retry directly with the fresh token instead of triggering a second refresh rotation.
     if (memoryAccessToken && memoryAccessToken !== sentToken) {
-      const retryRes = await rawFetch(path, init)
-      return parseResponse<T>(retryRes)
+      return rawFetch(path, init, defaultJsonContentType)
     }
     const refreshed = await refreshSessionOnce()
     if (refreshed?.access_token) {
-      const retryRes = await rawFetch(path, init)
-      return parseResponse<T>(retryRes)
+      return rawFetch(path, init, defaultJsonContentType)
     }
   }
+  return res
+}
+
+export async function request<T>(path: string, init?: RequestInit, allowRefresh = true): Promise<T> {
+  const res = await fetchWithAuthRetry(path, init, allowRefresh, true)
   return parseResponse<T>(res)
+}
+
+export async function requestBlob(
+  path: string,
+  init?: RequestInit,
+  allowRefresh = true,
+): Promise<{ blob: Blob; response: Response }> {
+  const res = await fetchWithAuthRetry(path, init, allowRefresh, false)
+  if (!res.ok) {
+    await parseResponse<never>(res)
+  }
+  return { blob: await res.blob(), response: res }
 }
 
 export function buildQuery(params?: Record<string, string | number | undefined>): string {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -50,32 +51,90 @@ func scanUser(scanner interface{ Scan(...any) error }) (domain.User, error) {
 	return u, nil
 }
 
-// UpsertUserByExternal upserts an OAuth user by (source, external_id) or username.
+// UpsertUserByExternal atomically upserts an OAuth user by (source, external_id),
+// falling back to username matching ONLY for unlinked rows in the same source or pre-provisioned
+// manual accounts (never matching break_glass or other external providers).
 func (s *Store) UpsertUserByExternal(ctx context.Context, u domain.User, defaultRole string) (domain.User, error) {
+	u.Source = strings.TrimSpace(u.Source)
+	u.ExternalID = strings.TrimSpace(u.ExternalID)
+	u.Username = strings.TrimSpace(u.Username)
+	if u.Source == "" || u.ExternalID == "" {
+		return domain.User{}, fmt.Errorf("%w: source and non-empty external_id are required", domain.ErrInvalidPolicy)
+	}
+	if u.Username == "" {
+		return domain.User{}, fmt.Errorf("%w: username is required", domain.ErrInvalidPolicy)
+	}
+
 	now := time.Now().UTC()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.User{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	existingID, err := findExistingExternalUserTx(ctx, tx, u.Source, u.ExternalID, u.Username)
+	if err != nil {
+		return domain.User{}, err
+	}
+	var out domain.User
+	if existingID != "" {
+		out, err = updateExternalUserTx(ctx, tx, existingID, u, now)
+	} else {
+		out, err = insertExternalUserTx(ctx, tx, u, defaultRole, now)
+	}
+	if err != nil {
+		return domain.User{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.User{}, err
+	}
+	return out, nil
+}
+
+func findExistingExternalUserTx(ctx context.Context, tx *sql.Tx, source, extID, username string) (string, error) {
 	var existingID string
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE source = $1 AND external_id = $2 LIMIT 1`, u.Source, u.ExternalID).Scan(&existingID)
+	err := tx.QueryRowContext(ctx,
+		`SELECT id FROM users WHERE source = $1 AND external_id != '' AND external_id = $2 LIMIT 1`,
+		source, extID).Scan(&existingID)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE lower(username) = lower($1) LIMIT 1`, u.Username).Scan(&existingID)
+		err = tx.QueryRowContext(ctx,
+			`SELECT id FROM users WHERE source IN ($1, 'manual') AND external_id = '' AND lower(username) = lower($2) LIMIT 1`,
+			source, username).Scan(&existingID)
 	}
-	if err == nil && existingID != "" {
-		_, updErr := s.db.ExecContext(ctx, `
-			UPDATE users SET display_name=$1, avatar_url=$2, email=$3, source=$4, external_id=$5, updated_at=$6, last_login_at=$7
-			WHERE id=$8`,
-			u.DisplayName, u.AvatarURL, u.Email, u.Source, u.ExternalID, formatTime(now), formatTime(now), existingID)
-		if updErr != nil {
-			return domain.User{}, updErr
-		}
-		found, fErr := s.GetUserByID(ctx, existingID)
-		if fErr != nil || found == nil {
-			return domain.User{}, fErr
-		}
-		return *found, nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
 	}
+	return existingID, nil
+}
+
+func updateExternalUserTx(ctx context.Context, tx *sql.Tx, existingID string, u domain.User, now time.Time) (domain.User, error) {
+	_, err := tx.ExecContext(ctx, `
+		UPDATE users SET
+			username = $1,
+			display_name = $2,
+			avatar_url = $3,
+			email = $4,
+			source = CASE WHEN source = 'manual' AND $5 != '' THEN $6 ELSE source END,
+			external_id = CASE WHEN $7 != '' THEN $8 ELSE external_id END,
+			updated_at = $9,
+			last_login_at = $10
+		WHERE id = $11`,
+		u.Username, u.DisplayName, u.AvatarURL, u.Email,
+		u.Source, u.Source, u.ExternalID, u.ExternalID,
+		formatTime(now), formatTime(now), existingID)
+	if err != nil {
+		return domain.User{}, err
+	}
+	return scanUser(tx.QueryRowContext(ctx,
+		`SELECT id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at FROM users WHERE id = $1`,
+		existingID))
+}
+
+func insertExternalUserTx(ctx context.Context, tx *sql.Tx, u domain.User, defaultRole string, now time.Time) (domain.User, error) {
 	if strings.TrimSpace(u.ID) == "" {
-		id, idErr := businessid.New()
-		if idErr != nil {
-			return domain.User{}, idErr
+		id, err := businessid.New()
+		if err != nil {
+			return domain.User{}, err
 		}
 		u.ID = id
 	}
@@ -85,17 +144,38 @@ func (s *Store) UpsertUserByExternal(ctx context.Context, u domain.User, default
 			u.Role = string(domain.UserRoleViewer)
 		}
 	}
+	if u.RoleID == "" && u.Role != "" {
+		_ = tx.QueryRowContext(ctx, `SELECT id FROM roles WHERE lower(slug) = lower($1)`, u.Role).Scan(&u.RoleID)
+	}
 	u.CreatedAt = now
 	u.UpdatedAt = now
 	u.LastLoginAt = now
-	return s.CreateUser(ctx, u)
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO users (id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		u.ID, u.Username, u.DisplayName, u.AvatarURL, u.Email, u.Source, u.ExternalID, u.Role, u.RoleID, u.Disabled,
+		formatTime(u.CreatedAt), formatTime(u.UpdatedAt), formatOptionalTime(u.LastLoginAt)); err != nil {
+		return domain.User{}, err
+	}
+	return u, nil
 }
 
-// EnsureBreakGlassUser returns or creates the built-in break-glass admin user.
+// EnsureBreakGlassUser returns or creates the built-in break-glass admin user ("admin-token").
 func (s *Store) EnsureBreakGlassUser(ctx context.Context) (domain.User, error) {
+	now := time.Now().UTC()
+	var roleID string
+	_ = s.db.QueryRowContext(ctx, `SELECT id FROM roles WHERE lower(slug) = 'admin'`).Scan(&roleID)
+	if roleID == "" {
+		roleID = domain.SystemRoleAdminID
+	}
 	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE source = 'break_glass' LIMIT 1`).Scan(&id)
-	if err == nil && id != "" {
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE source = 'break_glass' AND lower(username) = 'admin-token' LIMIT 1`).Scan(&id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return domain.User{}, err
+	}
+	if id != "" {
+		_, _ = s.db.ExecContext(ctx, `UPDATE users SET role = 'admin', role_id = $1, disabled = FALSE, last_login_at = $2, updated_at = $3 WHERE id = $4`,
+			roleID, formatTime(now), formatTime(now), id)
 		u, uErr := s.GetUserByID(ctx, id)
 		if uErr != nil || u == nil {
 			return domain.User{}, uErr
@@ -103,10 +183,13 @@ func (s *Store) EnsureBreakGlassUser(ctx context.Context) (domain.User, error) {
 		return *u, nil
 	}
 	return s.CreateUser(ctx, domain.User{
-		Username:    "admin",
-		DisplayName: "Break-Glass Admin",
+		Username:    "admin-token",
+		DisplayName: "Admin Token",
 		Source:      "break_glass",
+		ExternalID:  "break-glass-admin",
 		Role:        string(domain.UserRoleAdmin),
+		RoleID:      roleID,
+		LastLoginAt: now,
 	})
 }
 
@@ -403,98 +486,4 @@ func (s *Store) ListActiveAuthSessions(ctx context.Context, userID string) ([]do
 func (s *Store) DeleteExpiredAuthSessions(ctx context.Context, before time.Time) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM auth_sessions WHERE expires_at < $1`, formatTime(before))
 	return err
-}
-
-// CreateAPIToken persists a revocable service API token.
-func (s *Store) CreateAPIToken(ctx context.Context, tok domain.APIToken) (domain.APIToken, error) {
-	if strings.TrimSpace(tok.ID) == "" {
-		id, err := businessid.New()
-		if err != nil {
-			return domain.APIToken{}, err
-		}
-		tok.ID = id
-	}
-	if tok.CreatedAt.IsZero() {
-		tok.CreatedAt = time.Now().UTC()
-	}
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO api_tokens (id, name, user_id, role, scopes_json, allowed_repos_json, token_prefix, token_hash, last_used_at, expires_at, revoked_at, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-		tok.ID, tok.Name, tok.UserID, tok.Role, marshalJSONString(tok.Scopes, "[]"), marshalJSONString(tok.AllowedRepos, "[]"),
-		tok.TokenPrefix, tok.TokenHash, formatOptionalTimePtr(tok.LastUsedAt), formatOptionalTimePtr(tok.ExpiresAt), formatOptionalTimePtr(tok.RevokedAt), formatTime(tok.CreatedAt))
-	return tok, err
-}
-
-func scanAPIToken(scanner interface{ Scan(...any) error }) (domain.APIToken, error) {
-	var t domain.APIToken
-	var scopesRaw, reposRaw, lastUsed, expires, revoked, created string
-	err := scanner.Scan(&t.ID, &t.Name, &t.UserID, &t.Role, &scopesRaw, &reposRaw, &t.TokenPrefix, &t.TokenHash, &lastUsed, &expires, &revoked, &created)
-	if err != nil {
-		return domain.APIToken{}, err
-	}
-	t.Scopes = unmarshalStringSlice(scopesRaw)
-	t.AllowedRepos = unmarshalStringSlice(reposRaw)
-	t.LastUsedAt = parseOptionalTimePtr(lastUsed)
-	t.ExpiresAt = parseOptionalTimePtr(expires)
-	t.RevokedAt = parseOptionalTimePtr(revoked)
-	t.CreatedAt = parseTime(created)
-	return t, nil
-}
-
-// FindAPITokenByHash locates an API token by its SHA-256 hash.
-func (s *Store) FindAPITokenByHash(ctx context.Context, tokenHash string) (*domain.APIToken, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT id, name, user_id, role, scopes_json, allowed_repos_json, token_prefix, token_hash, last_used_at, expires_at, revoked_at, created_at FROM api_tokens WHERE token_hash = $1`, tokenHash)
-	t, err := scanAPIToken(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &t, nil
-}
-
-// TouchAPIToken records last_used_at on an API token.
-func (s *Store) TouchAPIToken(ctx context.Context, id string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE api_tokens SET last_used_at=$1 WHERE id=$2`, formatTime(at), id)
-	return err
-}
-
-// ListAPITokens returns API tokens optionally filtered by userID.
-func (s *Store) ListAPITokens(ctx context.Context, userID string) ([]domain.APIToken, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, user_id, role, scopes_json, allowed_repos_json, token_prefix, token_hash, last_used_at, expires_at, revoked_at, created_at
-		FROM api_tokens WHERE ($1 = '' OR user_id = $2) ORDER BY created_at DESC`, userID, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	out := make([]domain.APIToken, 0)
-	for rows.Next() {
-		t, err := scanAPIToken(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
-}
-
-// RevokeAPIToken marks an API token revoked.
-func (s *Store) RevokeAPIToken(ctx context.Context, id, ownerUserID string, allowAny bool) error {
-	nowStr := formatTime(time.Now().UTC())
-	var res sql.Result
-	var err error
-	if allowAny {
-		res, err = s.db.ExecContext(ctx, `UPDATE api_tokens SET revoked_at=$1 WHERE id=$2 AND revoked_at=''`, nowStr, id)
-	} else {
-		res, err = s.db.ExecContext(ctx, `UPDATE api_tokens SET revoked_at=$1 WHERE id=$2 AND user_id=$3 AND revoked_at=''`, nowStr, id, ownerUserID)
-	}
-	if err != nil {
-		return err
-	}
-	if aff, _ := res.RowsAffected(); aff == 0 {
-		return domain.ErrNotFound
-	}
-	return nil
 }

@@ -1,5 +1,4 @@
-import { buildQuery, getAccessToken, request } from './authSession'
-import { ApiError } from './clientError'
+import { buildQuery, request, requestBlob } from './authSession'
 import type {
   ChatOpsStatusResponse,
   OffsiteBackupListResponse,
@@ -54,22 +53,12 @@ export const p2Api = {
       since: params.since,
       until: params.until,
     })
-    const headers = new Headers()
-    const token = getAccessToken()
-    if (token) headers.set('Authorization', `Bearer ${token}`)
-    const res = await fetch(`/api/v1/audit-logs/export${query}`, {
-      method: 'GET',
-      credentials: 'include',
-      headers,
-    })
-    if (!res.ok) {
-      throw new ApiError(res.status, 'export_failed', `HTTP ${res.status}`)
-    }
-    const cd = res.headers.get('Content-Disposition') ?? ''
+    const { blob, response } = await requestBlob(`/api/v1/audit-logs/export${query}`, { method: 'GET' })
+    const cd = response.headers.get('Content-Disposition') ?? ''
     const match = /filename="?([^";]+)"?/i.exec(cd)
     const fallbackName = `mergerail-audit.${params.format}`
     return {
-      blob: await res.blob(),
+      blob,
       filename: match?.[1] || fallbackName,
     }
   },

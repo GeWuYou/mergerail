@@ -9,7 +9,6 @@ import {
   AppTableColumnSettings,
   Badge,
   Button,
-  ConfirmDialog,
   EmptyState,
   type AppDataTableSort,
   type AppliedFilterChip,
@@ -20,12 +19,13 @@ import { api, type EjectCategory, type QueueHistoryItem } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
+import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
 import { sortRowsByAccessor, useDebouncedValue, useTableSelection } from '@/lib/tableExport'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { useServerPageBounds } from '@/lib/useUrlPagination'
-import { cn, formatDateTime, formatDuration, formatRelativeTime, shortSha } from '@/lib/utils'
+import { cn, formatDateTime, formatDuration, formatRelativeTime, shortSha, splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
@@ -33,6 +33,7 @@ import { QueueDiagnosticButton } from './QueueDiagnosticButton'
 import {
   exportQueueHistoryRows,
   PrTitleLink,
+  QueueHistoryConfirmDialogs,
   QueueHistoryMobileCard,
   QueueHistoryOutcomeBadges,
 } from './QueueHistoryMobileCard'
@@ -41,11 +42,6 @@ interface QueueHistoryTableProps {
   initialRepo?: string
   initialState?: string
   initialCategory?: string
-}
-
-function splitRepo(full: string): [string, string] {
-  const idx = full.indexOf('/')
-  return idx > 0 ? [full.slice(0, idx), full.slice(idx + 1)] : [full, '']
 }
 
 export function QueueHistoryTable({
@@ -68,6 +64,7 @@ export function QueueHistoryTable({
   const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'completed', direction: 'desc' })
   const { selectedKeys, selectedRows, clearSelection, tableSelection } = useTableSelection<QueueHistoryItem>()
   const [retryTarget, setRetryTarget] = useState<QueueHistoryItem | null>(null)
+  const [pendingBulkRetry, setPendingBulkRetry] = useState<readonly QueueHistoryItem[] | null>(null)
 
   const historyPollMs = useAdaptiveRefetchInterval(10_000)
   const { data, isLoading, isPlaceholderData, isError, refetch } = useQuery({
@@ -92,8 +89,9 @@ export function QueueHistoryTable({
 
   const retryMut = useMutation({
     mutationFn: (item: QueueHistoryItem) => {
-      const [owner, repo] = splitRepo(item.repo_full_name)
-      return api.retryItem(owner, repo, item.pr_number)
+      const parsed = splitRepoPath(item.repo_full_name)
+      if (!parsed) return Promise.reject(new Error(t.repos.onboarding.invalidRepo))
+      return api.retryItem(parsed.owner, parsed.repo, item.pr_number)
     },
     onSuccess: () => {
       setRetryTarget(null)
@@ -107,19 +105,25 @@ export function QueueHistoryTable({
   })
 
   const bulkRetryMut = useMutation({
-    mutationFn: async (targets: QueueHistoryItem[]) => {
-      for (const item of targets) {
-        const [owner, repo] = splitRepo(item.repo_full_name)
-        await api.retryItem(owner, repo, item.pr_number)
+    mutationFn: (targets: readonly QueueHistoryItem[]) =>
+      runSettledBulk(targets, (item) => {
+        const parsed = splitRepoPath(item.repo_full_name)
+        if (!parsed) return Promise.reject(new Error(t.repos.onboarding.invalidRepo))
+        return api.retryItem(parsed.owner, parsed.repo, item.pr_number)
+      }),
+    onSuccess: (result) => {
+      setPendingBulkRetry(null)
+      reportSettledBulkResult(result, {
+        showToast,
+        successMessage: (count) => t.p1.bulkRetryDone.replace('{count}', String(count)),
+        partialMessageTemplate: t.p1.bulkPartialResult,
+        apiErrors: t.apiErrors,
+      })
+      if (result.succeeded > 0) {
+        clearSelection()
+        invalidateAfterRetry()
       }
-      return targets.length
     },
-    onSuccess: (count) => {
-      clearSelection()
-      showToast('success', t.p1.bulkRetryDone.replace('{count}', String(count)))
-      invalidateAfterRetry()
-    },
-    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   useServerPageBounds(page, pageSize, data?.total, setPage, isPlaceholderData)
@@ -412,7 +416,7 @@ export function QueueHistoryTable({
             ? {
                 label: t.p1.bulkRetry.replace('{count}', String(selectedEjected.length)),
                 loading: bulkRetryMut.isPending,
-                onClick: () => bulkRetryMut.mutate(selectedEjected),
+                onClick: () => setPendingBulkRetry(selectedEjected),
               }
             : undefined
         }
@@ -425,21 +429,16 @@ export function QueueHistoryTable({
         ]}
       />
 
-      <ConfirmDialog
-        open={Boolean(retryTarget)}
-        onOpenChange={(open) => !open && setRetryTarget(null)}
-        title={t.queues.retryConfirmTitle}
-        description={
-          retryTarget
-            ? `${retryTarget.repo_full_name}#${retryTarget.pr_number} — ${t.queues.retryConfirmDesc}`
-            : t.queues.retryConfirmDesc
-        }
-        confirmLabel={t.queues.retry}
-        cancelLabel={t.status.cancel}
-        loading={retryMut.isPending}
-        onConfirm={() => {
-          if (retryTarget) retryMut.mutate(retryTarget)
-        }}
+      <QueueHistoryConfirmDialogs
+        locale={locale}
+        retryTarget={retryTarget}
+        retryingSingle={retryMut.isPending}
+        onCloseRetry={() => setRetryTarget(null)}
+        onConfirmRetry={(item) => retryMut.mutate(item)}
+        pendingBulkRetry={pendingBulkRetry}
+        retryingBulk={bulkRetryMut.isPending}
+        onCloseBulkRetry={() => setPendingBulkRetry(null)}
+        onConfirmBulkRetry={(targets) => bulkRetryMut.mutate(targets)}
       />
     </AppListPanel>
   )

@@ -144,7 +144,10 @@ func (s *Server) RestoreOffsiteBackup(ctx context.Context, request generated.Res
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()
 
-	verifyOnly := request.Body.VerifyOnly != nil && *request.Body.VerifyOnly
+	verifyOnly := true
+	if request.Body.VerifyOnly != nil {
+		verifyOnly = *request.Body.VerifyOnly
+	}
 	targetPath := ""
 	if request.Body.TargetPath != nil {
 		targetPath = strings.TrimSpace(*request.Body.TargetPath)

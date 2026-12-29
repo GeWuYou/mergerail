@@ -1,12 +1,24 @@
-import { lazy, Suspense, useEffect, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react'
 import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+  type ComponentType,
+  type LazyExoticComponent,
+  type ReactNode,
+} from 'react'
+import {
+  AppErrorBoundary,
   AppErrorFeedback,
+  ConfirmDialog,
   ShortcutProvider,
   ToastProvider,
   UnsavedChangesProvider,
   useDeferredPending,
   useToastQueue,
   WorkbenchUiProvider,
+  type UnsavedChangesEntry,
 } from '@gewuyou/gkit-ui'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
@@ -223,15 +235,46 @@ function AppContent() {
 
 export function App({ client }: { client?: QueryClient } = {}) {
   const locale = useUIStore((s) => s.locale)
+  const t = getMessages(locale)
+  const [pendingLeave, setPendingLeave] = useState<{ items: string; resolve: (ok: boolean) => void } | null>(null)
+
+  const handleConfirmNavigation = useCallback((entries: readonly UnsavedChangesEntry[]) => {
+    const items = entries.map((entry) => entry.label || entry.id).join(', ')
+    return new Promise<boolean>((resolve) => {
+      setPendingLeave({ items, resolve })
+    })
+  }, [])
+
+  const settlePendingLeave = useCallback((confirmed: boolean) => {
+    setPendingLeave((prev) => {
+      prev?.resolve(confirmed)
+      return null
+    })
+  }, [])
+
   return (
     <WorkbenchUiProvider locale={locale} storagePrefix="mergerail">
       <ShortcutProvider>
-        <UnsavedChangesProvider warnOnBeforeUnload={false}>
+        <UnsavedChangesProvider warnOnBeforeUnload={true} onConfirmNavigation={handleConfirmNavigation}>
           <ToastProvider renderToaster>
             <ToastBridge />
-            <QueryClientProvider client={client ?? defaultQueryClient}>
-              <AppContent />
-            </QueryClientProvider>
+            <AppErrorBoundary title={t.status.unexpectedErrorTitle} retryLabel={t.status.retry}>
+              <QueryClientProvider client={client ?? defaultQueryClient}>
+                <AppContent />
+              </QueryClientProvider>
+            </AppErrorBoundary>
+            <ConfirmDialog
+              open={Boolean(pendingLeave)}
+              onOpenChange={(open) => {
+                if (!open) settlePendingLeave(false)
+              }}
+              danger
+              title={t.status.unsavedChanges}
+              description={pendingLeave ? t.status.unsavedLeaveConfirm.replace('{items}', pendingLeave.items) : ''}
+              confirmLabel={t.status.confirm}
+              cancelLabel={t.status.cancel}
+              onConfirm={() => settlePendingLeave(true)}
+            />
           </ToastProvider>
         </UnsavedChangesProvider>
       </ShortcutProvider>

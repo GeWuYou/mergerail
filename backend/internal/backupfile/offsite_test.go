@@ -4,16 +4,20 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
 func TestEnvelopeEncryptDecryptAndTamperDetection(t *testing.T) {
@@ -190,15 +194,14 @@ func (fakeSQLiteBackupCreator) Backup(ctx context.Context, destPath string) erro
 	return err
 }
 
-func TestOffsiteManagerPushPruneRestoreAndCron(t *testing.T) {
+func newTestOffsiteManager(t *testing.T) (*OffsiteManager, string) {
+	t.Helper()
 	tmp := t.TempDir()
-	offsiteDir := filepath.Join(tmp, "offsite")
 	targetDB := filepath.Join(tmp, "live.db")
-
 	mgr, err := NewOffsiteManager(OffsiteConfig{
 		Enabled:        true,
 		Provider:       "local",
-		Endpoint:       offsiteDir,
+		Endpoint:       filepath.Join(tmp, "offsite"),
 		Prefix:         "cluster-a",
 		EncryptionKey:  "backup-master-secret",
 		Schedule:       "0 3 * * *",
@@ -207,7 +210,11 @@ func TestOffsiteManagerPushPruneRestoreAndCron(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewOffsiteManager: %v", err)
 	}
+	return mgr, targetDB
+}
 
+func TestOffsiteManagerPushPruneAndCron(t *testing.T) {
+	mgr, _ := newTestOffsiteManager(t)
 	ctx := context.Background()
 	var lastKey string
 	for i := range 3 {
@@ -216,6 +223,9 @@ func TestOffsiteManagerPushPruneRestoreAndCron(t *testing.T) {
 		res, err := mgr.Push(ctx)
 		if err != nil {
 			t.Fatalf("Push #%d: %v", i, err)
+		}
+		if len(res.SHA256Digest) != 64 {
+			t.Fatalf("expected 64-char hex SHA256Digest populated, got %q", res.SHA256Digest)
 		}
 		lastKey = res.Key
 	}
@@ -227,21 +237,11 @@ func TestOffsiteManagerPushPruneRestoreAndCron(t *testing.T) {
 	if len(objs) != 2 {
 		t.Fatalf("expected retention pruning to keep 2 archives, got %d", len(objs))
 	}
-
 	verifyRes, err := mgr.Restore(ctx, lastKey, true, "")
-	if err != nil || !verifyRes.VerifiedOnly || verifyRes.QuickCheck != "ok" {
+	if err != nil || !verifyRes.VerifiedOnly || verifyRes.QuickCheck != "ok" || verifyRes.RestoredTo != "" {
 		t.Fatalf("Restore(verify_only) failed: %+v err=%v", verifyRes, err)
 	}
 
-	restoreRes, err := mgr.Restore(ctx, lastKey, false, targetDB)
-	if err != nil || restoreRes.RestoredTo != targetDB || restoreRes.QuickCheck != "ok" {
-		t.Fatalf("Restore(live) failed: %+v err=%v", restoreRes, err)
-	}
-	if _, err := os.Stat(targetDB); err != nil {
-		t.Fatalf("restored target DB missing: %v", err)
-	}
-
-	// Cron expression matching tests
 	if !MatchCronExpression("0 3 * * *", time.Date(2026, 4, 1, 3, 0, 0, 0, time.UTC)) {
 		t.Fatal("expected 0 3 * * * to match 03:00 UTC")
 	}
@@ -251,4 +251,73 @@ func TestOffsiteManagerPushPruneRestoreAndCron(t *testing.T) {
 	if !MatchCronExpression("*/15 * * * *", time.Date(2026, 4, 1, 4, 45, 0, 0, time.UTC)) {
 		t.Fatal("expected */15 * * * * to match minute 45")
 	}
+}
+
+func assertLiveDBSidecars(t *testing.T, targetDB string) {
+	t.Helper()
+	for suffix, want := range map[string]string{"": "live-db-sentinel", "-wal": "live-wal-sentinel", "-shm": "live-shm-sentinel"} {
+		if got, err := os.ReadFile(targetDB + suffix); err != nil || string(got) != want {
+			t.Fatalf("live file %s was modified: %q err=%v", targetDB+suffix, string(got), err)
+		}
+	}
+}
+
+func assertStagedRestoreValid(t *testing.T, restoreRes OffsiteRestoreResult, wantRestoreDir, wantStagedPath string) {
+	t.Helper()
+	if restoreRes.RestoredTo != wantStagedPath {
+		t.Fatalf("expected staged path %q, got %q", wantStagedPath, restoreRes.RestoredTo)
+	}
+	if err := VerifyQuickCheck(context.Background(), wantStagedPath); err != nil {
+		t.Fatalf("staged restored DB failed quick_check: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		if dirInfo, err := os.Stat(wantRestoreDir); err != nil || dirInfo.Mode().Perm() != 0o700 {
+			t.Fatalf("expected restored/ dir perms 0700, got info=%v err=%v", dirInfo, err)
+		}
+	}
+}
+
+func TestOffsiteManagerRestoreStagingAndGuards(t *testing.T) {
+	mgr, targetDB := newTestOffsiteManager(t)
+	ctx := context.Background()
+	mgr.now = func() time.Time { return time.Date(2026, 4, 1, 3, 0, 0, 0, time.UTC) }
+	pushed, err := mgr.Push(ctx)
+	if err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	lastKey := pushed.Key
+
+	// Out-of-prefix keys must be rejected with ErrInvalidPolicy.
+	if _, err := mgr.Restore(ctx, "cluster-b/other.mrbackup.enc", true, ""); !errors.Is(err, domain.ErrInvalidPolicy) {
+		t.Fatalf("expected ErrInvalidPolicy for out-of-prefix key, got %v", err)
+	}
+
+	// Seed a live targetDB + -wal/-shm sidecars and prove Restore NEVER overwrites or unlinks them.
+	for suffix, content := range map[string]string{"": "live-db-sentinel", "-wal": "live-wal-sentinel", "-shm": "live-shm-sentinel"} {
+		if err := os.WriteFile(targetDB+suffix, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Arbitrary absolute path and traversal target_path must be rejected.
+	for _, badTarget := range []string{targetDB, "../escape.db", "sub/dir.db", "/tmp/evil.db", `a\b.db`, "..", "."} {
+		if _, err := mgr.Restore(ctx, lastKey, false, badTarget); !errors.Is(err, domain.ErrInvalidPolicy) {
+			t.Fatalf("expected ErrInvalidPolicy for target_path=%q, got %v", badTarget, err)
+		}
+	}
+
+	// Bare filename stages cleanly inside <dir(targetDB)>/restored/ with 0700 dir perms without touching live DB.
+	restoreRes, err := mgr.Restore(ctx, lastKey, false, "recovered.db")
+	if err != nil || restoreRes.QuickCheck != "ok" {
+		t.Fatalf("Restore(staged bare filename) failed: %+v err=%v", restoreRes, err)
+	}
+	wantRestoreDir := filepath.Join(filepath.Dir(targetDB), "restored")
+	assertStagedRestoreValid(t, restoreRes, wantRestoreDir, filepath.Join(wantRestoreDir, "recovered.db"))
+
+	// Empty target_path also stages under restored/ with generated filename.
+	autoRes, err := mgr.Restore(ctx, lastKey, false, "")
+	if err != nil || !strings.HasPrefix(autoRes.RestoredTo, wantRestoreDir+string(filepath.Separator)) {
+		t.Fatalf("expected auto-staged restore under %q, got %+v err=%v", wantRestoreDir, autoRes, err)
+	}
+	assertLiveDBSidecars(t, targetDB)
 }

@@ -12,6 +12,9 @@ func (e *Executor) resolveTargetDBPath(inspect ContainerInspect) string {
 	if p := strings.TrimSpace(e.dbPath); p != "" {
 		return p
 	}
+	if envPath := extractInspectEnv(inspect.Config, "MERGERAIL_SQLITE_PATH"); envPath != "" {
+		return envPath
+	}
 	if envPath := extractInspectEnv(inspect.Config, "MERGERAIL_DB_PATH"); envPath != "" {
 		return envPath
 	}

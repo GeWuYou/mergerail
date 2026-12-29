@@ -163,3 +163,63 @@ func TestRestoreBackupCreatesSafetyBackupClearsSidecarsAndValidates(t *testing.T
 		t.Fatalf("expected restored DB permissions 0600, got %#o", perm)
 	}
 }
+
+func TestRestoreBackupPreservesUncheckpointedWALInSafetyBackup(t *testing.T) {
+	dir := t.TempDir()
+	targetDB := filepath.Join(dir, "mergerail.db")
+	backupDB := filepath.Join(dir, "mergerail-backup-good.db")
+
+	createValidSQLiteFile(t, backupDB, "backup-v1")
+
+	// Create WAL-mode targetDB and keep an update uncheckpointed inside -wal.
+	db, err := sql.Open("sqlite", targetDB+"?_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)")
+	if err != nil {
+		t.Fatalf("open wal sqlite: %v", err)
+	}
+	if _, err := db.Exec(`CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT NOT NULL); INSERT INTO kv (k, v) VALUES ('marker', 'wal-initial')`); err != nil {
+		_ = db.Close()
+		t.Fatalf("seed wal sqlite: %v", err)
+	}
+	if _, err := db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		_ = db.Close()
+		t.Fatalf("checkpoint initial: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE kv SET v = 'wal-uncheckpointed-tx' WHERE k = 'marker'`); err != nil {
+		_ = db.Close()
+		t.Fatalf("update wal sqlite: %v", err)
+	}
+	// Hold a read transaction briefly or verify -wal exists before close; with wal_autocheckpoint(0),
+	// keep a second read-only connection open while closing writer? Actually close after checking -wal:
+	// open a reader so closing the writer does not auto-checkpoint the WAL!
+	reader, err := sql.Open("sqlite", targetDB+"?mode=ro")
+	if err != nil {
+		_ = db.Close()
+		t.Fatalf("open wal reader: %v", err)
+	}
+	var readVal string
+	if err := reader.QueryRow(`SELECT v FROM kv WHERE k = 'marker'`).Scan(&readVal); err != nil {
+		_ = reader.Close()
+		_ = db.Close()
+		t.Fatalf("reader scan: %v", err)
+	}
+	_ = db.Close()
+	if walInfo, err := os.Stat(targetDB + "-wal"); err != nil || walInfo.Size() == 0 {
+		_ = reader.Close()
+		t.Fatalf("expected non-empty WAL sidecar before restore, stat=%v err=%v", walInfo, err)
+	}
+	_ = reader.Close()
+
+	safetyPath, err := RestoreBackup(backupDB, targetDB)
+	if err != nil {
+		t.Fatalf("RestoreBackup: %v", err)
+	}
+	if err := VerifyQuickCheck(t.Context(), safetyPath); err != nil {
+		t.Fatalf("safety backup quick_check failed: %v", err)
+	}
+	if got := readSQLiteMarker(t, safetyPath); got != "wal-uncheckpointed-tx" {
+		t.Fatalf("expected safety backup to preserve uncheckpointed WAL row, got %q", got)
+	}
+	if got := readSQLiteMarker(t, targetDB); got != "backup-v1" {
+		t.Fatalf("expected restored target DB marker backup-v1, got %q", got)
+	}
+}

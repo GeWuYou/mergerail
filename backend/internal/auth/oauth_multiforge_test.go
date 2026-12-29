@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
 	"github.com/GeWuYou/mergerail/internal/store/sqlite"
 )
@@ -131,5 +132,75 @@ func TestMultiForgeOAuth2OIDCProvider(t *testing.T) {
 	oidcUser, err := oidcSvc.fetchForgeUser(ctx, "oidc_tok")
 	if err != nil || oidcUser.Login != "alice.oidc" || oidcUser.ExternalID != "sub-12345" {
 		t.Fatalf("unexpected OIDC user: %+v err=%v", oidcUser, err)
+	}
+}
+
+func TestOIDCNoEmailPrefixTakeoverAndCrossProviderIsolation(t *testing.T) {
+	ctx := context.Background()
+	st := sqlite.OpenTest(t)
+
+	// Seed break-glass admin and a pre-provisioned manual "alice" + gitea_oauth "bob".
+	bg, err := st.EnsureBreakGlassUser(ctx)
+	if err != nil || bg.Username != "admin-token" || bg.Source != "break_glass" {
+		t.Fatalf("EnsureBreakGlassUser: %+v err=%v", bg, err)
+	}
+	manualAlice, err := st.CreateUser(ctx, domain.User{
+		Username: "alice", DisplayName: "Manual Alice", Role: "admin", Source: "manual",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser manual alice: %v", err)
+	}
+	giteaBob, err := st.UpsertUserByExternal(ctx, domain.User{
+		Username: "bob", DisplayName: "Gitea Bob", Source: "gitea_oauth", ExternalID: "gitea-10", Role: "admin",
+	}, "admin")
+	if err != nil {
+		t.Fatalf("UpsertUserByExternal gitea bob: %v", err)
+	}
+
+	// 1. OIDC user without preferred_username must NOT derive login from email prefix ("alice@evil.example").
+	parsed, err := parseProviderOAuthUser(OAuthProviderOIDC, []byte(`{
+		"sub": "oidc-sub-999",
+		"email": "alice@evil.example",
+		"name": "Attacker"
+	}`))
+	if err != nil {
+		t.Fatalf("parseProviderOAuthUser: %v", err)
+	}
+	if parsed.Login != "oidc-sub-999" || parsed.ExternalID != "oidc-sub-999" {
+		t.Fatalf("expected OIDC login to fall back to sub instead of email prefix, got %+v", parsed)
+	}
+	upserted, err := st.UpsertUserByExternal(ctx, domain.User{
+		Username: parsed.Login, DisplayName: parsed.FullName, Email: parsed.Email, Source: "oidc_oauth", ExternalID: parsed.ExternalID,
+	}, "viewer")
+	if err != nil {
+		t.Fatalf("UpsertUserByExternal oidc: %v", err)
+	}
+	if upserted.ID == manualAlice.ID || upserted.Role != "viewer" {
+		t.Fatalf("OIDC email prefix must never hijack manual admin account: got %+v manual=%+v", upserted, manualAlice)
+	}
+
+	// 2. Missing sub must be rejected.
+	if _, err := parseProviderOAuthUser(OAuthProviderOIDC, []byte(`{"preferred_username":"alice","email":"alice@corp.example"}`)); err == nil {
+		t.Fatal("expected error when OIDC sub is missing")
+	}
+
+	// 3. Cross-provider username collision must NOT take over existing gitea_oauth or break_glass user.
+	if _, err := st.UpsertUserByExternal(ctx, domain.User{
+		Username: "bob", DisplayName: "OIDC Bob", Source: "oidc_oauth", ExternalID: "oidc-bob",
+	}, "viewer"); err == nil {
+		t.Fatal("expected unique username conflict rather than cross-provider takeover of gitea_oauth bob")
+	}
+	reloadedBob, err := st.GetUserByID(ctx, giteaBob.ID)
+	if err != nil || reloadedBob == nil || reloadedBob.Source != "gitea_oauth" || reloadedBob.ExternalID != "gitea-10" {
+		t.Fatalf("gitea_oauth bob must remain untouched: %+v err=%v", reloadedBob, err)
+	}
+	if _, err := st.UpsertUserByExternal(ctx, domain.User{
+		Username: "admin-token", DisplayName: "Spoof", Source: "oidc_oauth", ExternalID: "oidc-bg",
+	}, "viewer"); err == nil {
+		t.Fatal("expected rejection rather than break_glass takeover")
+	}
+	reloadedBG, err := st.GetUserByID(ctx, bg.ID)
+	if err != nil || reloadedBG == nil || reloadedBG.Source != "break_glass" {
+		t.Fatalf("break_glass admin must remain untouched: %+v err=%v", reloadedBG, err)
 	}
 }
