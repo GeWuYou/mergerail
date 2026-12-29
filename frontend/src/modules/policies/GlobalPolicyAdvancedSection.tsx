@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, Save, Wrench } from 'lucide-react'
 import type { GlobalPolicy } from '@/api/client'
-import { AppCollapsible, Badge, Button, DomainCard, Input, Label, SettingSwitchList } from '@gewuyou/gkit-ui'
+import { AppCollapsible, Badge, Button, DomainCard, Input, Label, SettingSwitchList, Textarea } from '@gewuyou/gkit-ui'
 import { cn } from '@/lib/utils'
 import type { getMessages } from '@/locales'
 import { GlobalPolicyHygieneFields } from './GlobalPolicyHygieneFields'
@@ -231,14 +231,14 @@ export function GlobalPolicyAdvancedSection({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="policy-priority-weights">{t.policies.priorityWeights}</Label>
-            <textarea
+            <Textarea
               id="policy-priority-weights"
               rows={4}
               disabled={!canWritePolicies}
               value={priorityWeightsText}
               onChange={(e) => onChangePriorityWeights(e.target.value)}
               placeholder={'priority/urgent=0\npriority/high=10\npriority/low=80'}
-              className="flex w-full rounded-lg border border-[var(--app-border-control)] bg-[var(--app-surface)] px-3 py-2 font-mono text-xs text-[var(--app-fg)] placeholder:text-[var(--app-fg-faint)] shadow-2xs transition-colors focus-visible:outline-none focus-visible:border-[var(--app-primary)] focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] disabled:opacity-50"
+              className="font-mono text-xs"
             />
             <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.priorityWeightsHint}</p>
           </div>

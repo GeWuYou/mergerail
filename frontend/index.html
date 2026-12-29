@@ -1,42 +1,10 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light" data-accent="cobalt">
+<html data-theme="light" data-accent="cobalt">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>MergeRail</title>
-    <script>
-      ;(function () {
-        try {
-          var savedTheme = localStorage.getItem('mq_theme')
-          var theme =
-            savedTheme === 'dark' ||
-            (savedTheme === 'system' &&
-              window.matchMedia &&
-              window.matchMedia('(prefers-color-scheme: dark)').matches)
-              ? 'dark'
-              : 'light'
-          var accent = localStorage.getItem('mq_accent')
-          if (!accent || ['cobalt', 'sakura', 'astral', 'emerald'].indexOf(accent) === -1) {
-            accent = 'cobalt'
-          }
-          var el = document.documentElement
-          el.dataset.theme = theme
-          el.dataset.accent = accent
-          el.classList.toggle('dark', theme === 'dark')
-          var savedLocale = localStorage.getItem('mq_locale')
-          if (savedLocale === 'en' || savedLocale === 'zh-CN') {
-            el.lang = savedLocale
-          }
-          var icon = document.createElement('link')
-          icon.id = 'app-favicon'
-          icon.rel = 'icon'
-          icon.type = 'image/svg+xml'
-          icon.href = '/favicons/' + theme + '-' + accent + '.svg'
-          document.head.appendChild(icon)
-        } catch (e) {}
-      })()
-    </script>
     <noscript><link rel="icon" type="image/svg+xml" href="/favicon.svg" /></noscript>
   </head>
   <body class="bg-[var(--app-bg)] text-[var(--app-fg)] antialiased selection:bg-[var(--app-primary)]/20">

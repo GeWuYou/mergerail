@@ -150,6 +150,7 @@ export function EjectionBreakdownCard({
               <li key={item.category}>
                 <button
                   type="button"
+                  data-action-layout="tile"
                   onClick={() => drillToCategory(item.category)}
                   className="w-full text-left rounded-lg px-2.5 py-2 hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer space-y-1.5"
                 >

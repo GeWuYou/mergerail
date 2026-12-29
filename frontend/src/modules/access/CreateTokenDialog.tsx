@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AppCheckbox,
+  AppFormValidationFeedback,
   AppSelect,
   Badge,
   Button,
@@ -85,6 +86,11 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
   const resolvedExpiresDays = expiryChoice === 'custom' ? parsedCustomDays : Number(expiryChoice)
   const resolvedScopes = scopePreset === 'custom' ? customCaps : [...(SCOPE_PRESET_MAP[scopePreset] ?? [])]
   const isCustomValid = scopePreset !== 'custom' || customCaps.length > 0
+  const validationFeedback = !isCustomValid
+    ? { error: t.access.tokenCustomScopesRequired, fieldId: undefined }
+    : !isExpiryValid
+      ? { error: t.access.tokenExpiryCustomInvalid, fieldId: 'create-token-custom-days' }
+      : null
 
   const createTokenMut = useMutation({
     mutationFn: () => {
@@ -342,11 +348,13 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
               {expiryChoice === 'custom' && (
                 <div className="max-w-xs pt-1">
                   <Input
+                    id="create-token-custom-days"
                     type="number"
                     min={1}
                     max={365}
                     value={customDays}
                     aria-label={t.access.tokenExpiryCustom}
+                    aria-invalid={!isExpiryValid || undefined}
                     onChange={(e) => setCustomDays(e.target.value)}
                     placeholder={t.access.tokenExpiryCustomPlaceholder}
                     required
@@ -354,6 +362,8 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
                 </div>
               )}
             </div>
+
+            <AppFormValidationFeedback error={validationFeedback?.error} fieldId={validationFeedback?.fieldId} />
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={resetAndClose} disabled={createTokenMut.isPending}>

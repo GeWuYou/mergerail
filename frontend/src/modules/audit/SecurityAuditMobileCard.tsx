@@ -7,6 +7,32 @@ import type { Locale } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { AuditMetadataCell } from './AuditMetadataCell'
 
+export function shortRequestId(id: string): string {
+  return id.length > 12 ? `${id.slice(0, 8)}…` : id
+}
+
+export function formatAuditTarget(rec: SecurityAuditLog): string {
+  if (rec.target_type && rec.target_id) return `${rec.target_type}: ${rec.target_id}`
+  return rec.target_id || rec.target_type || '—'
+}
+
+export function AuditActorCell({ record: rec, locale }: { record: SecurityAuditLog; locale: Locale }) {
+  const typeLabel = getAuditActorTypeLabel(rec.actor_type, locale)
+  if (rec.actor_type === 'system' && !rec.actor_name) {
+    return <Badge variant="neutral">{typeLabel}</Badge>
+  }
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="font-mono text-xs font-medium text-[var(--app-fg)]">
+        {rec.actor_name ? `@${rec.actor_name}` : typeLabel}
+      </span>
+      <Badge variant="neutral" className="text-[10px]">
+        {typeLabel}
+      </Badge>
+    </div>
+  )
+}
+
 export function exportSecurityAuditRows(format: 'csv' | 'json', subset: readonly SecurityAuditLog[]): void {
   if (format === 'json') {
     exportRowsAsJson('mergerail-security-audit.json', subset)

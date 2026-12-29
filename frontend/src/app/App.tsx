@@ -12,12 +12,8 @@ import {
   AppErrorBoundary,
   AppErrorFeedback,
   ConfirmDialog,
-  ShortcutProvider,
-  ToastProvider,
-  UnsavedChangesProvider,
   useDeferredPending,
-  useToastQueue,
-  WorkbenchUiProvider,
+  WorkbenchProviders,
   type UnsavedChangesEntry,
 } from '@gewuyou/gkit-ui'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -27,7 +23,7 @@ import { resolveApiErrorMessage } from '@/api/clientError'
 import { AppShell } from '@/components/layout/AppShell'
 import { AuthGate } from '@/components/layout/AuthGate'
 import { getMessages } from '@/locales'
-import { registerToastDispatcher, useUIStore } from '@/stores/uiStore'
+import { toastChannel, useUIStore } from '@/stores/uiStore'
 import { CONSOLE_ROUTES, type ConsoleRouteId } from './routeManifest'
 
 const DashboardPage = lazy(() =>
@@ -57,17 +53,6 @@ const CONSOLE_ROUTE_COMPONENTS: Record<ConsoleRouteId, LazyExoticComponent<Compo
   access: AccessControlPage,
   audit: SecurityAuditPage,
   settings: SettingsPage,
-}
-
-function ToastBridge() {
-  const { toast } = useToastQueue()
-  useEffect(() => {
-    registerToastDispatcher((kind, text) => {
-      toast(kind, text)
-    })
-    return () => registerToastDispatcher(null)
-  }, [toast])
-  return null
 }
 
 function RouteFallback() {
@@ -253,31 +238,29 @@ export function App({ client }: { client?: QueryClient } = {}) {
   }, [])
 
   return (
-    <WorkbenchUiProvider locale={locale} storagePrefix="mergerail">
-      <ShortcutProvider>
-        <UnsavedChangesProvider warnOnBeforeUnload={true} onConfirmNavigation={handleConfirmNavigation}>
-          <ToastProvider renderToaster>
-            <ToastBridge />
-            <AppErrorBoundary title={t.status.unexpectedErrorTitle} retryLabel={t.status.retry}>
-              <QueryClientProvider client={client ?? defaultQueryClient}>
-                <AppContent />
-              </QueryClientProvider>
-            </AppErrorBoundary>
-            <ConfirmDialog
-              open={Boolean(pendingLeave)}
-              onOpenChange={(open) => {
-                if (!open) settlePendingLeave(false)
-              }}
-              danger
-              title={t.status.unsavedChanges}
-              description={pendingLeave ? t.status.unsavedLeaveConfirm.replace('{items}', pendingLeave.items) : ''}
-              confirmLabel={t.status.confirm}
-              cancelLabel={t.status.cancel}
-              onConfirm={() => settlePendingLeave(true)}
-            />
-          </ToastProvider>
-        </UnsavedChangesProvider>
-      </ShortcutProvider>
-    </WorkbenchUiProvider>
+    <WorkbenchProviders
+      locale={locale}
+      storagePrefix="mergerail"
+      unsavedChanges={{ warnOnBeforeUnload: true, onConfirmNavigation: handleConfirmNavigation }}
+      toast={{ renderToaster: true, channel: toastChannel }}
+    >
+      <AppErrorBoundary title={t.status.unexpectedErrorTitle} retryLabel={t.status.retry}>
+        <QueryClientProvider client={client ?? defaultQueryClient}>
+          <AppContent />
+        </QueryClientProvider>
+      </AppErrorBoundary>
+      <ConfirmDialog
+        open={Boolean(pendingLeave)}
+        onOpenChange={(open) => {
+          if (!open) settlePendingLeave(false)
+        }}
+        danger
+        title={t.status.unsavedChanges}
+        description={pendingLeave ? t.status.unsavedLeaveConfirm.replace('{items}', pendingLeave.items) : ''}
+        confirmLabel={t.status.confirm}
+        cancelLabel={t.status.cancel}
+        onConfirm={() => settlePendingLeave(true)}
+      />
+    </WorkbenchProviders>
   )
 }

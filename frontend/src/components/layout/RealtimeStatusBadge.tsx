@@ -1,5 +1,5 @@
 import { Pause, Play } from 'lucide-react'
-import { AppConnectionStatusBadge, Tooltip, type ConnectionStatus } from '@gewuyou/gkit-ui'
+import { AppConnectionStatusBadge, mapRealtimeStatusToBadge, Tooltip } from '@gewuyou/gkit-ui'
 import { triggerRealtimeReconnect, useRealtimePauseControls } from '@/lib/useRealtimeStream'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -37,10 +37,9 @@ export function RealtimeStatusBadge() {
     )
   }
 
-  const isConnected = status === 'connected'
-  const isReconnecting = status === 'reconnecting' || status === 'connecting'
-  const badgeStatus: ConnectionStatus =
-    status === 'connected' || status === 'connecting' || status === 'reconnecting' ? status : 'polling'
+  const badgeStatus = mapRealtimeStatusToBadge(status)
+  const isConnected = badgeStatus === 'connected'
+  const isReconnecting = badgeStatus === 'reconnecting' || badgeStatus === 'connecting'
 
   const label = isConnected
     ? t.queues.realtimeConnected
@@ -51,7 +50,7 @@ export function RealtimeStatusBadge() {
 
   return (
     <AppConnectionStatusBadge
-      status={badgeStatus}
+      status={status}
       label={label}
       tooltip={tooltip}
       reconnectAriaLabel={t.queues.realtimeReconnectAria}

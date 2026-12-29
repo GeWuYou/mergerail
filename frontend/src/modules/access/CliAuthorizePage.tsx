@@ -419,6 +419,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
             <Button
               type="button"
               variant="danger"
+              data-action-layout="block"
               className="w-full sm:w-auto"
               onClick={() => denyMut.mutate()}
               disabled={approveMut.isPending || denyMut.isPending}
@@ -428,6 +429,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
             </Button>
             <Button
               type="button"
+              data-action-layout="block"
               className="w-full sm:w-auto"
               onClick={() => approveMut.mutate()}
               disabled={approveMut.isPending || denyMut.isPending || effectiveScopes.length === 0}

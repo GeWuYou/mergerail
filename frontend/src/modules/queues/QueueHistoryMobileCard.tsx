@@ -52,6 +52,42 @@ export function exportQueueHistoryRows(format: 'csv' | 'json', subset: readonly 
   ])
 }
 
+export function QueueHistoryRowActions({
+  item,
+  canOperate,
+  retryPending,
+  viewCiLabel,
+  retryLabel,
+  onRetry,
+}: {
+  item: QueueHistoryItem
+  canOperate: boolean
+  retryPending: boolean
+  viewCiLabel: string
+  retryLabel: string
+  onRetry: (item: QueueHistoryItem) => void
+}) {
+  return (
+    <div className="inline-flex items-center gap-1.5">
+      <QueueDiagnosticButton repo={item.repo_full_name} pr={item.pr_number} attemptId={item.id} />
+      {item.last_ci_url && (
+        <Button variant="ghost" size="sm" asChild>
+          <a href={item.last_ci_url} target="_blank" rel="noreferrer">
+            <ExternalLink className="h-3.5 w-3.5" />
+            <span>{viewCiLabel}</span>
+          </a>
+        </Button>
+      )}
+      {canOperate && item.state === 'EJECTED' && (
+        <Button variant="outline" size="sm" onClick={() => onRetry(item)} disabled={retryPending}>
+          <RotateCcw className="h-3.5 w-3.5" />
+          <span>{retryLabel}</span>
+        </Button>
+      )}
+    </div>
+  )
+}
+
 export function PrTitleLink({ url, title, className }: { url?: string; title: string; className: string }) {
   return url ? (
     <a
@@ -153,7 +189,7 @@ export function QueueHistoryMobileCard({
           className="w-full"
         />
         {hasCi && (
-          <Button variant="outline" size="sm" className="w-full" asChild>
+          <Button variant="outline" size="sm" data-action-layout="block" className="w-full" asChild>
             <a href={item.last_ci_url} target="_blank" rel="noreferrer">
               <ExternalLink className="h-3.5 w-3.5" />
               <span>{t.dashboard.viewCI}</span>
@@ -164,6 +200,7 @@ export function QueueHistoryMobileCard({
           <Button
             variant="default"
             size="sm"
+            data-action-layout="block"
             className={cn('w-full', actionCount === 3 && 'col-span-2')}
             onClick={() => onRetry(item)}
             disabled={retryPending}

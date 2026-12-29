@@ -1,10 +1,11 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   connectEventStream,
+  useAdaptivePollInterval,
+  useEventStreamInvalidation,
   type EventStreamClient,
   type RawSseFrame,
-  type RealtimeConnectionStatus,
   type RealtimeEvent,
 } from '@gewuyou/gkit-ui/realtime'
 import { ensureFreshAccessToken, refreshSessionWithOutcome, subscribeAuthChange } from '@/api/client'
@@ -76,6 +77,7 @@ const RECOVERY_QUERY_KEYS: readonly (readonly string[])[] = (() => {
 const CONNECTED_FALLBACK_POLL_MS = 60_000
 
 let activeReconnectHandler: (() => void) | null = null
+let activeFlushHandler: (() => void) | null = null
 
 export function triggerRealtimeReconnect(): void {
   activeReconnectHandler?.()
@@ -134,29 +136,30 @@ function invalidateRealtimeTopics(qc: ReturnType<typeof useQueryClient>, topics:
   }
 }
 
+function invalidateActiveRecoveryQueries(qc: ReturnType<typeof useQueryClient>): void {
+  for (const queryKey of RECOVERY_QUERY_KEYS) {
+    void qc.invalidateQueries({ queryKey, refetchType: 'active' })
+  }
+}
+
 export const realtimeConnector = {
   connect: connectEventStream,
 }
 
 export function useRealtimeStream(enabled = true): void {
   const qc = useQueryClient()
+  const realtimePaused = useUIStore((s) => s.realtimePaused)
+  const [streamClient, setStreamClient] = useState<EventStreamClient | null>(null)
 
   useEffect(() => {
     const setRealtimeStatus = useUIStore.getState().setRealtimeStatus
     if (!enabled) {
+      setStreamClient(null)
       setRealtimeStatus('idle')
       return
     }
 
-    let previousStatus: RealtimeConnectionStatus = 'idle'
-    let hasConnectedOnce = false
     let client: EventStreamClient | null = null
-
-    const invalidateActiveRecoveryQueries = () => {
-      for (const queryKey of RECOVERY_QUERY_KEYS) {
-        void qc.invalidateQueries({ queryKey, refetchType: 'active' })
-      }
-    }
 
     const startClient = () => {
       client?.destroy()
@@ -176,37 +179,12 @@ export function useRealtimeStream(enabled = true): void {
           return outcome.status === 'ok' && Boolean(outcome.data)
         },
         parseEvent: parseMergeRailSseFrame,
-        onStatusChange: (status) => {
-          const wasDegraded =
-            previousStatus === 'reconnecting' ||
-            previousStatus === 'unavailable' ||
-            (hasConnectedOnce && previousStatus !== 'connected')
-          const recovered = wasDegraded && status === 'connected'
-          if (status === 'connected') {
-            hasConnectedOnce = true
-          }
-          previousStatus = status
-          setRealtimeStatus(status)
-          if (recovered && !useUIStore.getState().realtimePaused) {
-            invalidateActiveRecoveryQueries()
-          }
-        },
-        onInvalidate: (invalidation) => {
-          const topics = parseValidTopics(invalidation.topics)
-          if (topics.length === 0) return
-          const ui = useUIStore.getState()
-          if (ui.realtimePaused) {
-            ui.bufferRealtimeTopics(topics)
-            return
-          }
-          invalidateRealtimeTopics(qc, topics)
-        },
       })
+      setStreamClient(client)
     }
 
     const unsubAuth = subscribeAuthChange((ev) => {
       if (ev.type === 'logout' || ev.type === 'expired') {
-        hasConnectedOnce = false
         client?.stop()
         setRealtimeStatus('idle')
         return
@@ -220,7 +198,7 @@ export function useRealtimeStream(enabled = true): void {
 
     const reconnectHandler = () => {
       startClient()
-      invalidateActiveRecoveryQueries()
+      invalidateActiveRecoveryQueries(qc)
     }
     activeReconnectHandler = reconnectHandler
     startClient()
@@ -232,8 +210,47 @@ export function useRealtimeStream(enabled = true): void {
       unsubAuth()
       client?.destroy()
       client = null
+      setStreamClient(null)
     }
   }, [enabled, qc])
+
+  const handleInvalidate = useCallback(
+    (rawTopics: readonly string[]) => {
+      const topics = parseValidTopics(rawTopics)
+      if (topics.length > 0) invalidateRealtimeTopics(qc, topics)
+    },
+    [qc],
+  )
+
+  const handleReconnect = useCallback(() => {
+    invalidateActiveRecoveryQueries(qc)
+  }, [qc])
+
+  const { status, bufferedTopics, flush } = useEventStreamInvalidation({
+    client: streamClient,
+    paused: realtimePaused,
+    onInvalidate: handleInvalidate,
+    onReconnect: handleReconnect,
+  })
+
+  useEffect(() => {
+    useUIStore.getState().setRealtimeStatus(enabled ? status : 'idle')
+  }, [enabled, status])
+
+  useEffect(() => {
+    if (!enabled) return
+    useUIStore.getState().setBufferedTopics(parseValidTopics(bufferedTopics))
+  }, [enabled, bufferedTopics])
+
+  useEffect(() => {
+    if (!enabled) return
+    activeFlushHandler = flush
+    return () => {
+      if (activeFlushHandler === flush) {
+        activeFlushHandler = null
+      }
+    }
+  }, [enabled, flush])
 }
 
 export function useRealtimePauseControls() {
@@ -249,6 +266,11 @@ export function useRealtimePauseControls() {
 
   const resume = useCallback(() => {
     setRealtimePaused(false)
+    if (activeFlushHandler) {
+      activeFlushHandler()
+      consumeBufferedTopics()
+      return
+    }
     const flushed = consumeBufferedTopics()
     if (flushed.length > 0) {
       invalidateRealtimeTopics(qc, flushed)
@@ -268,6 +290,10 @@ export function useRealtimePauseControls() {
 export function useAdaptiveRefetchInterval(fallbackMs: number): number | false {
   const realtimeStatus = useUIStore((s) => s.realtimeStatus)
   const realtimePaused = useUIStore((s) => s.realtimePaused)
-  if (realtimePaused) return false
-  return realtimeStatus === 'connected' ? CONNECTED_FALLBACK_POLL_MS : fallbackMs
+  return useAdaptivePollInterval({
+    status: realtimeStatus,
+    connectedIntervalMs: CONNECTED_FALLBACK_POLL_MS,
+    degradedIntervalMs: fallbackMs,
+    enabled: !realtimePaused,
+  })
 }

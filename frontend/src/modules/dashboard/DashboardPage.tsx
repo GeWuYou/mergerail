@@ -7,15 +7,15 @@ import {
   AppSelect,
   Badge,
   Button,
+  ConfirmDialog,
   DomainCard,
   EmptyState,
   PageHeader,
 } from '@gewuyou/gkit-ui'
 import { AlertTriangle, ArrowRight, Cpu, RefreshCw, Sliders } from 'lucide-react'
 import { api } from '@/api/client'
-import { EjectConfirmDialog } from '@/components/ui/EjectConfirmDialog'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
-import { useQueueControlMutations } from '@/lib/useQueueControlMutations'
+import { buildEjectConfirmProps, useQueueControlMutations } from '@/lib/useQueueControlMutations'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -213,6 +213,7 @@ export function DashboardPage() {
             <Button
               variant="outline"
               size="sm"
+              data-action-layout="block"
               onClick={() => reconcileAllMut.mutate()}
               disabled={reconcileAllMut.isPending}
               className="w-full sm:w-auto"
@@ -271,6 +272,7 @@ export function DashboardPage() {
               <Button
                 variant="outline"
                 size="sm"
+                data-action-layout="block"
                 className="h-8 sm:h-7 text-xs bg-[var(--app-surface)] w-full sm:w-auto shrink-0"
                 asChild
               >
@@ -432,11 +434,14 @@ export function DashboardPage() {
 
       <RunnerTopologyDrawer open={topologyOpen} onOpenChange={setTopologyOpen} topology={runnersData} pools={pools} />
 
-      <EjectConfirmDialog
-        target={ejectTarget}
-        loading={ejectMut.isPending}
-        onClose={() => setEjectTarget(null)}
-        onConfirm={(target, reason) => ejectMut.mutate({ ...target, reason })}
+      <ConfirmDialog
+        {...buildEjectConfirmProps({
+          target: ejectTarget,
+          loading: ejectMut.isPending,
+          t,
+          onClose: () => setEjectTarget(null),
+          onConfirm: (target, reason) => ejectMut.mutate({ ...target, reason }),
+        })}
       />
     </div>
   )

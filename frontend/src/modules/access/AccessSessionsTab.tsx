@@ -120,6 +120,7 @@ export function AccessSessionsTab({ sessions, isLoading, isError, onRetry, roleL
                   <Button
                     size="sm"
                     variant="danger"
+                    data-action-layout="block"
                     className="w-full sm:w-auto shrink-0"
                     onClick={() => setRevokeTarget(s)}
                     disabled={revokeSessionMut.isPending}

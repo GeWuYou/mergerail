@@ -1,9 +1,48 @@
 import { useMutation } from '@tanstack/react-query'
+import type { ConfirmDialogProps } from '@gewuyou/gkit-ui'
 import { api } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+
+export interface EjectTarget {
+  full: string
+  pr: number
+}
+
+export function buildEjectConfirmProps({
+  target,
+  loading,
+  t,
+  onClose,
+  onConfirm,
+}: {
+  target: EjectTarget | null
+  loading: boolean
+  t: ReturnType<typeof getMessages>
+  onClose: () => void
+  onConfirm: (target: EjectTarget, reason?: string) => void
+}): ConfirmDialogProps {
+  return {
+    open: Boolean(target),
+    onOpenChange: (open) => {
+      if (!open) onClose()
+    },
+    title: t.dashboard.ejectConfirmTitle,
+    description: target
+      ? `${target.full}#${target.pr} — ${t.dashboard.ejectConfirmDesc}`
+      : t.dashboard.ejectConfirmDesc,
+    confirmLabel: t.dashboard.eject,
+    cancelLabel: t.status.cancel,
+    danger: true,
+    loading,
+    reasonField: { label: t.dashboard.ejectReasonLabel, placeholder: t.dashboard.ejectReasonPlaceholder },
+    onConfirm: (reason) => {
+      if (target) onConfirm(target, reason || undefined)
+    },
+  }
+}
 
 interface UseQueueControlMutationsOptions {
   reconcileAllDoneLabel: string

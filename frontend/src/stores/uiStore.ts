@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { createToastChannel, type ToastKind } from '@gewuyou/gkit-ui'
 import type { RealtimeConnectionStatus } from '@gewuyou/gkit-ui/realtime'
 import {
   applyAppearanceToElement,
@@ -14,15 +15,9 @@ export type RealtimeTopic =
   'overview' | 'queues' | 'events' | 'audit' | 'analytics' | 'repos' | 'policies' | 'settings' | 'access' | 'update'
 
 const VALID_ACCENTS: readonly AccentPreset[] = ['cobalt', 'sakura', 'astral', 'emerald']
+const LOCALE_ORDER: readonly Locale[] = ['zh-CN', 'en']
 
-type ToastKind = 'success' | 'error' | 'warning' | 'info'
-type ToastDispatcher = (kind: ToastKind, text: string) => void
-
-let toastDispatcher: ToastDispatcher | null = null
-
-export function registerToastDispatcher(dispatcher: ToastDispatcher | null): void {
-  toastDispatcher = dispatcher
-}
+export const toastChannel = createToastChannel()
 
 export interface UIState {
   theme: Theme
@@ -39,7 +34,6 @@ export interface UIState {
   realtimeStatus: RealtimeConnectionStatus
   realtimePaused: boolean
   bufferedTopics: RealtimeTopic[]
-  toast: { id: number; kind: ToastKind; text: string } | null
   setTheme: (theme: Theme) => void
   toggleTheme: () => void
   setAccent: (accent: AccentPreset) => void
@@ -56,10 +50,10 @@ export interface UIState {
   markNotificationsRead: (iso?: string) => void
   setRealtimeStatus: (status: RealtimeConnectionStatus) => void
   setRealtimePaused: (paused: boolean) => void
+  setBufferedTopics: (topics: readonly RealtimeTopic[]) => void
   bufferRealtimeTopics: (topics: readonly RealtimeTopic[]) => void
   consumeBufferedTopics: () => RealtimeTopic[]
   showToast: (kind: ToastKind, text: string) => void
-  clearToast: () => void
 }
 
 function safeStorageGet(key: string): string | null {
@@ -184,7 +178,6 @@ export const useUIStore = create<UIState>((set, get) => ({
   realtimeStatus: 'idle',
   realtimePaused: false,
   bufferedTopics: [],
-  toast: null,
   setTheme: (theme) => {
     const resolvedTheme = applyAppearance(theme, get().accent)
     safeStorageSet('mq_theme', theme)
@@ -213,7 +206,8 @@ export const useUIStore = create<UIState>((set, get) => ({
     })
   },
   toggleLocale: () => {
-    const next: Locale = get().locale === 'zh-CN' ? 'en' : 'zh-CN'
+    const idx = LOCALE_ORDER.indexOf(get().locale)
+    const next = LOCALE_ORDER[(idx + 1) % LOCALE_ORDER.length]
     get().setLocale(next)
   },
   setSidebarCollapsed: (collapsed) => {
@@ -241,6 +235,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   },
   setRealtimeStatus: (realtimeStatus) => set({ realtimeStatus }),
   setRealtimePaused: (realtimePaused) => set({ realtimePaused }),
+  setBufferedTopics: (topics) => set({ bufferedTopics: [...new Set(topics)] }),
   bufferRealtimeTopics: (topics) => {
     if (topics.length === 0) return
     set((state) => {
@@ -255,16 +250,8 @@ export const useUIStore = create<UIState>((set, get) => ({
     return current
   },
   showToast: (kind, text) => {
-    const id = Date.now()
-    set({ toast: { id, kind, text } })
-    toastDispatcher?.(kind, text)
-    if (typeof window !== 'undefined') {
-      window.setTimeout(() => {
-        if (get().toast?.id === id) set({ toast: null })
-      }, 4000)
-    }
+    toastChannel.toast(kind, text)
   },
-  clearToast: () => set({ toast: null }),
 }))
 
 if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {

@@ -171,6 +171,7 @@ export function EnginePulseCard({ overview, webhook, runtime, updateInfo }: Engi
           <Button
             variant={updateInfo?.update_available ? 'default' : 'outline'}
             size="sm"
+            data-action-layout="block"
             className="w-full mt-1"
             onClick={() => setUpdateModalOpen(true)}
           >

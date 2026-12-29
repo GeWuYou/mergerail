@@ -822,23 +822,27 @@ describe('App workbench, dashboard analytics & auth gate', () => {
 
   it('mounts interactive RealtimeStatusBadge in AppShell header, hides Dashboard Refresh, renames Repos sync, and protects dirty PoliciesPage edits', async () => {
     useUIStore.getState().setLocale('en')
-    const streamRef: { onStatus?: (s: gkitRealtime.RealtimeConnectionStatus) => void } = {}
+    const statusListeners = new Set<(s: gkitRealtime.RealtimeConnectionStatus) => void>()
+    let currentStatus: gkitRealtime.RealtimeConnectionStatus = 'reconnecting'
+    const emitStatus = (next: gkitRealtime.RealtimeConnectionStatus) => {
+      currentStatus = next
+      for (const listener of statusListeners) listener(next)
+    }
     const fakeClient: gkitRealtime.EventStreamClient = {
       start: vi.fn(),
       stop: vi.fn(),
       reconnect: vi.fn(),
       destroy: vi.fn(),
-      getStatus: () => 'reconnecting',
+      getStatus: () => currentStatus,
       getLastEventId: () => undefined,
-      subscribeStatus: () => () => {},
+      subscribeStatus: (l) => {
+        statusListeners.add(l)
+        return () => statusListeners.delete(l)
+      },
       subscribeEvent: () => () => {},
       subscribeInvalidation: () => () => {},
     }
-    const connectSpy = vi.spyOn(realtimeConnector, 'connect').mockImplementation((opts) => {
-      streamRef.onStatus = opts.onStatusChange
-      opts.onStatusChange?.('reconnecting')
-      return fakeClient
-    })
+    const connectSpy = vi.spyOn(realtimeConnector, 'connect').mockImplementation(() => fakeClient)
 
     const fetchMock = createFetchMock()
     vi.stubGlobal('fetch', fetchMock)
@@ -857,7 +861,7 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     expect(connectSpy).toHaveBeenCalledTimes(2)
 
     // When connected, badge becomes a non-clickable status pill.
-    streamRef.onStatus?.('connected')
+    emitStatus('connected')
     await waitFor(() => {
       const liveBadge = screen.getByTestId('realtime-status-badge')
       expect(liveBadge.tagName).toBe('SPAN')

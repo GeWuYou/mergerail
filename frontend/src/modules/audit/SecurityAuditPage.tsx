@@ -10,10 +10,12 @@ import {
   PageHeader,
   Tooltip,
   useCopyWithFeedback,
+  useDataTableSelection,
   useDeferredPending,
   type AdaptiveFilterField,
   type AppDataTableSort,
   type DataTableColumn,
+  type DataTableRowKey,
 } from '@gewuyou/gkit-ui'
 import { Check, Copy, Lock, ShieldCheck } from 'lucide-react'
 import { api, type SecurityAuditCategory, type SecurityAuditLog, type SecurityAuditResult } from '@/api/client'
@@ -25,11 +27,10 @@ import {
   ALL_AUDIT_CATEGORIES,
   ALL_AUDIT_RESULTS,
   getAuditActionMeta,
-  getAuditActorTypeLabel,
   getAuditCategoryMeta,
   getAuditResultMeta,
 } from '@/lib/auditMeta'
-import { sortRowsByAccessor, useDebouncedValue, useTableSelection } from '@/lib/tableExport'
+import { sortRowsByAccessor, useDebouncedValue } from '@/lib/tableExport'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { useServerPageBounds, useUrlPagination } from '@/lib/useUrlPagination'
@@ -38,20 +39,18 @@ import { getMessages } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
 import { AuditMetadataCell } from './AuditMetadataCell'
-import { exportSecurityAuditRows, SecurityAuditMobileCard } from './SecurityAuditMobileCard'
+import {
+  AuditActorCell,
+  exportSecurityAuditRows,
+  formatAuditTarget,
+  SecurityAuditMobileCard,
+  shortRequestId,
+} from './SecurityAuditMobileCard'
 import { SecurityAuditSiemExportButton } from './SecurityAuditSiemExportButton'
 
 const PAGE_SIZES = [10, 20, 50, 100] as const
 const DEFAULT_PAGE_SIZE = 50
-
-function shortRequestId(id: string): string {
-  return id.length > 12 ? `${id.slice(0, 8)}…` : id
-}
-
-function formatTarget(rec: SecurityAuditLog): string {
-  if (rec.target_type && rec.target_id) return `${rec.target_type}: ${rec.target_id}`
-  return rec.target_id || rec.target_type || '—'
-}
+const getAuditRowKey = (rec: SecurityAuditLog) => rec.id
 
 export function SecurityAuditPage() {
   const { locale, showToast } = useUIStore()
@@ -83,7 +82,12 @@ export function SecurityAuditPage() {
   const untilParam = searchParams.get('until') ?? ''
 
   const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'time', direction: 'desc' })
-  const { selectedKeys, selectedRows, clearSelection, tableSelection } = useTableSelection<SecurityAuditLog>()
+  const [selectedKeys, setSelectedKeys] = useState<DataTableRowKey[]>([])
+  const clearSelection = useCallback(() => setSelectedKeys([]), [])
+  const tableSelection = useMemo(
+    () => ({ selectedKeys, onSelectionChange: setSelectedKeys, preserveOffPage: true }),
+    [selectedKeys],
+  )
 
   const pollMs = useAdaptiveRefetchInterval(10_000)
   const { data, isLoading, isFetching, isPlaceholderData, isError, refetch } = useQuery({
@@ -128,6 +132,7 @@ export function SecurityAuditPage() {
     [data?.items, sort],
   )
   const total = data?.total ?? items.length
+  const selectedRows = useDataTableSelection(items, getAuditRowKey, tableSelection)?.selectedRows ?? []
 
   const copyRequestId = useCallback(async (reqId: string) => void copy(reqId, reqId), [copy])
 
@@ -271,28 +276,13 @@ export function SecurityAuditPage() {
         label: t.audit.actor,
         sortable: true,
         cellClassName: 'whitespace-nowrap',
-        render: (rec) => {
-          const typeLabel = getAuditActorTypeLabel(rec.actor_type, locale)
-          if (rec.actor_type === 'system' && !rec.actor_name) {
-            return <Badge variant="neutral">{typeLabel}</Badge>
-          }
-          return (
-            <div className="flex items-center gap-1.5">
-              <span className="font-mono text-xs font-medium text-[var(--app-fg)]">
-                {rec.actor_name ? `@${rec.actor_name}` : typeLabel}
-              </span>
-              <Badge variant="neutral" className="text-[10px]">
-                {typeLabel}
-              </Badge>
-            </div>
-          )
-        },
+        render: (rec) => <AuditActorCell record={rec} locale={locale} />,
       },
       {
         key: 'target',
         label: t.audit.target,
         cellClassName: 'whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)]',
-        render: (rec) => formatTarget(rec),
+        render: (rec) => formatAuditTarget(rec),
       },
       {
         key: 'ip',
@@ -420,7 +410,7 @@ export function SecurityAuditPage() {
             columns={columns}
             columnSettings={columnSettings}
             rows={items}
-            rowKey={(rec) => rec.id}
+            rowKey={getAuditRowKey}
             sort={sort ?? undefined}
             onSortChange={(key, direction) => setSort({ key, direction })}
             selection={tableSelection}
@@ -431,7 +421,7 @@ export function SecurityAuditPage() {
             responsiveBreakpoint="md"
             mobileCardsTestId="security-audit-mobile-cards"
             renderMobileCard={(rec) => (
-              <SecurityAuditMobileCard record={rec} locale={locale} formatTarget={formatTarget} />
+              <SecurityAuditMobileCard record={rec} locale={locale} formatTarget={formatAuditTarget} />
             )}
             pagination={buildPagination(total)}
           />

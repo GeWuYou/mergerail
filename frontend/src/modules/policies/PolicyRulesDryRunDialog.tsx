@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import {
-  AppScrollArea,
   Badge,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -55,14 +55,14 @@ export function PolicyRulesDryRunDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:w-[min(94vw,44rem)]">
-        <DialogHeader>
+      <DialogContent scrollable={false} stickyLayout className="sm:w-[min(94vw,44rem)]">
+        <DialogHeader sticky>
           <DialogTitle>{tr.dryRunTitle}</DialogTitle>
           <DialogDescription>{tr.dryRunDesc}</DialogDescription>
         </DialogHeader>
 
-        <AppScrollArea type="hover" className="max-h-[65vh] pr-2">
-          <div className="space-y-3.5 py-2">
+        <DialogBody>
+          <div className="space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label htmlFor="rules-eval-repo">{tr.dryRunRepo}</Label>
@@ -176,9 +176,9 @@ export function PolicyRulesDryRunDialog({
               </div>
             )}
           </div>
-        </AppScrollArea>
+        </DialogBody>
 
-        <DialogFooter>
+        <DialogFooter sticky>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {t.status.cancel}
           </Button>

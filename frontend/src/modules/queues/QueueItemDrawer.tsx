@@ -131,7 +131,7 @@ export function QueueItemDrawer({ target, allTargets, onSelectTarget, onEject, o
   const item = target?.item
   const pool = diag?.pool
   const failedJobs = diag?.failed_jobs ?? []
-  const nextActionLabel = diag ? t.queues.diagnostics.actions[diag.next_action] : null
+  const nextActionLabel = diag && diag.next_action !== 'none' ? t.queues.diagnostics.actions[diag.next_action] : null
 
   function handleNextAction() {
     if (!diag || !target) return

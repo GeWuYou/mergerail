@@ -435,7 +435,7 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
     await waitForUiSettled(page, '/')
 
     // Seeded analytics render real ECharts SVG instances and non-zero auto-merged KPI
-    await expect(page.locator('main [role="img"] svg').first()).toBeVisible()
+    await expect(page.locator('main [role="region"] svg').first()).toBeVisible()
     await expect(page.getByTestId('kpi-card-auto_merged')).toContainText('3')
 
     // Webhook-signature alert routes to /settings?section=diagnostics and displays seeded deliveries

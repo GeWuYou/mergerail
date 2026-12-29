@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ArrowLeft, Lock, Trash2 } from 'lucide-react'
 import type { PermissionDefinition, RoleRecord } from '@/api/client'
-import { AppCheckbox, Badge, Button, DialogFooter, Input, Label } from '@gewuyou/gkit-ui'
+import { AppCheckbox, AppFormValidationFeedback, Badge, Button, DialogFooter, Input, Label } from '@gewuyou/gkit-ui'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { getRoleDisplayName, groupPermissionsByDomain, type CapabilityKey } from './rbacCatalog'
@@ -53,6 +53,7 @@ export function RoleEditorForm({
   const isSlugValid = isSystem || SLUG_PATTERN.test(normalizedSlug)
   const isNameValid = name.trim().length > 0
   const canSubmit = isSlugValid && isNameValid && !saving && !deleting
+  const slugValidationError = !isSystem && slug.trim().length > 0 && !isSlugValid ? t.access.roleFormSlugHint : null
 
   const capDescriptions = t.access.cliAuth.capDescriptions as Record<CapabilityKey, string>
   const domainLabels = t.access.roleDomains as Record<string, string>
@@ -109,6 +110,7 @@ export function RoleEditorForm({
             value={slug}
             onChange={(e) => setSlug(e.target.value)}
             placeholder={t.access.roleFormSlugPlaceholder}
+            aria-invalid={Boolean(slugValidationError) || undefined}
             disabled={isSystem || saving || deleting}
             required
           />
@@ -248,6 +250,8 @@ export function RoleEditorForm({
           )}
         </div>
       )}
+
+      <AppFormValidationFeedback error={slugValidationError} fieldId="role-editor-slug" />
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onBack} disabled={saving || deleting}>

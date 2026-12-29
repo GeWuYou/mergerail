@@ -3,7 +3,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, Radio, RefreshCw, RotateCcw } from 'lucide-react'
 import { api } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
-import { AppScrollArea, AppSelect, Badge, Button, DomainCard, EmptyState, Input, Skeleton } from '@gewuyou/gkit-ui'
+import {
+  AppErrorFeedback,
+  AppScrollArea,
+  AppSelect,
+  Badge,
+  Button,
+  DomainCard,
+  EmptyState,
+  Input,
+  Skeleton,
+} from '@gewuyou/gkit-ui'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
@@ -109,21 +119,7 @@ export function WebhookDeliveriesSection({ locale }: { locale: Locale }) {
         </div>
 
         {isError && !data ? (
-          <div
-            role="alert"
-            className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--app-danger)]"
-          >
-            <span>{t.status.loadFailed}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 text-xs bg-[var(--app-surface)]"
-              onClick={() => void refetch()}
-            >
-              {t.status.retry}
-            </Button>
-          </div>
+          <AppErrorFeedback message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={() => void refetch()} />
         ) : isLoading && !data ? (
           <div className="space-y-2.5">
             <Skeleton className="h-14 w-full rounded-xl" />

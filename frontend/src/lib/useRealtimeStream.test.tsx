@@ -2,7 +2,7 @@ import { act, render, renderHook } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { EventStreamClient, EventStreamOptions } from '@gewuyou/gkit-ui/realtime'
+import type { EventStreamClient, RealtimeConnectionStatus, RealtimeInvalidation } from '@gewuyou/gkit-ui/realtime'
 import { useUIStore } from '@/stores/uiStore'
 import {
   realtimeConnector,
@@ -50,23 +50,36 @@ describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
     const qc = new QueryClient()
     const invalidateSpy = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue()
 
-    let capturedOptions: EventStreamOptions | null = null
+    const statusListeners = new Set<(s: RealtimeConnectionStatus) => void>()
+    const invalidationListeners = new Set<(inv: RealtimeInvalidation) => void>()
+    let currentStatus: RealtimeConnectionStatus = 'connected'
+    const emitStatus = (next: RealtimeConnectionStatus) => {
+      currentStatus = next
+      for (const listener of statusListeners) listener(next)
+    }
+    const emitInvalidation = (inv: RealtimeInvalidation) => {
+      for (const listener of invalidationListeners) listener(inv)
+    }
+
     const destroySpy = vi.fn()
     const fakeClient: EventStreamClient = {
       start: vi.fn(),
       stop: vi.fn(),
       reconnect: vi.fn(),
       destroy: destroySpy,
-      getStatus: () => 'connected',
+      getStatus: () => currentStatus,
       getLastEventId: () => undefined,
-      subscribeStatus: () => () => {},
+      subscribeStatus: (l) => {
+        statusListeners.add(l)
+        return () => statusListeners.delete(l)
+      },
       subscribeEvent: () => () => {},
-      subscribeInvalidation: () => () => {},
+      subscribeInvalidation: (l) => {
+        invalidationListeners.add(l)
+        return () => invalidationListeners.delete(l)
+      },
     }
-    const connectSpy = vi.spyOn(realtimeConnector, 'connect').mockImplementation((opts) => {
-      capturedOptions = opts
-      return fakeClient
-    })
+    const connectSpy = vi.spyOn(realtimeConnector, 'connect').mockImplementation(() => fakeClient)
 
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={qc}>{children}</QueryClientProvider>
@@ -74,7 +87,7 @@ describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
     render(<StreamHarness />, { wrapper })
 
     act(() => {
-      capturedOptions?.onInvalidate?.({
+      emitInvalidation({
         topics: ['queues', 'events', 'audit', 'analytics', 'access', 'update', 'settings', 'policies'],
         scopes: [],
         events: [],
@@ -102,7 +115,9 @@ describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
     const { result: pauseCtrl } = renderHook(() => useRealtimePauseControls(), { wrapper })
     act(() => {
       pauseCtrl.current.pause()
-      capturedOptions?.onInvalidate?.({ topics: ['queues', 'events'], scopes: [], events: [] })
+    })
+    act(() => {
+      emitInvalidation({ topics: ['queues', 'events'], scopes: [], events: [] })
     })
     expect(invalidateSpy).not.toHaveBeenCalled()
     expect(pauseCtrl.current.bufferedCount).toBe(2)
@@ -118,10 +133,13 @@ describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
     // Reconnect from reconnecting -> connected invalidates active domain queries.
     invalidateSpy.mockClear()
     act(() => {
-      capturedOptions?.onStatusChange?.('reconnecting')
-      capturedOptions?.onStatusChange?.('connected')
+      emitStatus('reconnecting')
+    })
+    act(() => {
+      emitStatus('connected')
     })
     expect(useUIStore.getState().realtimeStatus).toBe('connected')
+    expect(invalidateSpy.mock.calls.length).toBeGreaterThan(0)
     expect(invalidateSpy.mock.calls.every((c) => (c[0] as { refetchType?: string }).refetchType === 'active')).toBe(
       true,
     )

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import {
   AppDataTable,
   AppFloatingBatchBar,
@@ -7,17 +7,19 @@ import {
   Button,
   type AppDataTableSort,
   type DataTableColumn,
+  type DataTableRowKey,
   DomainCard,
   EmptyState,
   Popover,
   PopoverContent,
   PopoverTrigger,
+  useDataTableSelection,
 } from '@gewuyou/gkit-ui'
 import { ChevronDown, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { APITokenView, UserRole } from '@/api/client'
 import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
-import { sortRowsByAccessor, useTableSelection } from '@/lib/tableExport'
+import { sortRowsByAccessor } from '@/lib/tableExport'
 import { cn, formatDateOnly, formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -44,6 +46,8 @@ interface ServiceTokensSectionProps {
   isRotating?: boolean
 }
 
+const getTokenRowKey = (tok: APITokenView) => tok.id
+
 export function ServiceTokensSection({
   tokens,
   isLoading = false,
@@ -60,7 +64,12 @@ export function ServiceTokensSection({
 
   const [filter, setFilter] = useState<'active' | 'all'>('active')
   const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'name', direction: 'asc' })
-  const { selectedKeys, selectedRows, clearSelection, tableSelection } = useTableSelection<APITokenView>()
+  const [selectedKeys, setSelectedKeys] = useState<DataTableRowKey[]>([])
+  const clearSelection = useCallback(() => setSelectedKeys([]), [])
+  const tableSelection = useMemo(
+    () => ({ selectedKeys, onSelectionChange: setSelectedKeys, preserveOffPage: true }),
+    [selectedKeys],
+  )
   const [bulkRevoking, setBulkRevoking] = useState(false)
   const [pendingRevoke, setPendingRevoke] = useState<APITokenView | null>(null)
   const [pendingRotate, setPendingRotate] = useState<APITokenView | null>(null)
@@ -77,6 +86,8 @@ export function ServiceTokensSection({
       }),
     [activeTokens, filter, sort, tokens],
   )
+  const selectionCtrl = useDataTableSelection(visibleTokens, getTokenRowKey, tableSelection)
+  const selectedRows = useMemo(() => selectionCtrl?.selectedRows ?? [], [selectionCtrl?.selectedRows])
   const selectedActiveTokens = useMemo(() => selectedRows.filter((tok) => !tok.revoked_at), [selectedRows])
 
   async function handleBulkRevoke(targets: readonly APITokenView[]) {
@@ -364,7 +375,7 @@ export function ServiceTokensSection({
         <AppDataTable
           columns={columns}
           rows={visibleTokens}
-          rowKey={(tok) => tok.id}
+          rowKey={getTokenRowKey}
           sort={sort ?? undefined}
           onSortChange={(key, direction) => setSort({ key, direction })}
           selection={tableSelection}

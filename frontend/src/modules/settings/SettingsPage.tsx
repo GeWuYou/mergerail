@@ -313,6 +313,7 @@ export function SettingsPage() {
                         key={item.id}
                         type="button"
                         data-section={item.id}
+                        data-action-layout="tile"
                         aria-current={active ? 'page' : undefined}
                         onClick={() => handleSectionChange(item.id)}
                         className={cn(

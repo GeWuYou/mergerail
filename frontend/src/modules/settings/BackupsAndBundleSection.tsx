@@ -3,7 +3,18 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { DatabaseBackup, Download, FileJson, RefreshCw } from 'lucide-react'
 import { api, type SystemBackupItem, type SystemBackupResponse } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
-import { AppSelect, Badge, Button, DomainCard, EmptyState, Input, Label, Skeleton, Switch } from '@gewuyou/gkit-ui'
+import {
+  AppErrorFeedback,
+  AppSelect,
+  Badge,
+  Button,
+  DomainCard,
+  EmptyState,
+  Input,
+  Label,
+  Skeleton,
+  Switch,
+} from '@gewuyou/gkit-ui'
 import { cn, formatBytes, formatDateTime, formatDuration } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -135,21 +146,11 @@ export function BackupsAndBundleSection({
           )}
 
           {backupsError && !backupsData ? (
-            <div
-              role="alert"
-              className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--app-danger)]"
-            >
-              <span>{t.status.loadFailed}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 text-xs bg-[var(--app-surface)]"
-                onClick={() => void refetch()}
-              >
-                {t.status.retry}
-              </Button>
-            </div>
+            <AppErrorFeedback
+              message={t.status.loadFailed}
+              retryLabel={t.status.retry}
+              onRetry={() => void refetch()}
+            />
           ) : loadingBackups && !backupsData ? (
             <div className="space-y-2">
               <Skeleton className="h-12 w-full rounded-xl" />

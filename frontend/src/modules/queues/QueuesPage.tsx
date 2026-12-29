@@ -19,9 +19,8 @@ import {
 import { GitBranch, GitPullRequest, History, RefreshCw, Search, Sliders } from 'lucide-react'
 import { api, type RepoQueueView } from '@/api/client'
 import { RealtimePauseBanner } from '@/components/layout/AppShellParts'
-import { EjectConfirmDialog } from '@/components/ui/EjectConfirmDialog'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
-import { useQueueControlMutations } from '@/lib/useQueueControlMutations'
+import { buildEjectConfirmProps, useQueueControlMutations } from '@/lib/useQueueControlMutations'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn, splitRepoPath } from '@/lib/utils'
 import { resolveApiErrorMessage } from '@/api/clientError'
@@ -385,11 +384,14 @@ export function QueuesPage() {
         onRefresh={refreshAll}
       />
 
-      <EjectConfirmDialog
-        target={ejectTarget}
-        loading={ejectMut.isPending}
-        onClose={() => setEjectTarget(null)}
-        onConfirm={(target, reason) => ejectMut.mutate({ ...target, reason })}
+      <ConfirmDialog
+        {...buildEjectConfirmProps({
+          target: ejectTarget,
+          loading: ejectMut.isPending,
+          t,
+          onClose: () => setEjectTarget(null),
+          onConfirm: (target, reason) => ejectMut.mutate({ ...target, reason }),
+        })}
       />
       <ConfirmDialog
         open={Boolean(abortBatchTarget)}
