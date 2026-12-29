@@ -54,8 +54,10 @@ func runAudit(ctx context.Context, opts globalOpts, args []string, stdout, stder
 	switch args[0] {
 	case "list":
 		return runAuditList(ctx, opts, args[1:], stdout, stderr)
+	case "export":
+		return runAuditExport(ctx, opts, args[1:], stdout, stderr)
 	default:
-		return fmt.Errorf("unknown audit subcommand %q (expected: list)", args[0])
+		return fmt.Errorf("unknown audit subcommand %q (expected: list|export)", args[0])
 	}
 }
 

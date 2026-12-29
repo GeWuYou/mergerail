@@ -30,6 +30,9 @@ const (
 	NotifyKindDingTalk       NotificationChannelKind = "dingtalk"
 	NotifyKindTelegram       NotificationChannelKind = "telegram"
 	NotifyKindSMTP           NotificationChannelKind = "smtp"
+	NotifyKindPagerDuty      NotificationChannelKind = "pagerduty"
+	NotifyKindMSTeams        NotificationChannelKind = "msteams"
+	NotifyKindWeCom          NotificationChannelKind = "wecom"
 )
 
 // NotificationDeliveryStatus records the final outcome of an outbound notification delivery.
@@ -52,6 +55,9 @@ func AllNotificationChannelKinds() []NotificationChannelKind {
 		NotifyKindDingTalk,
 		NotifyKindTelegram,
 		NotifyKindSMTP,
+		NotifyKindPagerDuty,
+		NotifyKindMSTeams,
+		NotifyKindWeCom,
 	}
 }
 
@@ -64,7 +70,10 @@ func IsValidNotificationChannelKind(kind NotificationChannelKind) bool {
 		NotifyKindFeishu,
 		NotifyKindDingTalk,
 		NotifyKindTelegram,
-		NotifyKindSMTP:
+		NotifyKindSMTP,
+		NotifyKindPagerDuty,
+		NotifyKindMSTeams,
+		NotifyKindWeCom:
 		return true
 	default:
 		return false
@@ -213,12 +222,25 @@ func ValidateNotificationChannel(ch NotificationChannel) error {
 }
 
 func validateChannelTransport(norm NotificationChannel) error {
+	if err := validateChannelDeliveryControls(norm.Config); err != nil {
+		return err
+	}
 	switch norm.Kind {
-	case NotifyKindGenericWebhook, NotifyKindSlack, NotifyKindDiscord, NotifyKindFeishu, NotifyKindDingTalk:
+	case NotifyKindGenericWebhook, NotifyKindSlack, NotifyKindDiscord, NotifyKindFeishu, NotifyKindDingTalk, NotifyKindMSTeams, NotifyKindWeCom:
 		if norm.TargetURL == "" {
 			return fmt.Errorf("%w: target_url is required for %s channel", ErrInvalidPolicy, norm.Kind)
 		}
 		return validateChannelHTTPURL(norm.TargetURL)
+	case NotifyKindPagerDuty:
+		if norm.TargetURL != "" {
+			if err := validateChannelHTTPURL(norm.TargetURL); err != nil {
+				return err
+			}
+		}
+		if norm.Secret == "" && ExtractConfigString(norm.Config, "routing_key") == "" {
+			return fmt.Errorf("%w: pagerduty channel requires secret or config.routing_key", ErrInvalidPolicy)
+		}
+		return nil
 	case NotifyKindTelegram:
 		if ExtractTelegramChatID(norm.Config) == "" {
 			return fmt.Errorf("%w: telegram channel requires config.chat_id", ErrInvalidPolicy)

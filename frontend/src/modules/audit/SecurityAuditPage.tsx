@@ -39,6 +39,7 @@ import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
 import { AuditMetadataCell } from './AuditMetadataCell'
 import { exportSecurityAuditRows, SecurityAuditMobileCard } from './SecurityAuditMobileCard'
+import { SecurityAuditSiemExportButton } from './SecurityAuditSiemExportButton'
 
 const PAGE_SIZES = [10, 20, 50, 100] as const
 const DEFAULT_PAGE_SIZE = 50
@@ -381,6 +382,15 @@ export function SecurityAuditPage() {
             searchPlaceholder={t.audit.searchPlaceholder}
             trailing={
               <div className="flex items-center gap-1.5">
+                <SecurityAuditSiemExportButton
+                  locale={locale}
+                  category={categoryFilter || undefined}
+                  action={actionFilter || undefined}
+                  result={resultFilter || undefined}
+                  q={debouncedQuery.trim() || undefined}
+                  since={sinceParam || undefined}
+                  until={untilParam || undefined}
+                />
                 <ExportMenuButton
                   locale={locale}
                   disabled={items.length === 0}

@@ -25,10 +25,12 @@ func runPolicy(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		return runPolicySet(ctx, cli, opts, args[1:], stdout, stderr)
 	case "simulate":
 		return runPolicySimulate(ctx, cli, opts, args[1:], stdout, stderr)
+	case "rules-eval":
+		return runPolicyRulesEval(ctx, cli, opts, args[1:], stdout, stderr)
 	case "repo":
 		return runPolicyRepo(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
-		return fmt.Errorf("unknown policy subcommand %q (expected: get|set|simulate|repo)", args[0])
+		return fmt.Errorf("unknown policy subcommand %q (expected: get|set|simulate|rules-eval|repo)", args[0])
 	}
 }
 

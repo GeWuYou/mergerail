@@ -132,12 +132,19 @@ func (e *Engine) evaluateSimulatedPulls(
 
 	for _, pr := range filteredPRs {
 		weight, prioLabel := eff.ResolvePriorityForPR(pr.LabelNames(), pr.Author)
+		ruleEval := e.evaluatePRPolicyRules(ctx, owner, repo, defaultBranch, eff, pr)
+		if ruleEval.PriorityWeight != nil {
+			weight = *ruleEval.PriorityWeight
+		}
 		urgent := weight <= domain.PriorityUrgent
-		lane := e.classifyPRLane(ctx, owner, repo, eff, pr.Number)
+		lane := ruleEval.Lane
+		if lane == "" {
+			lane = e.classifyPRLane(ctx, owner, repo, eff, pr.Number)
+		}
 		deps := depsByPR[pr.Number]
 		cycleReason, hasCycle := cycleReasons[pr.Number]
 
-		eligible, reason := e.simulatePREligibility(ctx, owner, repo, defaultBranch, eff, pr, &runsCache)
+		eligible, reason := e.simulatePREligibility(ctx, owner, repo, defaultBranch, eff, pr, ruleEval, &runsCache)
 		if hasCycle {
 			eligible = false
 			reason = cycleReason
@@ -161,7 +168,11 @@ func (e *Engine) evaluateSimulatedPulls(
 			continue
 		}
 		eligiblePRs = append(eligiblePRs, simPR)
-		if isSimulationPRBatchReady(deps, openByNum, fw, freezeActive, urgent) {
+		allowFreezeBypass := (fw != nil && fw.AllowUrgentBypass && urgent)
+		if ruleEval.FreezeOverride != nil {
+			allowFreezeBypass = *ruleEval.FreezeOverride
+		}
+		if !hasOpenUnmergedDep(deps, openByNum) && (!freezeActive || allowFreezeBypass) {
 			readyForBatch = append(readyForBatch, domain.QueueItem{
 				PRNumber:       pr.Number,
 				BaseBranch:     pr.BaseBranch,
@@ -176,13 +187,6 @@ func (e *Engine) evaluateSimulatedPulls(
 
 	sortSimulationResults(eligiblePRs, rejectedPRs)
 	return eligiblePRs, rejectedPRs, readyForBatch
-}
-
-func isSimulationPRBatchReady(deps []int, openByNum map[int]forge.PullRequest, fw *domain.FreezeWindow, freezeActive, urgent bool) bool {
-	if hasOpenUnmergedDep(deps, openByNum) {
-		return false
-	}
-	return !freezeActive || (fw != nil && fw.AllowUrgentBypass && urgent)
 }
 
 func sortSimulationResults(eligiblePRs, rejectedPRs []domain.PolicySimulationPR) {
@@ -202,6 +206,7 @@ func (e *Engine) simulatePREligibility(
 	owner, repo, defaultBranch string,
 	eff domain.EffectivePolicy,
 	pr forge.PullRequest,
+	ruleEval domain.RuleEvaluationResult,
 	runsCache *repoActionRunsCache,
 ) (bool, string) {
 	if pr.Draft {
@@ -210,6 +215,9 @@ func (e *Engine) simulatePREligibility(
 	if holdLbl, hasHold := eff.HasHoldLabel(pr.LabelNames()); hasHold {
 		return false, fmt.Sprintf("PR has hold label %q", holdLbl)
 	}
+	if ruleEval.AutoHold {
+		return false, ruleEval.AutoHoldReason
+	}
 	if eff.EffectiveEnrollmentMode() == "auto_ready" {
 		if ok, reason := e.simulateAutoReadyEligibility(ctx, owner, repo, defaultBranch, eff, pr, runsCache); !ok {
 			return false, reason
@@ -217,7 +225,7 @@ func (e *Engine) simulatePREligibility(
 	} else if !pr.HasLabel(eff.Labels.Queue) {
 		return false, "queue label missing"
 	}
-	return e.checkPRApprovalGate(ctx, owner, repo, eff, pr)
+	return e.checkPRApprovalGateWithExtra(ctx, owner, repo, eff, pr, ruleEval.ExtraApprovals)
 }
 
 func (e *Engine) simulateAutoReadyEligibility(

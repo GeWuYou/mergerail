@@ -131,6 +131,13 @@ var IdentifierPolicies = map[string]idguard.TablePolicy{
 		Kind:   idguard.KindNatural,
 		Reason: "Normalized cross-repository Depends-On edge table keyed by composite (repo_full_name, pr_number, target_repo_full_name, target_pr_number).",
 	},
+	"instance_leases": {
+		Kind:   idguard.KindNatural,
+		Reason: "Single-writer HA leader election lease table keyed by logical lease_key with monotonic fencing_token.",
+		TextReferences: map[string]string{
+			"holder_id": "Ephemeral instance/replica identifier holding the single-writer scheduler lease.",
+		},
+	},
 
 	// Security lookup tables (2): key or OAuth 2.1 public client lookup semantics.
 	"system_secrets": {

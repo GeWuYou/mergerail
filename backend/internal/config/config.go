@@ -75,6 +75,10 @@ type Config struct {
 	UpdateExecutorToken     string
 	UpdateExecutorMode      string
 	UpdateStateDir          string
+	OTEL                    OTELConfig
+	Storage                 StorageConfig
+	OffsiteBackup           OffsiteBackupConfig
+	ChatOps                 ChatOpsConfig
 }
 
 // BootstrapPolicy describes optional YAML policy seeded on initial database boot.
@@ -223,6 +227,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := c.validateP1Config(); err != nil {
+		return err
+	}
+	if err := c.validateP2Config(); err != nil {
 		return err
 	}
 	if err := validatePRStatusRepos(c.PRStatusRepos); err != nil {

@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Cpu, FolderCog, Play, Sliders } from 'lucide-react'
+import { Cpu, FlaskConical, FolderCog, Play, Sliders } from 'lucide-react'
 import { Button, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '@gewuyou/gkit-ui'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { GlobalPolicyTab } from './GlobalPolicyTab'
 import { parsePoliciesTab } from './policyHelpers'
+import { PolicyRulesDryRunDialog } from './PolicyRulesDryRunDialog'
 import { PolicySimulatorDialog } from './PolicySimulatorDialog'
 import { RepoOverridesTab } from './RepoOverridesTab'
 import { RunnerPoolsTab } from './RunnerPoolsTab'
@@ -18,6 +19,7 @@ export function PoliciesPage() {
   const canWritePolicies = can('policies.write')
   const [searchParams, setSearchParams] = useSearchParams()
   const [simulatorOpen, setSimulatorOpen] = useState(false)
+  const [rulesDryRunOpen, setRulesDryRunOpen] = useState(false)
   const activeTab = parsePoliciesTab(searchParams.get('tab'))
 
   function handleTabChange(nextTab: string) {
@@ -38,16 +40,28 @@ export function PoliciesPage() {
         title={t.policies.title}
         description={t.policies.subtitle}
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid="open-policy-simulator-btn"
-            onClick={() => setSimulatorOpen(true)}
-          >
-            <Play className="h-3.5 w-3.5" />
-            <span>{t.policies.simulateBtn}</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="open-policy-rules-eval-btn"
+              onClick={() => setRulesDryRunOpen(true)}
+            >
+              <FlaskConical className="h-3.5 w-3.5" />
+              <span>{t.p2.rules.dryRunBtn}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="open-policy-simulator-btn"
+              onClick={() => setSimulatorOpen(true)}
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>{t.policies.simulateBtn}</span>
+            </Button>
+          </div>
         }
       />
 
@@ -81,6 +95,7 @@ export function PoliciesPage() {
       </Tabs>
 
       <PolicySimulatorDialog open={simulatorOpen} onOpenChange={setSimulatorOpen} />
+      <PolicyRulesDryRunDialog open={rulesDryRunOpen} onOpenChange={setRulesDryRunOpen} />
     </div>
   )
 }

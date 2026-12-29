@@ -19,6 +19,7 @@ import {
   Label,
 } from '@gewuyou/gkit-ui'
 import { getMessages, type Locale } from '@/locales'
+import { NotificationChannelAdvancedFields } from './NotificationChannelAdvancedFields'
 
 const ALL_CHANNEL_KINDS: readonly NotificationChannelKind[] = [
   'generic_webhook',
@@ -28,6 +29,9 @@ const ALL_CHANNEL_KINDS: readonly NotificationChannelKind[] = [
   'dingtalk',
   'telegram',
   'smtp',
+  'pagerduty',
+  'msteams',
+  'wecom',
 ]
 
 const ALL_CHANNEL_EVENTS: readonly NotificationEventType[] = [
@@ -91,6 +95,10 @@ export function NotificationChannelDialog({
   const [smtpTo, setSmtpTo] = useState('')
   const [smtpUser, setSmtpUser] = useState('')
   const [smtpStartTls, setSmtpStartTls] = useState(true)
+  const [dedupWindowSec, setDedupWindowSec] = useState('')
+  const [cooldownSec, setCooldownSec] = useState('')
+  const [digestIntervalSec, setDigestIntervalSec] = useState('')
+  const [chatopsInteractive, setChatopsInteractive] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -108,6 +116,10 @@ export function NotificationChannelDialog({
       setSmtpTo(readConfigStr(channel.config, 'to'))
       setSmtpUser(readConfigStr(channel.config, 'username'))
       setSmtpStartTls(Boolean(channel.config?.use_starttls ?? true))
+      setDedupWindowSec(readConfigStr(channel.config, 'dedup_window_sec'))
+      setCooldownSec(readConfigStr(channel.config, 'cooldown_sec'))
+      setDigestIntervalSec(readConfigStr(channel.config, 'digest_interval_sec'))
+      setChatopsInteractive(Boolean(channel.config?.chatops_interactive))
     } else {
       setName('')
       setKind('slack')
@@ -122,6 +134,10 @@ export function NotificationChannelDialog({
       setSmtpTo('')
       setSmtpUser('')
       setSmtpStartTls(true)
+      setDedupWindowSec('')
+      setCooldownSec('')
+      setDigestIntervalSec('')
+      setChatopsInteractive(false)
     }
   }, [open, channel])
 
@@ -142,6 +158,13 @@ export function NotificationChannelDialog({
       if (smtpUser.trim()) config.username = smtpUser.trim()
       config.use_starttls = smtpStartTls
     }
+    const dedupN = Number(dedupWindowSec)
+    if (dedupWindowSec.trim() && Number.isFinite(dedupN) && dedupN > 0) config.dedup_window_sec = dedupN
+    const coolN = Number(cooldownSec)
+    if (cooldownSec.trim() && Number.isFinite(coolN) && coolN > 0) config.cooldown_sec = coolN
+    const digestN = Number(digestIntervalSec)
+    if (digestIntervalSec.trim() && Number.isFinite(digestN) && digestN > 0) config.digest_interval_sec = digestN
+    if (chatopsInteractive && (kind === 'slack' || kind === 'feishu')) config.chatops_interactive = true
     onSubmit({
       name: name.trim(),
       kind,
@@ -287,6 +310,19 @@ export function NotificationChannelDialog({
             <AppCheckbox checked={enabled} ariaLabel={tc.enabledLabel} onCheckedChange={setEnabled} />
             <span>{tc.enabledLabel}</span>
           </label>
+
+          <NotificationChannelAdvancedFields
+            kind={kind}
+            dedupWindowSec={dedupWindowSec}
+            cooldownSec={cooldownSec}
+            digestIntervalSec={digestIntervalSec}
+            chatopsInteractive={chatopsInteractive}
+            t={t}
+            onChangeDedupWindowSec={setDedupWindowSec}
+            onChangeCooldownSec={setCooldownSec}
+            onChangeDigestIntervalSec={setDigestIntervalSec}
+            onChangeChatopsInteractive={setChatopsInteractive}
+          />
 
           <div className="space-y-2">
             <Label>{tc.eventsLabel}</Label>

@@ -14,6 +14,9 @@ func finalizeLoadedConfig(cfg *Config) error {
 	if err := loadP1Config(cfg); err != nil {
 		return err
 	}
+	if err := loadP2Config(cfg); err != nil {
+		return err
+	}
 	return cfg.Validate()
 }
 

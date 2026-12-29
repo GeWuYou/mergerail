@@ -13,6 +13,7 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
+	"github.com/GeWuYou/mergerail/internal/telemetry"
 	"github.com/gin-gonic/gin"
 )
 
@@ -64,6 +65,8 @@ type Handler struct {
 	eventNotifier   EventNotifier
 	commandHandler  CommandHandler
 	repoFilter      func(repoFullName string) bool
+	onProcessed     func(time.Duration)
+	tracer          *telemetry.Tracer
 	writer          *httpresponse.Writer
 	logger          *slog.Logger
 
@@ -209,6 +212,16 @@ func (h *Handler) activeParser() Parser {
 // Handle processes POST /webhook without blocking Forge delivery.
 func (h *Handler) Handle(c *gin.Context) {
 	startedAt := time.Now()
+	defer func() {
+		if h.onProcessed != nil {
+			h.onProcessed(time.Since(startedAt))
+		}
+	}()
+	if h.tracer.Enabled() {
+		ctx, span := h.tracer.Start(c.Request.Context(), "webhook.ingest", telemetry.SpanKindServer)
+		c.Request = c.Request.WithContext(ctx)
+		defer span.End()
+	}
 	if allowed, retryAfter := h.allowRequest(c.ClientIP()); !allowed {
 		c.Header("Retry-After", strconv.Itoa(retryAfter))
 		h.writer.WriteError(c, http.StatusTooManyRequests, "rate_limited", "webhook rate limit exceeded")

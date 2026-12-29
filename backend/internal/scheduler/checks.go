@@ -109,12 +109,38 @@ func resolveRequiredCheckContexts(
 				required = append(required, bp.StatusCheckContexts...)
 			}
 		}
+		if len(eff.ExplicitRequiredChecks) > 0 {
+			required = appendUniqueStringsCI(required, eff.ExplicitRequiredChecks)
+		}
 		return required, nil
 	case "explicit":
 		return append([]string(nil), eff.ExplicitRequiredChecks...), nil
 	default:
+		if len(eff.ExplicitRequiredChecks) > 0 {
+			return append([]string(nil), eff.ExplicitRequiredChecks...), nil
+		}
 		return nil, nil
 	}
+}
+
+func appendUniqueStringsCI(base, extra []string) []string {
+	seen := make(map[string]struct{}, len(base)+len(extra))
+	out := make([]string, 0, len(base)+len(extra))
+	for _, s := range base {
+		seen[strings.ToLower(strings.TrimSpace(s))] = struct{}{}
+		out = append(out, s)
+	}
+	for _, s := range extra {
+		k := strings.ToLower(strings.TrimSpace(s))
+		if k == "" {
+			continue
+		}
+		if _, dup := seen[k]; !dup {
+			seen[k] = struct{}{}
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func indexLatestCommitStatuses(statuses []forge.CommitStatus) (map[string]forge.CommitStatus, string) {

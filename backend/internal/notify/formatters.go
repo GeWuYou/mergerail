@@ -51,6 +51,12 @@ func formatChannelHTTPRequest(ch domain.NotificationChannel, payload Payload, no
 		return formatDingTalk(norm, payload, now)
 	case domain.NotifyKindTelegram:
 		return formatTelegram(norm, payload)
+	case domain.NotifyKindPagerDuty:
+		return formatPagerDuty(norm, payload, now)
+	case domain.NotifyKindMSTeams:
+		return formatMSTeams(norm, payload)
+	case domain.NotifyKindWeCom:
+		return formatWeCom(norm, payload)
 	default:
 		return preparedHTTPRequest{}, fmt.Errorf("%w: unsupported HTTP notification channel kind %q", domain.ErrInvalidPolicy, norm.Kind)
 	}
@@ -84,25 +90,29 @@ func formatSlack(ch domain.NotificationChannel, payload Payload) (preparedHTTPRe
 		sectionText += "\n" + detailLines
 	}
 
-	doc := map[string]any{
-		"text": text,
-		"blocks": []map[string]any{
-			{
-				"type": "header",
-				"text": map[string]any{
-					"type":  "plain_text",
-					"text":  title,
-					"emoji": true,
-				},
-			},
-			{
-				"type": "section",
-				"text": map[string]any{
-					"type": "mrkdwn",
-					"text": sectionText,
-				},
+	blocks := []map[string]any{
+		{
+			"type": "header",
+			"text": map[string]any{
+				"type":  "plain_text",
+				"text":  title,
+				"emoji": true,
 			},
 		},
+		{
+			"type": "section",
+			"text": map[string]any{
+				"type": "mrkdwn",
+				"text": sectionText,
+			},
+		},
+	}
+	if actBlock := buildSlackInteractiveActionsBlock(ch, payload); actBlock != nil {
+		blocks = append(blocks, actBlock)
+	}
+	doc := map[string]any{
+		"text":   text,
+		"blocks": blocks,
 	}
 	if username := extractStringConfig(ch.Config, "username"); username != "" {
 		doc["username"] = username
@@ -145,6 +155,15 @@ func formatFeishu(ch domain.NotificationChannel, payload Payload, now time.Time)
 		content += "\n" + detailLines
 	}
 
+	elements := []map[string]any{
+		{
+			"tag":     "markdown",
+			"content": content,
+		},
+	}
+	if actEl := buildFeishuInteractiveActionElement(ch, payload); actEl != nil {
+		elements = append(elements, actEl)
+	}
 	doc := map[string]any{
 		"msg_type": "interactive",
 		"card": map[string]any{
@@ -155,12 +174,7 @@ func formatFeishu(ch domain.NotificationChannel, payload Payload, now time.Time)
 				},
 				"template": eventFeishuTemplate(payload.Event),
 			},
-			"elements": []map[string]any{
-				{
-					"tag":     "markdown",
-					"content": content,
-				},
-			},
+			"elements": elements,
 		},
 	}
 	if ch.Secret != "" {

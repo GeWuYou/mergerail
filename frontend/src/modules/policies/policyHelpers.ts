@@ -1,4 +1,4 @@
-import type { FreezeWindow, GlobalPolicy, QueueLane, RepoOverride } from '@/api/client'
+import type { FreezeWindow, GlobalPolicy, PolicyRule, QueueLane, RepoOverride } from '@/api/client'
 import type { NamingTemplates } from '@/api/naming'
 import { type SettingSwitchRowItem } from '@gewuyou/gkit-ui'
 import type { getMessages } from '@/locales'
@@ -133,6 +133,7 @@ export interface RepoOverrideDraftInput {
   laneCarryGreen?: TriSelectValue
   lanes?: QueueLane[]
   freezeWindows?: FreezeWindow[]
+  rules?: PolicyRule[]
 }
 
 export function countNamingOverrides(naming?: NamingTemplates): number {
@@ -190,6 +191,7 @@ export function buildRepoOverridePayload(input: RepoOverrideDraftInput): RepoOve
     lane_carry_green_on_disjoint_base: input.laneCarryGreen ? selectToTriBool(input.laneCarryGreen) : undefined,
     lanes: input.lanes && input.lanes.length > 0 ? input.lanes : undefined,
     freeze_windows: input.freezeWindows && input.freezeWindows.length > 0 ? input.freezeWindows : undefined,
+    rules: input.rules && input.rules.length > 0 ? input.rules : undefined,
   }
 }
 

@@ -1,0 +1,362 @@
+package postgres
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/GeWuYou/mergerail/internal/businessid"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/store"
+)
+
+const queueItemCols = `
+	id, repo_full_name, pr_number, base_branch, lane, head_branch, head_sha, base_sha,
+	bot_updated_sha, merge_attempt_method, title, author, html_url, state,
+	priority_weight, priority_label, depends_on_json, author_push_count,
+	conflict_check_count, auto_resolve_count, branch_update_count, batch_id,
+	force_serial, eject_category, merged_by_queue, last_error, last_error_key,
+	last_error_params_json, last_ci_summary, last_ci_summary_key, last_ci_summary_params,
+	last_ci_url, ci_observation_json, enqueued_at, promoted_at, ci_started_at,
+	completed_at, state_entered_at, updated_at`
+
+func scanQueueItem(scanner interface{ Scan(...any) error }) (domain.QueueItem, error) {
+	var it domain.QueueItem
+	var stateStr, depsRaw, ejectStr, errParamsRaw, ciParamsRaw, ciObsRaw string
+	var enq, prom, ciStart, comp, entered, upd string
+	err := scanner.Scan(
+		&it.ID, &it.RepoFullName, &it.PRNumber, &it.BaseBranch, &it.Lane, &it.HeadBranch, &it.HeadSHA, &it.BaseSHA,
+		&it.BotUpdatedSHA, &it.MergeAttemptMethod, &it.Title, &it.Author, &it.HTMLURL, &stateStr,
+		&it.PriorityWeight, &it.PriorityLabel, &depsRaw, &it.AuthorPushCount,
+		&it.ConflictCheckCount, &it.AutoResolveCount, &it.BranchUpdateCount, &it.BatchID,
+		&it.ForceSerial, &ejectStr, &it.MergedByQueue, &it.LastError, &it.LastErrorKey,
+		&errParamsRaw, &it.LastCISummary, &it.LastCISummaryKey, &ciParamsRaw,
+		&it.LastCIURL, &ciObsRaw, &enq, &prom, &ciStart, &comp, &entered, &upd,
+	)
+	if err != nil {
+		return domain.QueueItem{}, err
+	}
+	it.State = domain.QueueState(stateStr)
+	it.EjectCategory = domain.EjectCategory(ejectStr)
+	it.DependsOn = unmarshalIntSlice(depsRaw)
+	it.LastErrorParams = unmarshalStringMap(errParamsRaw)
+	it.LastCISummaryParams = unmarshalStringMap(ciParamsRaw)
+	if strings.TrimSpace(ciObsRaw) != "" {
+		_ = json.Unmarshal([]byte(ciObsRaw), &it.CIObservation)
+	}
+	it.EnqueuedAt = parseTime(enq)
+	it.PromotedAt = parseOptionalTime(prom)
+	it.CIStartedAt = parseOptionalTime(ciStart)
+	it.CompletedAt = parseOptionalTime(comp)
+	it.StateEnteredAt = parseTime(entered)
+	it.UpdatedAt = parseTime(upd)
+	return it, nil
+}
+
+// ListOpenQueueItems returns all non-terminal queue items.
+func (s *Store) ListOpenQueueItems(ctx context.Context) ([]domain.QueueItem, error) {
+	return s.ListOpenQueueItemsScoped(ctx, nil)
+}
+
+// ListOpenQueueItemsScoped returns non-terminal queue items scoped to allowedRepos.
+func (s *Store) ListOpenQueueItemsScoped(ctx context.Context, allowedRepos []string) ([]domain.QueueItem, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+queueItemCols+` FROM queue_items WHERE state NOT IN ('MERGED','EJECTED','REMOVED') ORDER BY priority_weight ASC, enqueued_at ASC, pr_number ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]domain.QueueItem, 0)
+	for rows.Next() {
+		it, err := scanQueueItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		if repoAllowed(it.RepoFullName, allowedRepos) {
+			out = append(out, it)
+		}
+	}
+	return out, rows.Err()
+}
+
+// ListOpenQueueItemsByRepo returns non-terminal queue items for repoFullName.
+func (s *Store) ListOpenQueueItemsByRepo(ctx context.Context, repoFullName string) ([]domain.QueueItem, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+queueItemCols+` FROM queue_items WHERE lower(repo_full_name) = lower($1) AND state NOT IN ('MERGED','EJECTED','REMOVED') ORDER BY priority_weight ASC, enqueued_at ASC, pr_number ASC`, repoFullName)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]domain.QueueItem, 0)
+	for rows.Next() {
+		it, err := scanQueueItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+// GetOpenQueueItem returns the open queue item for (repoFullName, prNumber), or nil.
+func (s *Store) GetOpenQueueItem(ctx context.Context, repoFullName string, prNumber int) (*domain.QueueItem, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+queueItemCols+` FROM queue_items WHERE lower(repo_full_name) = lower($1) AND pr_number = $2 AND state NOT IN ('MERGED','EJECTED','REMOVED') LIMIT 1`, repoFullName, prNumber)
+	it, err := scanQueueItem(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &it, nil
+}
+
+// UpsertQueueItem inserts or updates an open queue item.
+func (s *Store) UpsertQueueItem(ctx context.Context, item domain.QueueItem) (domain.QueueItem, error) {
+	existing, err := s.GetOpenQueueItem(ctx, item.RepoFullName, item.PRNumber)
+	if err != nil {
+		return domain.QueueItem{}, err
+	}
+	if existing != nil {
+		item.ID = existing.ID
+		if err := s.UpdateQueueItem(ctx, item); err != nil {
+			return domain.QueueItem{}, err
+		}
+		return item, nil
+	}
+	now := time.Now().UTC()
+	if strings.TrimSpace(item.ID) == "" {
+		id, idErr := businessid.New()
+		if idErr != nil {
+			return domain.QueueItem{}, idErr
+		}
+		item.ID = id
+	}
+	if item.EnqueuedAt.IsZero() {
+		item.EnqueuedAt = now
+	}
+	if item.StateEnteredAt.IsZero() {
+		item.StateEnteredAt = now
+	}
+	if item.UpdatedAt.IsZero() {
+		item.UpdatedAt = now
+	}
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO queue_items (`+queueItemCols+`) VALUES (
+			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
+			$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39
+		)`,
+		item.ID, item.RepoFullName, item.PRNumber, item.BaseBranch, item.Lane, item.HeadBranch, item.HeadSHA, item.BaseSHA,
+		item.BotUpdatedSHA, item.MergeAttemptMethod, item.Title, item.Author, item.HTMLURL, string(item.State),
+		item.PriorityWeight, item.PriorityLabel, marshalJSONString(item.DependsOn, "[]"), item.AuthorPushCount,
+		item.ConflictCheckCount, item.AutoResolveCount, item.BranchUpdateCount, item.BatchID,
+		item.ForceSerial, string(item.EjectCategory), item.MergedByQueue, item.LastError, item.LastErrorKey,
+		marshalJSONString(item.LastErrorParams, "{}"), item.LastCISummary, item.LastCISummaryKey, marshalJSONString(item.LastCISummaryParams, "{}"),
+		item.LastCIURL, marshalJSONString(item.CIObservation, ""), formatTime(item.EnqueuedAt), formatOptionalTime(item.PromotedAt), formatOptionalTime(item.CIStartedAt),
+		formatOptionalTime(item.CompletedAt), formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt),
+	)
+	return item, err
+}
+
+// UpdateQueueItem updates a tracked queue item by ID.
+func (s *Store) UpdateQueueItem(ctx context.Context, item domain.QueueItem) error {
+	if item.UpdatedAt.IsZero() {
+		item.UpdatedAt = time.Now().UTC()
+	}
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE queue_items SET
+			base_branch=$1, lane=$2, head_branch=$3, head_sha=$4, base_sha=$5,
+			bot_updated_sha=$6, merge_attempt_method=$7, title=$8, author=$9, html_url=$10,
+			state=$11, priority_weight=$12, priority_label=$13, depends_on_json=$14,
+			author_push_count=$15, conflict_check_count=$16, auto_resolve_count=$17,
+			branch_update_count=$18, batch_id=$19, force_serial=$20, eject_category=$21,
+			merged_by_queue=$22, last_error=$23, last_error_key=$24, last_error_params_json=$25,
+			last_ci_summary=$26, last_ci_summary_key=$27, last_ci_summary_params=$28,
+			last_ci_url=$29, ci_observation_json=$30, promoted_at=$31, ci_started_at=$32,
+			completed_at=$33, state_entered_at=$34, updated_at=$35
+		WHERE id=$36`,
+		item.BaseBranch, item.Lane, item.HeadBranch, item.HeadSHA, item.BaseSHA,
+		item.BotUpdatedSHA, item.MergeAttemptMethod, item.Title, item.Author, item.HTMLURL,
+		string(item.State), item.PriorityWeight, item.PriorityLabel, marshalJSONString(item.DependsOn, "[]"),
+		item.AuthorPushCount, item.ConflictCheckCount, item.AutoResolveCount,
+		item.BranchUpdateCount, item.BatchID, item.ForceSerial, string(item.EjectCategory),
+		item.MergedByQueue, item.LastError, item.LastErrorKey, marshalJSONString(item.LastErrorParams, "{}"),
+		item.LastCISummary, item.LastCISummaryKey, marshalJSONString(item.LastCISummaryParams, "{}"),
+		item.LastCIURL, marshalJSONString(item.CIObservation, ""), formatOptionalTime(item.PromotedAt), formatOptionalTime(item.CIStartedAt),
+		formatOptionalTime(item.CompletedAt), formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt), item.ID,
+	)
+	return err
+}
+
+// ListTerminalQueueItems returns paginated completed queue history.
+func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.HistoryFilter) ([]domain.QueueItem, int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+queueItemCols+` FROM queue_items WHERE state IN ('MERGED','EJECTED','REMOVED') ORDER BY updated_at DESC, id DESC`)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	all := make([]domain.QueueItem, 0)
+	for rows.Next() {
+		it, err := scanQueueItem(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		if filter.RepoFullName != "" && !strings.EqualFold(it.RepoFullName, filter.RepoFullName) {
+			continue
+		}
+		if filter.State != "" && !strings.EqualFold(string(it.State), filter.State) {
+			continue
+		}
+		if !repoAllowed(it.RepoFullName, filter.AllowedRepos) {
+			continue
+		}
+		all = append(all, it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	total := len(all)
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	start := min(max(filter.Offset, 0), total)
+	end := min(start+limit, total)
+	return all[start:end], total, nil
+}
+
+// ListCompletedItemsSince returns terminal items updated/completed since timestamp.
+func (s *Store) ListCompletedItemsSince(ctx context.Context, since *time.Time, repoFullName string) ([]domain.QueueItem, error) {
+	return s.ListCompletedItemsSinceScoped(ctx, since, repoFullName, nil)
+}
+
+// ListCompletedItemsSinceScoped returns terminal items since timestamp filtered by repo and allowedRepos.
+func (s *Store) ListCompletedItemsSinceScoped(ctx context.Context, since *time.Time, repoFullName string, allowedRepos []string) ([]domain.QueueItem, error) {
+	sinceStr := formatOptionalTimePtr(since)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+queueItemCols+`
+		FROM queue_items
+		WHERE state IN ('MERGED','EJECTED','REMOVED')
+		  AND ($1 = '' OR updated_at >= $2)
+		  AND ($3 = '' OR lower(repo_full_name) = lower($4))
+		ORDER BY updated_at DESC`, sinceStr, sinceStr, repoFullName, repoFullName)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]domain.QueueItem, 0)
+	for rows.Next() {
+		it, err := scanQueueItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		if repoAllowed(it.RepoFullName, allowedRepos) {
+			out = append(out, it)
+		}
+	}
+	return out, rows.Err()
+}
+
+// ListCompletedDurationsSince implements store.MetricsReader for lightweight SLO histogram collection.
+func (s *Store) ListCompletedDurationsSince(ctx context.Context, since *time.Time, repoFullName string) ([]store.CompletedDurationSample, error) {
+	sinceStr := formatOptionalTimePtr(since)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT state, merged_by_queue, enqueued_at, promoted_at, ci_started_at, completed_at
+		FROM queue_items
+		WHERE state IN ('MERGED','EJECTED','REMOVED')
+		  AND ($1 = '' OR updated_at >= $2)
+		  AND ($3 = '' OR lower(repo_full_name) = lower($4))`, sinceStr, sinceStr, repoFullName, repoFullName)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]store.CompletedDurationSample, 0)
+	for rows.Next() {
+		var stateStr, enq, prom, ci, comp string
+		var mergedByQ bool
+		if err := rows.Scan(&stateStr, &mergedByQ, &enq, &prom, &ci, &comp); err != nil {
+			return nil, err
+		}
+		out = append(out, store.CompletedDurationSample{
+			State:         domain.QueueState(stateStr),
+			MergedByQueue: mergedByQ,
+			EnqueuedAt:    parseTime(enq),
+			PromotedAt:    parseOptionalTime(prom),
+			CIStartedAt:   parseOptionalTime(ci),
+			CompletedAt:   parseOptionalTime(comp),
+		})
+	}
+	return out, rows.Err()
+}
+
+// CountEjectedByCategory counts terminal EJECTED items grouped by eject_category.
+func (s *Store) CountEjectedByCategory(ctx context.Context) (map[domain.EjectCategory]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT eject_category, COUNT(1) FROM queue_items WHERE state = 'EJECTED' GROUP BY eject_category`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make(map[domain.EjectCategory]int)
+	for rows.Next() {
+		var cat string
+		var cnt int
+		if err := rows.Scan(&cat, &cnt); err != nil {
+			return nil, err
+		}
+		if cat == "" {
+			cat = string(domain.EjectOther)
+		}
+		out[domain.EjectCategory(cat)] += cnt
+	}
+	return out, rows.Err()
+}
+
+// GetQueueDiagnosticSnapshot gathers item, batch, active slots, and recent events for one PR.
+func (s *Store) GetQueueDiagnosticSnapshot(ctx context.Context, repoFullName string, prNumber int, attemptID string, includeSlots bool) (*store.QueueDiagnosticSnapshot, error) {
+	var row *sql.Row
+	if strings.TrimSpace(attemptID) != "" {
+		row = s.db.QueryRowContext(ctx, `SELECT `+queueItemCols+` FROM queue_items WHERE id = $1 LIMIT 1`, strings.TrimSpace(attemptID))
+	} else {
+		row = s.db.QueryRowContext(ctx, `SELECT `+queueItemCols+` FROM queue_items WHERE lower(repo_full_name) = lower($1) AND pr_number = $2 ORDER BY updated_at DESC LIMIT 1`, repoFullName, prNumber)
+	}
+	item, err := scanQueueItem(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	snap := &store.QueueDiagnosticSnapshot{
+		ObservedAt: time.Now().UTC(),
+		Item:       item,
+	}
+	_ = s.db.QueryRowContext(ctx, `SELECT default_branch FROM known_repos WHERE lower(full_name) = lower($1)`, item.RepoFullName).Scan(&snap.DefaultBranch)
+	if item.BatchID != "" {
+		if b, bErr := s.getBatchByID(ctx, item.BatchID); bErr == nil {
+			snap.Batch = b
+		}
+	}
+	if includeSlots {
+		if openItems, oErr := s.ListOpenQueueItems(ctx); oErr == nil {
+			for _, o := range openItems {
+				if o.State.IsActive() {
+					snap.Slots = append(snap.Slots, store.ActiveQueueSlot{
+						RepoFullName: o.RepoFullName,
+						BaseBranch:   o.BaseBranch,
+						BatchID:      o.BatchID,
+					})
+				}
+			}
+		}
+	}
+	events, _, err := s.ListEvents(ctx, store.EventFilter{
+		RepoFullName: item.RepoFullName,
+		PRNumber:     item.PRNumber,
+		Limit:        30,
+	})
+	if err == nil {
+		snap.Events = events
+	}
+	return snap, nil
+}

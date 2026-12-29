@@ -304,3 +304,12 @@ type HistoryMaintainer interface {
 	EnforceDBSizeCap(ctx context.Context, maxBytes int64, minKeepBefore time.Time) (DBSizeCapResult, error)
 	Optimize(ctx context.Context) error
 }
+
+// LeaseStore is implemented by Store adapters supporting single-writer leader election leases
+// with monotonically increasing fencing tokens for multi-replica HA failover.
+type LeaseStore interface {
+	AcquireOrRenewLease(ctx context.Context, leaseKey, holderID string, ttl time.Duration, now time.Time) (lease domain.InstanceLease, acquired bool, err error)
+	ReleaseLease(ctx context.Context, leaseKey, holderID string) error
+	GetLease(ctx context.Context, leaseKey string) (*domain.InstanceLease, error)
+	CheckLeaseFencing(ctx context.Context, leaseKey, holderID string, fencingToken int64, now time.Time) (bool, error)
+}

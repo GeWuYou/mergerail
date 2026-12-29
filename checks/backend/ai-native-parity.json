@@ -82,6 +82,17 @@
       "cli": "repos enable-batch-prereqs",
       "mcp": "mq_enable_batch_prereqs"
     },
+    "evaluatePolicyRules": {
+      "cli": "policy rules-eval",
+      "mcp": "mq_evaluate_policy_rules"
+    },
+    "exportSecurityAuditLogs": {
+      "cli": "audit export",
+      "mcp": "mq_export_audit_logs",
+      "cliExtraFlags": [
+        "out"
+      ]
+    },
     "getAnalytics": {
       "cli": "analytics",
       "mcp": "mq_get_analytics",
@@ -91,6 +102,10 @@
       "cliOmitFields": [
         "tz_offset_min"
       ]
+    },
+    "getChatOpsStatus": {
+      "cli": "notify chatops-status",
+      "mcp": "mq_get_chatops_status"
     },
     "getDiagnosticBrief": {
       "cli": "diagnose",
@@ -192,6 +207,10 @@
       "cli": "notify deliveries",
       "mcp": "mq_list_notify_deliveries"
     },
+    "listOffsiteBackups": {
+      "cli": "backup offsite list",
+      "mcp": "mq_list_offsite_backups"
+    },
     "listPasskeys": {
       "cli": "passkeys list",
       "mcp": "mq_list_passkeys"
@@ -267,6 +286,10 @@
       "cli": "queues promote",
       "mcp": "mq_promote_pr"
     },
+    "pushOffsiteBackup": {
+      "cli": "backup offsite push",
+      "mcp": "mq_push_offsite_backup"
+    },
     "reconcileAllRepos": {
       "cli": "queues reconcile-all",
       "mcp": "mq_reconcile_all"
@@ -290,6 +313,10 @@
     "resumeRepo": {
       "cli": "queues resume",
       "mcp": "mq_resume_repo"
+    },
+    "restoreOffsiteBackup": {
+      "cli": "backup offsite restore",
+      "mcp": "mq_restore_offsite_backup"
     },
     "retryQueueItem": {
       "cli": "queues retry",
@@ -356,6 +383,7 @@
         "reconcile_active_sec",
         "reconcile_idle_sec",
         "required_checks_mode",
+        "rules",
         "superseded_main_workflows",
         "version"
       ],
@@ -377,6 +405,7 @@
         "reconcile_active_sec",
         "reconcile_idle_sec",
         "required_checks_mode",
+        "rules",
         "superseded_main_workflows",
         "version"
       ]
@@ -429,6 +458,7 @@
       "mcpOmitFields": [
         "pr_status_comment_enabled",
         "repo_full_name",
+        "rules",
         "updated_at"
       ],
       "cliAliases": {
@@ -441,6 +471,7 @@
         "naming",
         "pr_status_comment_enabled",
         "repo_full_name",
+        "rules",
         "updated_at"
       ]
     },

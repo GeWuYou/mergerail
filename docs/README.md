@@ -17,6 +17,7 @@ This directory is the canonical home for MergeRail architecture, operations, sec
 - [Dynamic Runtime Tuning & Scaling](./dynamic-tuning.md) — Global policy, runner pool quotas, per-repo overrides, and `.gitea/merge-queue.toml` precedence.
 - [Security, Dual-Token Authentication & Capability RBAC](./security-and-auth.md) — Dual-token session model, Gitea OAuth2 + PKCE, Passkeys, Service API Tokens, R1 3-role × 11-capability RBAC, CSRF, and reverse-proxy hardening.
 - [One-Click Self-Update Architecture & Security Guide](./self-update.md) — Minimal-privilege `mergerail-updater` sidecar protocol, release manifest verification, and rollback safety.
+- [Enterprise Operations Guide (Rules, OTEL, Offsite Backups, HA & ChatOps)](./p2-enterprise-operations.md) — Conditional `[[rules]]` + `CODEOWNERS`, OpenTelemetry tracing & SLO histograms, streaming SIEM export, AES-256-GCM offsite backups, single-writer fencing + PostgreSQL HA store, and two-way ChatOps.
 
 ## UI & Extensions
 

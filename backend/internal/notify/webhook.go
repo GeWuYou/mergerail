@@ -77,6 +77,7 @@ type WebhookNotifier struct {
 	stopOnce       sync.Once
 	wg             sync.WaitGroup
 	retryBaseDelay time.Duration
+	controller     *deliveryController
 }
 
 // NewWebhookNotifier creates an async webhook notifier with a bounded queue and 5s HTTP timeout.
@@ -103,6 +104,7 @@ func NewWebhookNotifierWithQueue(logger *slog.Logger, client *http.Client, queue
 		inFlightUpdateVersions: make(map[string]bool),
 		stopCh:                 make(chan struct{}),
 		retryBaseDelay:         defaultRetryBase,
+		controller:             newDeliveryController(),
 	}
 }
 
@@ -334,19 +336,27 @@ func SignBody(body []byte, secret string) string {
 }
 
 func (n *WebhookNotifier) worker(ctx context.Context) {
+	digestTicker := time.NewTicker(5 * time.Second)
+	defer digestTicker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			n.FlushDueDigests(context.Background(), true)
 			return
 		case <-n.stopCh:
+			n.FlushDueDigests(context.Background(), true)
 			return
 		default:
 		}
 		select {
 		case <-ctx.Done():
+			n.FlushDueDigests(context.Background(), true)
 			return
 		case <-n.stopCh:
+			n.FlushDueDigests(context.Background(), true)
 			return
+		case <-digestTicker.C:
+			n.FlushDueDigests(ctx, false)
 		case job := <-n.queue:
 			n.processJob(ctx, job)
 		}

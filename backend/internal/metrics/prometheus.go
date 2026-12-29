@@ -37,6 +37,7 @@ type SSEStatsProvider interface {
 type Options struct {
 	RunnerMonitor RunnerSnapshotProvider
 	SSEStats      SSEStatsProvider
+	SLORecorder   *SLORecorder
 	CacheTTL      time.Duration
 	Now           func() time.Time
 }
@@ -81,7 +82,7 @@ func NewHandlerWithOptions(version, forgeType string, st store.Store, pm *policy
 			return
 		}
 
-		payload, statusCode, err := renderMetrics(c.Request.Context(), now, version, forgeType, st, pm, eng, rm, opts.SSEStats)
+		payload, statusCode, err := renderMetrics(c.Request.Context(), now, version, forgeType, st, pm, eng, rm, opts.SSEStats, opts.SLORecorder)
 		if err != nil && errors.Is(err, context.Canceled) {
 			return
 		}
@@ -107,6 +108,7 @@ func renderMetrics(
 	eng *scheduler.Engine,
 	rm RunnerSnapshotProvider,
 	sseStats SSEStatsProvider,
+	slo *SLORecorder,
 ) ([]byte, int, error) {
 	if st == nil || pm == nil {
 		return []byte("# metrics service unavailable\n"), http.StatusServiceUnavailable, domain.ErrServiceUnavailable
@@ -178,6 +180,7 @@ func renderMetrics(
 	writeEventMetrics(&b, eventsByKind, repoKindCounts)
 	writeOutcomeMetrics(&b, ejectByCat, whByOutcome)
 	writeLatencyMetrics(&b, durationSamples, openItems, now)
+	writeSLOHistograms(&b, durationSamples, slo)
 	writeOperationalMetrics(&b, storageStats, hasStorageStats, sseSubscribers)
 	writeRuntimeMetrics(&b)
 

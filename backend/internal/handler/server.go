@@ -12,6 +12,8 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/backupfile"
+	"github.com/GeWuYou/mergerail/internal/chatops"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
 	"github.com/GeWuYou/mergerail/internal/notify"
@@ -55,6 +57,8 @@ type Server struct {
 	settings           *settings.Manager
 	notifier           *notify.WebhookNotifier
 	realtime           *realtime.Broker
+	offsiteBackups     *backupfile.OffsiteManager
+	chatops            *chatops.Service
 	webhookReplayer    WebhookReplayer
 	streamHeartbeat    time.Duration
 	streamWriteTimeout time.Duration

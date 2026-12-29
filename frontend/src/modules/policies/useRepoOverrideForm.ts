@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { FreezeWindow, QueueLane, RepoOverride } from '@/api/client'
+import type { FreezeWindow, PolicyRule, QueueLane, RepoOverride } from '@/api/client'
 import type { NamingTemplates } from '@/api/naming'
 import {
   buildRepoOverridePayload,
@@ -42,6 +42,7 @@ export function useRepoOverrideForm() {
   const [laneCarryGreen, setLaneCarryGreen] = useState<TriSelectValue>('inherit')
   const [lanes, setLanes] = useState<QueueLane[]>([])
   const [freezeWindows, setFreezeWindows] = useState<FreezeWindow[]>([])
+  const [rules, setRules] = useState<PolicyRule[]>([])
 
   function reset() {
     setRepo('')
@@ -74,6 +75,7 @@ export function useRepoOverrideForm() {
     setLaneCarryGreen('inherit')
     setLanes([])
     setFreezeWindows([])
+    setRules([])
   }
 
   function populate(ov: RepoOverride) {
@@ -108,6 +110,7 @@ export function useRepoOverrideForm() {
     setLaneCarryGreen(triBoolToSelect(ov.lane_carry_green_on_disjoint_base))
     setLanes(ov.lanes ? ov.lanes.map((l) => ({ name: l.name, paths: [...l.paths] })) : [])
     setFreezeWindows(ov.freeze_windows ? ov.freeze_windows.map((w) => ({ ...w })) : [])
+    setRules(ov.rules ? ov.rules.map((r) => ({ ...r, match: { ...r.match }, actions: { ...r.actions } })) : [])
   }
 
   function buildPayload(
@@ -152,6 +155,7 @@ export function useRepoOverrideForm() {
         laneCarryGreen,
         lanes: lanes.filter((l) => l.name.trim().length > 0),
         freezeWindows,
+        rules: rules.filter((r) => r.name.trim().length > 0),
       }),
     }
   }
@@ -217,6 +221,8 @@ export function useRepoOverrideForm() {
     setLanes,
     freezeWindows,
     setFreezeWindows,
+    rules,
+    setRules,
     reset,
     populate,
     buildPayload,

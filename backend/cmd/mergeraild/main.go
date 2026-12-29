@@ -24,6 +24,8 @@ import (
 	"github.com/GeWuYou/mergerail/internal/notify"
 	"github.com/GeWuYou/mergerail/internal/realtime"
 	"github.com/GeWuYou/mergerail/internal/settings"
+	"github.com/GeWuYou/mergerail/internal/store"
+	"github.com/GeWuYou/mergerail/internal/telemetry"
 	"github.com/gin-gonic/gin"
 )
 
@@ -71,7 +73,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	st, fc, errWriter, err := assembleInfra(ctx, cfg, logger)
+	tracer := assembleTracer(cfg, logger)
+	defer shutdownTracer(tracer)
+
+	st, fc, errWriter, err := assembleInfra(ctx, cfg, tracer, logger)
 	if err != nil {
 		logger.Error("initialize infrastructure failed", "error", err)
 		os.Exit(1)
@@ -92,15 +97,10 @@ func main() {
 		rtBroker.Publish(realtime.TopicSettings, realtime.TopicOverview)
 	})
 
-	notifier := notify.NewWebhookNotifier(logger, nil).
-		WithAllowedHosts(cfg.NotifyAllowedHosts).
-		WithStore(observedStore)
-	notifier.ApplySettings(settingsMgr.Current())
-	settingsMgr.OnChange(notifier.ApplySettings)
-	notifier.Start(ctx)
+	notifier := assembleNotifier(ctx, cfg, observedStore, settingsMgr, logger)
 	defer notifier.Close()
 
-	pm, eng, runnerMon, err := assembleQueue(ctx, cfg, observedStore, fc, settingsMgr, notifier, logger)
+	pm, eng, runnerMon, err := assembleQueue(ctx, cfg, observedStore, fc, settingsMgr, notifier, tracer, logger)
 	if err != nil {
 		logger.Error("initialize queue engine failed", "error", err)
 		os.Exit(1)
@@ -111,13 +111,78 @@ func main() {
 	eng.Start(ctx)
 	runnerMon.Start(ctx)
 
-	httpSrv, wh, err := assembleHTTP(ctx, cfg, observedStore, pm, eng, runnerMon, settingsMgr, notifier, rtBroker, errWriter, logger)
+	offsiteMgr, err := assembleOffsiteBackup(ctx, cfg, observedStore, logger)
+	if err != nil {
+		logger.Error("initialize offsite backup manager failed", "error", err)
+		os.Exit(1)
+	}
+
+	httpSrv, wh, err := assembleHTTP(ctx, cfg, observedStore, pm, eng, runnerMon, settingsMgr, notifier, rtBroker, offsiteMgr, tracer, errWriter, logger)
 	if err != nil {
 		logger.Error("initialize http server failed", "error", err)
 		os.Exit(1)
 	}
 	runHTTPServer(ctx, httpSrv, cfg, rtBroker, logger)
-	drainBackgroundWorkers(wh, eng, runnerMon, notifier, logger)
+	drainBackgroundWorkers(wh, eng, runnerMon, notifier, offsiteMgr, logger)
+}
+
+func assembleTracer(cfg config.Config, logger *slog.Logger) *telemetry.Tracer {
+	return telemetry.NewTracer(telemetry.Config{
+		Enabled:     cfg.OTEL.Enabled,
+		Endpoint:    cfg.OTEL.Endpoint,
+		ServiceName: cfg.OTEL.ServiceName,
+		SampleRate:  cfg.OTEL.SampleRate,
+		Protocol:    cfg.OTEL.Protocol,
+		Logger:      logger,
+	})
+}
+
+func shutdownTracer(tracer *telemetry.Tracer) {
+	shutCtx, shutCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer shutCancel()
+	_ = tracer.Shutdown(shutCtx)
+}
+
+func assembleNotifier(
+	ctx context.Context,
+	cfg config.Config,
+	st store.Store,
+	settingsMgr *settings.Manager,
+	logger *slog.Logger,
+) *notify.WebhookNotifier {
+	notifier := notify.NewWebhookNotifier(logger, nil).
+		WithAllowedHosts(cfg.NotifyAllowedHosts).
+		WithStore(st)
+	notifier.ApplySettings(settingsMgr.Current())
+	settingsMgr.OnChange(notifier.ApplySettings)
+	notifier.Start(ctx)
+	return notifier
+}
+
+func assembleOffsiteBackup(
+	ctx context.Context,
+	cfg config.Config,
+	st store.Store,
+	logger *slog.Logger,
+) (*backupfile.OffsiteManager, error) {
+	mgr, err := backupfile.NewOffsiteManager(backupfile.OffsiteConfig{
+		Enabled:        cfg.OffsiteBackup.Enabled,
+		Provider:       cfg.OffsiteBackup.Provider,
+		Endpoint:       cfg.OffsiteBackup.Endpoint,
+		Region:         cfg.OffsiteBackup.Region,
+		Bucket:         cfg.OffsiteBackup.Bucket,
+		Prefix:         cfg.OffsiteBackup.Prefix,
+		AccessKey:      cfg.OffsiteBackup.AccessKey,
+		SecretKey:      cfg.OffsiteBackup.SecretKey,
+		EncryptionKey:  cfg.OffsiteBackup.EncryptionKey,
+		Schedule:       cfg.OffsiteBackup.Schedule,
+		RetentionCount: cfg.OffsiteBackup.RetentionCount,
+	}, st, os.TempDir(), cfg.SQLitePath, logger)
+	if err != nil {
+		return nil, err
+	}
+	mgr.Start(ctx)
+	return mgr, nil
 }
 
 func drainBackgroundWorkers(
@@ -125,10 +190,16 @@ func drainBackgroundWorkers(
 	eng interface{ Wait(context.Context) error },
 	runnerMon interface{ Wait(context.Context) error },
 	notifier *notify.WebhookNotifier,
+	offsiteMgr *backupfile.OffsiteManager,
 	logger *slog.Logger,
 ) {
 	drainCtx, drainCancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer drainCancel()
+	if offsiteMgr != nil {
+		if err := offsiteMgr.Wait(drainCtx); err != nil {
+			logger.Warn("graceful offsite backup drain timeout", "error", err)
+		}
+	}
 	if wh != nil {
 		if err := wh.Shutdown(drainCtx); err != nil {
 			logger.Warn("graceful webhook command drain timeout", "error", err)

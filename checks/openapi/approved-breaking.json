@@ -13,6 +13,34 @@
       "operation": "PUT",
       "reason": "Additive outbound notification event `runner_offline` added to NotifyEventType for adaptive runner backpressure.",
       "tracking": "Phase C2 runner topology monitor & adaptive backpressure"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/notifications/channels",
+      "operation": "GET",
+      "reason": "Additive P2 ChatOps channel kinds (`pagerduty`, `msteams`, `wecom`) added to NotificationChannel.kind.",
+      "tracking": "GeWuYou/mergerail#178"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/notifications/channels",
+      "operation": "POST",
+      "reason": "Additive P2 ChatOps channel kinds (`pagerduty`, `msteams`, `wecom`) added to NotificationChannel.kind.",
+      "tracking": "GeWuYou/mergerail#178"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/notifications/channels/{id}",
+      "operation": "PUT",
+      "reason": "Additive P2 ChatOps channel kinds (`pagerduty`, `msteams`, `wecom`) added to NotificationChannel.kind.",
+      "tracking": "GeWuYou/mergerail#178"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/notifications/deliveries",
+      "operation": "GET",
+      "reason": "Additive P2 ChatOps channel kinds (`pagerduty`, `msteams`, `wecom`) added to NotificationDelivery.channel_kind.",
+      "tracking": "GeWuYou/mergerail#178"
     }
   ]
 }

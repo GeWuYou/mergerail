@@ -380,6 +380,10 @@ func (e *Engine) evaluateSerialHeadChecks(
 	pr forge.PullRequest,
 	observedAt, now time.Time,
 ) (CheckEvaluation, error) {
+	if len(eff.Rules) > 0 {
+		ruleEval := e.evaluatePRPolicyRules(ctx, owner, repo, pr.BaseBranch, eff, pr)
+		eff = applyRuleChecksToPolicy(eff, ruleEval.RequiredChecks)
+	}
 	if e.usesVerifiedFastForward(eff) && !eff.DryRun {
 		return evaluateVerifiedChecks(ctx, e.forge, owner, repo, pr.BaseBranch, item.HeadSHA, pr.Number, observedAt, eff, now)
 	}

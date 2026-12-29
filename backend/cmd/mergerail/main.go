@@ -135,7 +135,7 @@ func dispatchCommand(ctx context.Context, opts globalOpts, cmd string, subArgs [
 		return dispatchAPICommand(ctx, opts, cmd, subArgs, stdout, stderr)
 	case "events", "audit", "users", "roles", "permissions", "sessions", "tokens":
 		return dispatchAPICommand(ctx, opts, cmd, subArgs, stdout, stderr)
-	case "passkeys", "settings", "system", "webhooks", "notify", "server-update":
+	case "passkeys", "settings", "system", "backup", "webhooks", "notify", "server-update":
 		return dispatchAPICommand(ctx, opts, cmd, subArgs, stdout, stderr)
 	default:
 		return fmt.Errorf("unknown command %q (run `mergerail help`)", cmd)
@@ -168,6 +168,7 @@ func dispatchAPICommand(ctx context.Context, opts globalOpts, cmd string, subArg
 		"passkeys":      runPasskeys,
 		"settings":      runSettings,
 		"system":        runSystem,
+		"backup":        runBackup,
 		"webhooks":      runWebhooks,
 		"notify":        runNotify,
 		"server-update": runServerUpdate,
