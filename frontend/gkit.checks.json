@@ -185,6 +185,12 @@
       "settings": "tab"
     }
   },
+  "componentAdoption": {},
+  "aiSync": {
+    "enabled": true,
+    "agentsFile": "../AGENTS.md",
+    "skillsDir": "../.agents/skills"
+  },
   "performanceBudget": {
     "requireDist": true,
     "maxEntryJsGzipKb": 250,
