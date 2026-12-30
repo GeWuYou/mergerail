@@ -22,6 +22,7 @@ export const RUNTIME_MESSAGES_ZH_CN = {
   'audit_summary.notify_channel_created': '创建告警通知渠道“{name}”（{kind}）',
   'audit_summary.notify_channel_deleted': '删除告警通知渠道“{name}”（{kind}）',
   'audit_summary.notify_channel_updated': '更新告警通知渠道“{name}”（{kind}，启用={enabled}）',
+  'audit_summary.notify_legacy_migrated': '将旧版单 Webhook 迁移至通知渠道“{name}”并清空旧配置',
   'audit_summary.oauth_login': '通过 {forge} OAuth2 登录（角色={role}）',
   'audit_summary.offsite_backup_keys_rotated':
     '轮换异地备份加密密钥（dry_run={dry_run}，key_id={key_id}，已轮换={rotated}/{scanned}）',

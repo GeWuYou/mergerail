@@ -73,7 +73,7 @@ func TestDiscoveryParsesUpdaterManifestAndApplySelfUpdate(t *testing.T) {
 	execSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/health":
-			_, _ = w.Write([]byte(`{"status":"ok","version":"v0.24.0"}`))
+			_, _ = w.Write([]byte(`{"status":"ok","version":"v0.30.0","capabilities":["apply","apply_self","blue_green"],"self_update_supported":true}`))
 		case "/apply":
 			var p ApplyPayload
 			_ = json.NewDecoder(r.Body).Decode(&p)
@@ -122,4 +122,81 @@ func TestDiscoveryParsesUpdaterManifestAndApplySelfUpdate(t *testing.T) {
 	if err != nil || opSrv.Strategy != StrategyBlueGreen || gotApplyStrategy != StrategyBlueGreen {
 		t.Fatalf("expected default blue_green strategy, op=%+v strategy=%q err=%v", opSrv, gotApplyStrategy, err)
 	}
+}
+
+func TestSidecarSelfUpdateCapabilityGatingAnd404Mapping(t *testing.T) {
+	srvDigest := "sha256:" + strings.Repeat("1", 64)
+	updDigest := "sha256:" + strings.Repeat("2", 64)
+	ghSrv := newTestUpdaterManifestServer(t, srvDigest, updDigest)
+
+	t.Run("legacy v0.29.0 sidecar blocks before mutating status.json", func(t *testing.T) {
+		applySelfCalls := 0
+		execSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/health":
+				_, _ = w.Write([]byte(`{"status":"ok","version":"v0.29.0"}`))
+			case "/apply-self":
+				applySelfCalls++
+				http.NotFound(w, r)
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer execSrv.Close()
+
+		stateDir := t.TempDir()
+		svc := NewService(Options{
+			Build:         BuildInfo{Version: "v0.30.0"},
+			CheckEnabled:  true,
+			GitHubAPIBase: ghSrv.URL,
+			ExecutorURL:   execSrv.URL + "/apply",
+			ExecutorToken: "secret",
+			ExecutorMode:  "sidecar",
+			StateDir:      stateDir,
+			HTTPClient:    execSrv.Client(),
+		})
+		info := svc.GetInfo(context.Background(), 0)
+		if info.ExecutorSelfUpdateSupported {
+			t.Fatalf("expected v0.29.0 sidecar to report ExecutorSelfUpdateSupported=false, got %+v", info)
+		}
+		if _, err := svc.ApplyUpdaterSelfUpdate(context.Background(), ApplyUpdaterRequest{}); !errors.Is(err, ErrExecutorSelfUpdateUnsupported) {
+			t.Fatalf("expected ErrExecutorSelfUpdateUnsupported, got %v", err)
+		}
+		if applySelfCalls != 0 {
+			t.Fatalf("expected 0 /apply-self calls when pre-flight rejects legacy sidecar, got %d", applySelfCalls)
+		}
+		if st := svc.ReadStatus(); st.State != StateIdle {
+			t.Fatalf("expected status.json to stay idle, got %+v", st)
+		}
+	})
+
+	t.Run("v0.30.0 sidecar without capabilities infers support and maps unexpected 404 cleanly", func(t *testing.T) {
+		execSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/health":
+				_, _ = w.Write([]byte(`{"status":"ok","version":"v0.30.0"}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer execSrv.Close()
+
+		svc := NewService(Options{
+			Build:         BuildInfo{Version: "v0.30.0"},
+			CheckEnabled:  true,
+			GitHubAPIBase: ghSrv.URL,
+			ExecutorURL:   execSrv.URL + "/apply",
+			ExecutorToken: "secret",
+			ExecutorMode:  "sidecar",
+			StateDir:      t.TempDir(),
+			HTTPClient:    execSrv.Client(),
+		})
+		info := svc.GetInfo(context.Background(), 0)
+		if !info.ExecutorSelfUpdateSupported {
+			t.Fatalf("expected v0.30.0 sidecar to infer ExecutorSelfUpdateSupported=true")
+		}
+		if _, err := svc.ApplyUpdaterSelfUpdate(context.Background(), ApplyUpdaterRequest{}); !errors.Is(err, ErrExecutorSelfUpdateUnsupported) {
+			t.Fatalf("expected HTTP 404 on /apply-self to map to ErrExecutorSelfUpdateUnsupported, got %v", err)
+		}
+	})
 }

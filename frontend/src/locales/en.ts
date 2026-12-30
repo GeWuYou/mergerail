@@ -409,6 +409,8 @@ export const en = {
     sidecarSelfUpdateConfirmDesc:
       'Replace updater sidecar ({executorVersion}) with verified release {serverVersion} via helper replacement? Active server traffic stays unaffected while the sidecar briefly restarts.',
     sidecarSelfUpdateStarted: 'Updater sidecar self-update started ({version}).',
+    sidecarSelfUpdateUnsupportedHint:
+      'Running updater sidecar ({executorVersion}) predates v0.30.0 and does not expose the self-update endpoint yet. Upgrade once manually via Docker Compose to v0.30.0 or newer (updating any pinned tag in compose.yml to :latest or the target tag first); future updates will support one-click self-update.',
     sidecarManualFallbackHint: 'Manual Docker Compose fallback:',
     stages: {
       backing_up: 'SQLite Backup',
@@ -1426,6 +1428,7 @@ export const en = {
       'system.notify_channel_created': 'Notification Channel Created',
       'system.notify_channel_updated': 'Notification Channel Updated',
       'system.notify_channel_deleted': 'Notification Channel Deleted',
+      'system.notify_legacy_migrated': 'Legacy Webhook Migrated',
       'system.webhook_delivery_replayed': 'Webhook Delivery Replayed',
       'system.diagnostics_bundle_created': 'Diagnostic Bundle Exported',
     },
@@ -1729,6 +1732,9 @@ export const en = {
     'error.stream_unavailable': 'Realtime stream is temporarily unavailable.',
     'error.streaming_unsupported': 'Streaming is not supported on this connection.',
     'error.executor_unavailable': 'Update executor sidecar is currently unreachable or unavailable.',
+    'error.executor_self_update_unsupported':
+      'The running updater sidecar predates v0.30.0 and does not support self-update; upgrade it once manually via Docker Compose first.',
+    'error.legacy_notify_not_configured': 'No legacy single webhook URL is configured to migrate.',
     'error.update_in_progress': 'A system update is already in progress.',
     'error.upstream_timeout': 'Upstream forge request timed out; please retry shortly.',
     'error.upstream_unavailable': 'Upstream forge service is temporarily unavailable; please retry shortly.',
@@ -1972,15 +1978,18 @@ export const en = {
     settings: {
       legacyNotifyDeprecatedTitle: 'Legacy Single-Webhook Notification (Deprecated)',
       legacyNotifyDeprecatedDesc:
-        'Use modern Notification Channels below for multi-destination routing, delivery history, and richer event filters.',
+        'Use modern Notification Channels above for multi-destination routing, delivery history, and richer event filters.',
       legacyNotifyMigrateBtn: 'Migrate to Notification Channels',
-      legacyNotifyMigratedToast: 'Created a modern Notification Channel from your legacy webhook settings.',
+      legacyNotifyMigratedToast:
+        'Migrated legacy webhook (including HMAC secret) to a Notification Channel and cleared legacy settings.',
       legacyNotifyDefaultName: 'Migrated Legacy Webhook',
-      legacyNotifySecretWarnTitle: 'Migrate without HMAC secret?',
-      legacyNotifySecretWarnDesc:
-        'An existing HMAC secret is configured, but its value cannot be read back. Continuing now creates the channel without HMAC signature verification; cancel and re-enter the secret above to preserve signing.',
-      legacyNotifySecretWarnConfirm: 'Migrate without secret',
-      legacyNotifyNeedUrl: 'Enter a legacy webhook URL before migrating.',
+      legacyNotifyConfirmTitle: 'Migrate and disable legacy single webhook?',
+      legacyNotifyConfirmDesc:
+        'Creates a modern Generic Webhook channel preserving your saved HMAC secret and subscribed events, then clears legacy single-webhook settings to prevent duplicate alerts.',
+      legacyNotifyConfirmBtn: 'Migrate & Disable Legacy',
+      legacyNotifySaveBeforeMigrate: 'Save or reset pending legacy webhook edits before migrating.',
+      legacyNotifyOrphanSecretHint:
+        'Only a legacy signing secret remains with no URL; check clear secret below and save to remove this card.',
     },
   },
   p2: {

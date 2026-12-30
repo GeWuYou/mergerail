@@ -79,6 +79,16 @@ func notifyToolDefinitions() []toolDefinition {
 			},
 		},
 		{
+			Name:        "mq_migrate_legacy_notify_channel",
+			Description: "Atomically migrate the deprecated legacy single-webhook notification settings (preserving stored HMAC secret) into a modern generic_webhook channel and clear legacy settings (admin only).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"name": map[string]any{"type": "string", "description": "Optional channel display name (defaults to Migrated Legacy Webhook)"},
+				},
+			},
+		},
+		{
 			Name:        "mq_update_notify_channel",
 			Description: "Update an existing notification channel by ID, preserving saved secret unless secret or clear_secret is supplied (admin only).",
 			InputSchema: map[string]any{
@@ -169,24 +179,8 @@ func (s *Server) callNotifyTool(ctx context.Context, name string, rawArgs json.R
 	case "mq_list_notify_channels":
 		res, err := s.client.ListNotificationChannels(ctx)
 		return res, true, err
-	case "mq_create_notify_channel":
-		var a notifyChannelToolArgs
-		if err := json.Unmarshal(rawArgs, &a); err != nil {
-			return nil, true, err
-		}
-		res, err := s.client.CreateNotificationChannel(ctx, a.toRequest())
-		return res, true, err
-	case "mq_update_notify_channel":
-		var a notifyChannelToolArgs
-		if err := json.Unmarshal(rawArgs, &a); err != nil {
-			return nil, true, err
-		}
-		id := strings.TrimSpace(a.ID)
-		if id == "" {
-			return nil, true, fmt.Errorf("id is required")
-		}
-		res, err := s.client.UpdateNotificationChannel(ctx, id, a.toRequest())
-		return res, true, err
+	case "mq_create_notify_channel", "mq_migrate_legacy_notify_channel", "mq_update_notify_channel":
+		return s.callNotifyChannelMutationTool(ctx, name, rawArgs)
 	case "mq_delete_notify_channel":
 		var a struct {
 			ID string `json:"id"`
@@ -237,4 +231,33 @@ func (s *Server) callNotifyTool(ctx context.Context, name string, rawArgs json.R
 	default:
 		return nil, false, nil
 	}
+}
+
+func (s *Server) callNotifyChannelMutationTool(ctx context.Context, name string, rawArgs json.RawMessage) (any, bool, error) {
+	if name == "mq_migrate_legacy_notify_channel" {
+		var a struct {
+			Name *string `json:"name"`
+		}
+		if len(rawArgs) > 0 && string(rawArgs) != "null" {
+			if err := json.Unmarshal(rawArgs, &a); err != nil {
+				return nil, true, err
+			}
+		}
+		res, err := s.client.MigrateLegacyNotificationChannel(ctx, generated.MigrateLegacyNotificationRequest{Name: a.Name})
+		return res, true, err
+	}
+	var a notifyChannelToolArgs
+	if err := json.Unmarshal(rawArgs, &a); err != nil {
+		return nil, true, err
+	}
+	if name == "mq_create_notify_channel" {
+		res, err := s.client.CreateNotificationChannel(ctx, a.toRequest())
+		return res, true, err
+	}
+	id := strings.TrimSpace(a.ID)
+	if id == "" {
+		return nil, true, fmt.Errorf("id is required")
+	}
+	res, err := s.client.UpdateNotificationChannel(ctx, id, a.toRequest())
+	return res, true, err
 }

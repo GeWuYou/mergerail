@@ -151,6 +151,23 @@ func registerParityToolsSystemRoutes(routes map[string]http.HandlerFunc) {
 	routes["POST /api/v1/system/settings/notify/test"] = func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(generated.NotifyTestResponse{Ok: true, StatusCode: 200})
 	}
+	routes["POST /api/v1/notifications/channels/migrate-legacy"] = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(generated.MigrateLegacyNotificationResponse{
+			Channel: generated.NotificationChannel{
+				ID:           "0195b4e2-3d9a-7000-8000-000000000777",
+				Name:         "Migrated Legacy Webhook",
+				Kind:         generated.NotificationChannelKindGenericWebhook,
+				Enabled:      true,
+				TargetURL:    "https://hooks.example.invalid/mr",
+				HasSecret:    true,
+				Config:       map[string]any{},
+				Events:       []generated.NotificationEventType{generated.NotificationEventPREjected},
+				RepoPatterns: []string{},
+			},
+			SettingsVersion: 6,
+		})
+	}
 	routes["GET /api/v1/system/update"] = func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(generated.UpdateInfoResponse{CurrentVersion: "v1.0.0"})
 	}
@@ -233,6 +250,7 @@ func TestMCPServerParityToolsEndToEnd(t *testing.T) {
 		{"mq_probe_forge", `{}`, `"latency_ms": 5`},
 		{"mq_backup_database", `{}`, `"bkp.db"`},
 		{"mq_test_notify", `{}`, `"status_code": 200`},
+		{"mq_migrate_legacy_notify_channel", `{"name":"Migrated Legacy Webhook"}`, `"settings_version": 6`},
 		{"mq_get_server_update", `{}`, `"v1.0.0"`},
 		{"mq_check_server_update", `{}`, `"v1.2.0"`},
 		{"mq_apply_server_update", `{"target_version":"v1.2.0","strategy":"blue_green"}`, `"pulling"`},

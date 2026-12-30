@@ -133,12 +133,13 @@ var toolMetadataRegistry = map[string]toolMeta{
 	"mq_delete_passkey":       {requiredCaps: []auth.Capability{auth.CapDashboardRead}, annotations: ann(false, true, true, false), interactive: interactiveOrUsersManage},
 
 	// Notifications
-	"mq_list_notify_channels":   meta([]auth.Capability{auth.CapUsersManage}, ann(true, false, true, false)),
-	"mq_create_notify_channel":  meta([]auth.Capability{auth.CapUsersManage}, ann(false, false, false, false)),
-	"mq_update_notify_channel":  meta([]auth.Capability{auth.CapUsersManage}, ann(false, false, true, false)),
-	"mq_delete_notify_channel":  meta([]auth.Capability{auth.CapUsersManage}, ann(false, true, true, false)),
-	"mq_test_notify_channel":    meta([]auth.Capability{auth.CapUsersManage}, ann(false, false, false, true)),
-	"mq_list_notify_deliveries": meta([]auth.Capability{auth.CapUsersManage}, ann(true, false, true, false)),
+	"mq_list_notify_channels":          meta([]auth.Capability{auth.CapUsersManage}, ann(true, false, true, false)),
+	"mq_create_notify_channel":         meta([]auth.Capability{auth.CapUsersManage}, ann(false, false, false, false)),
+	"mq_migrate_legacy_notify_channel": meta([]auth.Capability{auth.CapUsersManage}, ann(false, false, false, false)),
+	"mq_update_notify_channel":         meta([]auth.Capability{auth.CapUsersManage}, ann(false, false, true, false)),
+	"mq_delete_notify_channel":         meta([]auth.Capability{auth.CapUsersManage}, ann(false, true, true, false)),
+	"mq_test_notify_channel":           meta([]auth.Capability{auth.CapUsersManage}, ann(false, false, false, true)),
+	"mq_list_notify_deliveries":        meta([]auth.Capability{auth.CapUsersManage}, ann(true, false, true, false)),
 
 	// System settings, backups & self-update
 	"mq_get_settings":             meta([]auth.Capability{auth.CapUsersManage}, ann(true, false, true, false)),

@@ -1633,6 +1633,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notifications/channels/migrate-legacy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically migrate the legacy single-webhook notification configuration into a modern generic_webhook channel and clear legacy settings (admin only) */
+        post: operations["migrateLegacyNotificationChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/channels/{id}": {
         parameters: {
             query?: never;
@@ -2781,6 +2798,8 @@ export interface components {
             executor_mode: components["schemas"]["UpdateExecutorMode"];
             executor_version?: string;
             executor_update_recommended?: boolean;
+            /** @description Whether the running updater sidecar advertises or meets the minimum version (v0.30.0) required for one-click sidecar self-update. */
+            executor_self_update_supported?: boolean;
             can_apply: boolean;
             active_heads: number;
             /** Format: date-time */
@@ -3508,6 +3527,15 @@ export interface components {
             replay_window_sec: number;
             allowed_users_count: number;
             supported_actions: string[];
+        };
+        MigrateLegacyNotificationRequest: {
+            /** @description Optional display name for the newly created generic_webhook notification channel (defaults to "Migrated Legacy Webhook"). */
+            name?: string;
+        };
+        MigrateLegacyNotificationResponse: {
+            channel: components["schemas"]["NotificationChannel"];
+            /** @description Updated system settings optimistic-concurrency version after clearing legacy webhook fields. */
+            settings_version: number;
         };
     };
     responses: never;
@@ -7037,6 +7065,57 @@ export interface operations {
                 };
             };
             /** @description Notification channel name already exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    migrateLegacyNotificationChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MigrateLegacyNotificationRequest"];
+            };
+        };
+        responses: {
+            /** @description Created generic_webhook notification channel and cleared legacy single-webhook settings */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrateLegacyNotificationResponse"];
+                };
+            };
+            /** @description Legacy single-webhook notification is not configured or invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Notification channel name already exists or concurrent settings version conflict */
             409: {
                 headers: {
                     [name: string]: unknown;

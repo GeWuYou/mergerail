@@ -147,3 +147,5 @@ export type OffsiteBackupRotateKeysResponse = components['schemas']['OffsiteBack
 export type ChatOpsStatusResponse = components['schemas']['ChatOpsStatusResponse']
 export type CreateRepoRevertRequest = components['schemas']['CreateRepoRevertRequest']
 export type CreateRepoRevertResponse = components['schemas']['CreateRepoRevertResponse']
+export type MigrateLegacyNotificationRequest = components['schemas']['MigrateLegacyNotificationRequest']
+export type MigrateLegacyNotificationResponse = components['schemas']['MigrateLegacyNotificationResponse']

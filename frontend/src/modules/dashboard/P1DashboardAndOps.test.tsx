@@ -187,18 +187,21 @@ describe('P1 Dashboard recommendations, onboarding, topology, RBAC token, and le
   })
 
   it('shows legacy deprecation banner and migrates webhook into a generic_webhook notification channel', async () => {
-    const createChannelSpy = vi.spyOn(api, 'createNotificationChannel').mockResolvedValue({
-      id: 'ch-1',
-      name: 'Migrated Legacy Webhook',
-      kind: 'generic_webhook',
-      enabled: true,
-      target_url: 'https://hooks.example.com/mergerail',
-      has_secret: true,
-      config: {},
-      events: ['pr_ejected'],
-      repo_patterns: [],
-      created_at: '2026-01-01T00:00:00Z',
-      updated_at: '2026-01-01T00:00:00Z',
+    const migrateSpy = vi.spyOn(api, 'migrateLegacyNotificationChannel').mockResolvedValue({
+      channel: {
+        id: 'ch-1',
+        name: 'Migrated Legacy Webhook',
+        kind: 'generic_webhook',
+        enabled: true,
+        target_url: 'https://hooks.example.com/mergerail',
+        has_secret: true,
+        config: {},
+        events: ['pr_ejected'],
+        repo_patterns: [],
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+      settings_version: 5,
     })
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -211,9 +214,10 @@ describe('P1 Dashboard recommendations, onboarding, topology, RBAC token, and le
       <QueryClientProvider client={client}>
         <SettingsNotifySection
           form={form}
+          savedWebhookUrl="https://hooks.example.com/mergerail"
           locale="en"
-          secretConfigured={false}
-          secretInput="topsecret"
+          secretConfigured
+          secretInput=""
           clearSecret={false}
           notifyTestResult={null}
           notifyTestPending={false}
@@ -228,15 +232,12 @@ describe('P1 Dashboard recommendations, onboarding, topology, RBAC token, and le
 
     expect(screen.getByTestId('legacy-notify-deprecation-banner')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Migrate to Notification Channels' }))
+    const confirmBtn = await screen.findByRole('button', { name: 'Migrate & Disable Legacy' })
+    fireEvent.click(confirmBtn)
     await waitFor(() => {
-      expect(createChannelSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: 'generic_webhook',
-          target_url: 'https://hooks.example.com/mergerail',
-          secret: 'topsecret',
-          events: ['pr_ejected'],
-        }),
-      )
+      expect(migrateSpy).toHaveBeenCalledWith({
+        name: 'Migrated Legacy Webhook',
+      })
     })
   })
 })

@@ -2340,6 +2340,20 @@ type LoginResponse struct {
 	User          *UserProfile `json:"user,omitempty"`
 }
 
+// MigrateLegacyNotificationRequest defines model for MigrateLegacyNotificationRequest.
+type MigrateLegacyNotificationRequest struct {
+	// Name Optional display name for the newly created generic_webhook notification channel (defaults to "Migrated Legacy Webhook").
+	Name *string `json:"name,omitempty"`
+}
+
+// MigrateLegacyNotificationResponse defines model for MigrateLegacyNotificationResponse.
+type MigrateLegacyNotificationResponse struct {
+	Channel NotificationChannel `json:"channel"`
+
+	// SettingsVersion Updated system settings optimistic-concurrency version after clearing legacy webhook fields.
+	SettingsVersion int `json:"settings_version"`
+}
+
 // NamingCatalogResponse defines model for NamingCatalogResponse.
 type NamingCatalogResponse struct {
 	CandidateKinds    []CandidateKindEntry       `json:"candidate_kinds"`
@@ -3562,32 +3576,35 @@ type UpdateExecutorMode string
 
 // UpdateInfoResponse defines model for UpdateInfoResponse.
 type UpdateInfoResponse struct {
-	ActiveHeads               int                       `json:"active_heads"`
-	BuildTime                 string                    `json:"build_time"`
-	CanApply                  bool                      `json:"can_apply"`
-	Channel                   UpdateInfoResponseChannel `json:"channel"`
-	CheckEnabled              bool                      `json:"check_enabled"`
-	CheckError                *string                   `json:"check_error,omitempty"`
-	CleanupOldArtifacts       bool                      `json:"cleanup_old_artifacts"`
-	CurrentVersion            string                    `json:"current_version"`
-	ExecutorMode              UpdateExecutorMode        `json:"executor_mode"`
-	ExecutorUpdateRecommended *bool                     `json:"executor_update_recommended,omitempty"`
-	ExecutorVersion           *string                   `json:"executor_version,omitempty"`
-	GitCommit                 string                    `json:"git_commit"`
-	ImageDigest               *string                   `json:"image_digest,omitempty"`
-	ImageRef                  *string                   `json:"image_ref,omitempty"`
-	LastCheckedAt             *time.Time                `json:"last_checked_at,omitempty"`
-	LatestTag                 *string                   `json:"latest_tag,omitempty"`
-	LatestVersion             *string                   `json:"latest_version,omitempty"`
-	ManifestVerified          bool                      `json:"manifest_verified"`
-	Operation                 *UpdateOperationStatus    `json:"operation,omitempty"`
-	PublishedAt               *time.Time                `json:"published_at,omitempty"`
-	ReleaseNotes              *string                   `json:"release_notes,omitempty"`
-	ReleaseURL                *string                   `json:"release_url,omitempty"`
-	UpdateAvailable           bool                      `json:"update_available"`
-	UpdaterImageDigest        *string                   `json:"updater_image_digest,omitempty"`
-	UpdaterImageRef           *string                   `json:"updater_image_ref,omitempty"`
-	UpdaterManifestVerified   *bool                     `json:"updater_manifest_verified,omitempty"`
+	ActiveHeads         int                       `json:"active_heads"`
+	BuildTime           string                    `json:"build_time"`
+	CanApply            bool                      `json:"can_apply"`
+	Channel             UpdateInfoResponseChannel `json:"channel"`
+	CheckEnabled        bool                      `json:"check_enabled"`
+	CheckError          *string                   `json:"check_error,omitempty"`
+	CleanupOldArtifacts bool                      `json:"cleanup_old_artifacts"`
+	CurrentVersion      string                    `json:"current_version"`
+	ExecutorMode        UpdateExecutorMode        `json:"executor_mode"`
+
+	// ExecutorSelfUpdateSupported Whether the running updater sidecar advertises or meets the minimum version (v0.30.0) required for one-click sidecar self-update.
+	ExecutorSelfUpdateSupported *bool                  `json:"executor_self_update_supported,omitempty"`
+	ExecutorUpdateRecommended   *bool                  `json:"executor_update_recommended,omitempty"`
+	ExecutorVersion             *string                `json:"executor_version,omitempty"`
+	GitCommit                   string                 `json:"git_commit"`
+	ImageDigest                 *string                `json:"image_digest,omitempty"`
+	ImageRef                    *string                `json:"image_ref,omitempty"`
+	LastCheckedAt               *time.Time             `json:"last_checked_at,omitempty"`
+	LatestTag                   *string                `json:"latest_tag,omitempty"`
+	LatestVersion               *string                `json:"latest_version,omitempty"`
+	ManifestVerified            bool                   `json:"manifest_verified"`
+	Operation                   *UpdateOperationStatus `json:"operation,omitempty"`
+	PublishedAt                 *time.Time             `json:"published_at,omitempty"`
+	ReleaseNotes                *string                `json:"release_notes,omitempty"`
+	ReleaseURL                  *string                `json:"release_url,omitempty"`
+	UpdateAvailable             bool                   `json:"update_available"`
+	UpdaterImageDigest          *string                `json:"updater_image_digest,omitempty"`
+	UpdaterImageRef             *string                `json:"updater_image_ref,omitempty"`
+	UpdaterManifestVerified     *bool                  `json:"updater_manifest_verified,omitempty"`
 }
 
 // UpdateInfoResponseChannel defines model for UpdateInfoResponse.Channel.
@@ -3923,6 +3940,9 @@ type PreviewNamingJSONRequestBody = NamingPreviewRequest
 // CreateNotificationChannelJSONRequestBody defines body for CreateNotificationChannel for application/json ContentType.
 type CreateNotificationChannelJSONRequestBody = NotificationChannelRequest
 
+// MigrateLegacyNotificationChannelJSONRequestBody defines body for MigrateLegacyNotificationChannel for application/json ContentType.
+type MigrateLegacyNotificationChannelJSONRequestBody = MigrateLegacyNotificationRequest
+
 // UpdateNotificationChannelJSONRequestBody defines body for UpdateNotificationChannel for application/json ContentType.
 type UpdateNotificationChannelJSONRequestBody = NotificationChannelRequest
 
@@ -4102,6 +4122,9 @@ type ServerInterface interface {
 	// CreateNotificationChannel Create a new multi-channel notification destination (admin only)
 	// (POST /api/v1/notifications/channels)
 	CreateNotificationChannel(c *gin.Context)
+	// MigrateLegacyNotificationChannel Atomically migrate the legacy single-webhook notification configuration into a modern generic_webhook channel and clear legacy settings (admin only)
+	// (POST /api/v1/notifications/channels/migrate-legacy)
+	MigrateLegacyNotificationChannel(c *gin.Context)
 	// DeleteNotificationChannel Delete a multi-channel notification destination (admin only)
 	// (DELETE /api/v1/notifications/channels/{id})
 	DeleteNotificationChannel(c *gin.Context, id ResourceID)
@@ -5248,6 +5271,19 @@ func (siw *ServerInterfaceWrapper) CreateNotificationChannel(c *gin.Context) {
 	}
 
 	siw.Handler.CreateNotificationChannel(c)
+}
+
+// MigrateLegacyNotificationChannel operation middleware
+func (siw *ServerInterfaceWrapper) MigrateLegacyNotificationChannel(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.MigrateLegacyNotificationChannel(c)
 }
 
 // DeleteNotificationChannel operation middleware
@@ -7348,6 +7384,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/system/settings/notify/test", wrapper.SendTestNotification)
 	router.GET(options.BaseURL+"/api/v1/notifications/channels", wrapper.ListNotificationChannels)
 	router.POST(options.BaseURL+"/api/v1/notifications/channels", wrapper.CreateNotificationChannel)
+	router.POST(options.BaseURL+"/api/v1/notifications/channels/migrate-legacy", wrapper.MigrateLegacyNotificationChannel)
 	router.DELETE(options.BaseURL+"/api/v1/notifications/channels/:id", wrapper.DeleteNotificationChannel)
 	router.PUT(options.BaseURL+"/api/v1/notifications/channels/:id", wrapper.UpdateNotificationChannel)
 	router.POST(options.BaseURL+"/api/v1/notifications/channels/:id/test", wrapper.TestNotificationChannel)
@@ -8643,6 +8680,70 @@ func (response CreateNotificationChannel403JSONResponse) VisitCreateNotification
 type CreateNotificationChannel409JSONResponse ErrorResponse
 
 func (response CreateNotificationChannel409JSONResponse) VisitCreateNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MigrateLegacyNotificationChannelRequestObject struct {
+	Body *MigrateLegacyNotificationChannelJSONRequestBody
+}
+
+type MigrateLegacyNotificationChannelResponseObject interface {
+	VisitMigrateLegacyNotificationChannelResponse(w http.ResponseWriter) error
+}
+
+type MigrateLegacyNotificationChannel201JSONResponse MigrateLegacyNotificationResponse
+
+func (response MigrateLegacyNotificationChannel201JSONResponse) VisitMigrateLegacyNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MigrateLegacyNotificationChannel400JSONResponse ErrorResponse
+
+func (response MigrateLegacyNotificationChannel400JSONResponse) VisitMigrateLegacyNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MigrateLegacyNotificationChannel403JSONResponse ErrorResponse
+
+func (response MigrateLegacyNotificationChannel403JSONResponse) VisitMigrateLegacyNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MigrateLegacyNotificationChannel409JSONResponse ErrorResponse
+
+func (response MigrateLegacyNotificationChannel409JSONResponse) VisitMigrateLegacyNotificationChannelResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -11693,6 +11794,9 @@ type StrictServerInterface interface {
 	// CreateNotificationChannel Create a new multi-channel notification destination (admin only)
 	// (POST /api/v1/notifications/channels)
 	CreateNotificationChannel(ctx context.Context, request CreateNotificationChannelRequestObject) (CreateNotificationChannelResponseObject, error)
+	// MigrateLegacyNotificationChannel Atomically migrate the legacy single-webhook notification configuration into a modern generic_webhook channel and clear legacy settings (admin only)
+	// (POST /api/v1/notifications/channels/migrate-legacy)
+	MigrateLegacyNotificationChannel(ctx context.Context, request MigrateLegacyNotificationChannelRequestObject) (MigrateLegacyNotificationChannelResponseObject, error)
 	// DeleteNotificationChannel Delete a multi-channel notification destination (admin only)
 	// (DELETE /api/v1/notifications/channels/{id})
 	DeleteNotificationChannel(ctx context.Context, request DeleteNotificationChannelRequestObject) (DeleteNotificationChannelResponseObject, error)
@@ -13170,6 +13274,51 @@ func (sh *strictHandler) CreateNotificationChannel(ctx *gin.Context) {
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(CreateNotificationChannelResponseObject); ok {
 		if err := validResponse.VisitCreateNotificationChannelResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MigrateLegacyNotificationChannel operation middleware
+func (sh *strictHandler) MigrateLegacyNotificationChannel(ctx *gin.Context) {
+	var request MigrateLegacyNotificationChannelRequestObject
+
+	var body MigrateLegacyNotificationChannelJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(ctx, err)
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.MigrateLegacyNotificationChannel(ctx, request.(MigrateLegacyNotificationChannelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MigrateLegacyNotificationChannel")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(MigrateLegacyNotificationChannelResponseObject); ok {
+		if err := validResponse.VisitMigrateLegacyNotificationChannelResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

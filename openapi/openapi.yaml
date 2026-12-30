@@ -2904,6 +2904,44 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/notifications/channels/migrate-legacy:
+    post:
+      tags: [system]
+      operationId: migrateLegacyNotificationChannel
+      summary: Atomically migrate the legacy single-webhook notification configuration into a modern generic_webhook channel and clear legacy settings (admin only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MigrateLegacyNotificationRequest'
+      responses:
+        '201':
+          description: Created generic_webhook notification channel and cleared legacy single-webhook settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MigrateLegacyNotificationResponse'
+        '400':
+          description: Legacy single-webhook notification is not configured or invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Administrator capability required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Notification channel name already exists or concurrent settings version conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/notifications/channels/{id}:
     put:
       tags: [system]
@@ -5669,6 +5707,9 @@ components:
           type: string
         executor_update_recommended:
           type: boolean
+        executor_self_update_supported:
+          type: boolean
+          description: Whether the running updater sidecar advertises or meets the minimum version (v0.30.0) required for one-click sidecar self-update.
         can_apply:
           type: boolean
         active_heads:
@@ -7469,3 +7510,19 @@ components:
           type: array
           items:
             type: string
+    MigrateLegacyNotificationRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          description: Optional display name for the newly created generic_webhook notification channel (defaults to "Migrated Legacy Webhook").
+    MigrateLegacyNotificationResponse:
+      type: object
+      required: [channel, settings_version]
+      properties:
+        channel:
+          $ref: '#/components/schemas/NotificationChannel'
+        settings_version:
+          type: integer
+          description: Updated system settings optimistic-concurrency version after clearing legacy webhook fields.

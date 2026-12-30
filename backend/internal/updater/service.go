@@ -1,11 +1,7 @@
 package updater
 
 import (
-	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -407,45 +403,6 @@ func (s *Service) dispatchToExecutor(ctx context.Context, payload ApplyPayload) 
 	return s.dispatchPayloadToURL(ctx, s.opts.ExecutorURL, payload)
 }
 
-func (s *Service) dispatchPayloadToURL(ctx context.Context, targetURL string, payload ApplyPayload) error {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("create executor request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if tok := strings.TrimSpace(s.opts.ExecutorToken); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-		req.Header.Set("X-MergeRail-Signature", "sha256="+SignPayload(body, tok))
-	}
-	resp, err := s.opts.HTTPClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("%w: contact update executor: %w", ErrExecutorUnavailable, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode == http.StatusConflict {
-		return fmt.Errorf("%w: %s", ErrUpdateInProgress, strings.TrimSpace(string(respBody)))
-	}
-	if resp.StatusCode >= http.StatusInternalServerError {
-		return fmt.Errorf("%w: update executor returned HTTP %d: %s", ErrExecutorUnavailable, resp.StatusCode, strings.TrimSpace(string(respBody)))
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("update executor rejected request (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
-	}
-	return nil
-}
-
-// SignPayload returns the hex-encoded HMAC-SHA256 signature of body using secret.
-func SignPayload(body []byte, secret string) string {
-	mac := hmac.New(sha256.New, []byte(secret))
-	_, _ = mac.Write(body)
-	return hex.EncodeToString(mac.Sum(nil))
-}
-
 func (s *Service) snapshot(ctx context.Context, activeHeads int) Info {
 	s.mu.RLock()
 	c := s.cache
@@ -454,21 +411,22 @@ func (s *Service) snapshot(ctx context.Context, activeHeads int) Info {
 	cleanupOldArtifacts := s.cleanupOldArtifacts
 	s.mu.RUnlock()
 
-	execHealthy, executorVer, execErr := s.cachedOrProbeExecutorHealth(ctx)
+	execHealthy, executorVer, execSelfUpdateSupported, execErr := s.cachedOrProbeExecutorHealth(ctx)
 	op := s.ReadStatus()
 	info := Info{
-		CurrentVersion:            s.opts.Build.Version,
-		GitCommit:                 s.opts.Build.GitCommit,
-		BuildTime:                 s.opts.Build.BuildTime,
-		Channel:                   channel,
-		CheckEnabled:              checkEnabled,
-		CleanupOldArtifacts:       cleanupOldArtifacts,
-		ExecutorMode:              s.opts.ExecutorMode,
-		ExecutorVersion:           executorVer,
-		ExecutorUpdateRecommended: executorVer != "" && (IsNewer(executorVer, s.opts.Build.Version) || (c != nil && IsNewer(executorVer, c.latestVersion))),
-		ExecutorError:             execErr,
-		ActiveHeads:               activeHeads,
-		Operation:                 op,
+		CurrentVersion:              s.opts.Build.Version,
+		GitCommit:                   s.opts.Build.GitCommit,
+		BuildTime:                   s.opts.Build.BuildTime,
+		Channel:                     channel,
+		CheckEnabled:                checkEnabled,
+		CleanupOldArtifacts:         cleanupOldArtifacts,
+		ExecutorMode:                s.opts.ExecutorMode,
+		ExecutorVersion:             executorVer,
+		ExecutorUpdateRecommended:   executorVer != "" && (IsNewer(executorVer, s.opts.Build.Version) || (c != nil && IsNewer(executorVer, c.latestVersion))),
+		ExecutorSelfUpdateSupported: execHealthy && execSelfUpdateSupported,
+		ExecutorError:               execErr,
+		ActiveHeads:                 activeHeads,
+		Operation:                   op,
 	}
 	if c != nil {
 		t := c.checkedAt

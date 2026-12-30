@@ -1,6 +1,8 @@
 import { buildQuery, request } from './authSession'
 import type {
   ApplyUpdaterUpdateRequest,
+  MigrateLegacyNotificationRequest,
+  MigrateLegacyNotificationResponse,
   OffsiteBackupRotateKeysRequest,
   OffsiteBackupRotateKeysResponse,
   RepoEffectivePolicyResponse,
@@ -24,6 +26,12 @@ export const wave4Api = {
 
   rotateOffsiteBackupKeys: (body: OffsiteBackupRotateKeysRequest = {}) =>
     request<OffsiteBackupRotateKeysResponse>('/api/v1/system/backups/offsite/rotate-keys', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  migrateLegacyNotificationChannel: (body: MigrateLegacyNotificationRequest = {}) =>
+    request<MigrateLegacyNotificationResponse>('/api/v1/notifications/channels/migrate-legacy', {
       method: 'POST',
       body: JSON.stringify(body),
     }),

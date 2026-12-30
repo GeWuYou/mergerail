@@ -47,8 +47,10 @@ func runNotifyChannels(ctx context.Context, cli *railclient.Client, opts globalO
 		return runNotifyChannelsDelete(ctx, cli, opts, args[1:], stdout, stderr)
 	case "test":
 		return runNotifyChannelsTest(ctx, cli, opts, args[1:], stdout, stderr)
+	case "migrate-legacy":
+		return runNotifyChannelsMigrateLegacy(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
-		return fmt.Errorf("unknown notify channels subcommand %q (expected: list|create|update|delete|test)", args[0])
+		return fmt.Errorf("unknown notify channels subcommand %q (expected: list|create|update|delete|test|migrate-legacy)", args[0])
 	}
 }
 
@@ -235,6 +237,30 @@ func runNotifyChannelsTest(ctx context.Context, cli *railclient.Client, opts glo
 	} else {
 		outf(stdout, "Failed test alert to %s (%s) in %dms: %s\n", res.ChannelName, res.ChannelID, res.LatencyMs, strVal(res.Error))
 	}
+	return nil
+}
+
+func runNotifyChannelsMigrateLegacy(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("notify channels migrate-legacy", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	name := fs.String("name", "", "Optional display name for the migrated generic_webhook channel")
+	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return err
+	}
+	var req generated.MigrateLegacyNotificationRequest
+	if v := strings.TrimSpace(*name); v != "" {
+		req.Name = &v
+	}
+	res, err := cli.MigrateLegacyNotificationChannel(ctx, req)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return writeJSON(stdout, res)
+	}
+	outf(stdout, "Migrated legacy webhook into channel %s (%s, secret=%v); cleared legacy settings (v%d)\n",
+		res.Channel.ID, res.Channel.Name, res.Channel.HasSecret, res.SettingsVersion)
 	return nil
 }
 

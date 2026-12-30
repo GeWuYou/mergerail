@@ -360,6 +360,32 @@ describe('SettingsPage admin workspace', () => {
     expect(banner).toHaveTextContent('docker compose --profile self-update pull mergerail-updater')
   })
 
+  it('hides deprecated legacy single-webhook section when unconfigured', async () => {
+    const clean = makeSettingsResponse({
+      notify_webhook_secret_configured: false,
+      settings: {
+        ...makeSettingsResponse().settings,
+        notify_webhook_url: '',
+      },
+    })
+    vi.spyOn(api, 'getSystemSettings').mockResolvedValue(clean)
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/settings?section=updates']}>
+          <QueryClientProvider client={client}>
+            <SettingsPage />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+
+    expect(await screen.findByText('Multi-Channel Alerting Destinations')).toBeInTheDocument()
+    expect(screen.queryByTestId('legacy-notify-deprecation-banner')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('migrate-legacy-notify-btn')).not.toBeInTheDocument()
+  })
+
   it('inspects and replays inbound webhook deliveries and verifies backups + downloads diagnostic bundle', async () => {
     vi.spyOn(api, 'getSystemSettings').mockResolvedValue(makeSettingsResponse())
     vi.spyOn(api, 'listWebhookDeliveries').mockResolvedValue({

@@ -168,7 +168,7 @@ func newUpdaterMux(token string, exec *Executor) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"status":"ok","version":%q}`, version)
+		_, _ = fmt.Fprintf(w, `{"status":"ok","version":%q,"capabilities":["apply","apply_self","blue_green"],"self_update_supported":true}`, version)
 	})
 	mux.HandleFunc("/apply", handleApplyUpdate(token, exec))
 	mux.HandleFunc("/apply-self", handleApplySelfUpdate(token, exec))

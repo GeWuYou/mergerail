@@ -155,6 +155,13 @@ func (s *Server) ApplyUpdaterSelfUpdate(ctx context.Context, req generated.Apply
 				Message:   "automatic update executor is not configured",
 				RequestID: reqID,
 			}, nil
+		case errors.Is(err, updater.ErrExecutorSelfUpdateUnsupported):
+			httpresponse.RecordRejection(ctx, "executor_self_update_unsupported", err)
+			return generated.ApplyUpdaterSelfUpdate501JSONResponse{
+				Code:      "executor_self_update_unsupported",
+				Message:   "running updater sidecar does not support self-update; upgrade mergerail-updater to v0.30.0 or newer via Docker Compose first",
+				RequestID: reqID,
+			}, nil
 		case errors.Is(err, updater.ErrUpdaterManifestUnverified), errors.Is(err, updater.ErrInvalidTarget):
 			httpresponse.RecordRejection(ctx, "invalid_update_target", err)
 			msg := "requested target version does not match a verified upstream release"
@@ -231,38 +238,44 @@ func toGeneratedUpdateInfo(info updater.Info) generated.UpdateInfoResponse {
 		v := info.ExecutorUpdateRecommended
 		execUpdateRecommended = &v
 	}
+	var execSelfUpdateSupported *bool
+	if info.ExecutorVersion != "" || info.ExecutorMode == "sidecar" {
+		v := info.ExecutorSelfUpdateSupported
+		execSelfUpdateSupported = &v
+	}
 	var updaterVerified *bool
 	if info.UpdaterManifestVerified || info.UpdaterImageRef != "" {
 		v := info.UpdaterManifestVerified
 		updaterVerified = &v
 	}
 	return generated.UpdateInfoResponse{
-		CurrentVersion:            info.CurrentVersion,
-		GitCommit:                 info.GitCommit,
-		BuildTime:                 info.BuildTime,
-		Channel:                   generated.UpdateInfoResponseChannel(info.Channel),
-		CheckEnabled:              info.CheckEnabled,
-		CleanupOldArtifacts:       info.CleanupOldArtifacts,
-		UpdateAvailable:           info.UpdateAvailable,
-		LatestVersion:             strPtrOrNil(info.LatestVersion),
-		LatestTag:                 strPtrOrNil(info.LatestTag),
-		PublishedAt:               info.PublishedAt,
-		ReleaseURL:                strPtrOrNil(info.ReleaseURL),
-		ReleaseNotes:              strPtrOrNil(info.ReleaseNotes),
-		ImageRef:                  strPtrOrNil(info.ImageRef),
-		ImageDigest:               strPtrOrNil(info.ImageDigest),
-		ManifestVerified:          info.ManifestVerified,
-		UpdaterImageRef:           strPtrOrNil(info.UpdaterImageRef),
-		UpdaterImageDigest:        strPtrOrNil(info.UpdaterImageDigest),
-		UpdaterManifestVerified:   updaterVerified,
-		ExecutorMode:              generated.UpdateExecutorMode(info.ExecutorMode),
-		ExecutorVersion:           strPtrOrNil(info.ExecutorVersion),
-		ExecutorUpdateRecommended: execUpdateRecommended,
-		CanApply:                  info.CanApply,
-		ActiveHeads:               info.ActiveHeads,
-		LastCheckedAt:             info.LastCheckedAt,
-		CheckError:                strPtrOrNil(info.CheckError),
-		Operation:                 &op,
+		CurrentVersion:              info.CurrentVersion,
+		GitCommit:                   info.GitCommit,
+		BuildTime:                   info.BuildTime,
+		Channel:                     generated.UpdateInfoResponseChannel(info.Channel),
+		CheckEnabled:                info.CheckEnabled,
+		CleanupOldArtifacts:         info.CleanupOldArtifacts,
+		UpdateAvailable:             info.UpdateAvailable,
+		LatestVersion:               strPtrOrNil(info.LatestVersion),
+		LatestTag:                   strPtrOrNil(info.LatestTag),
+		PublishedAt:                 info.PublishedAt,
+		ReleaseURL:                  strPtrOrNil(info.ReleaseURL),
+		ReleaseNotes:                strPtrOrNil(info.ReleaseNotes),
+		ImageRef:                    strPtrOrNil(info.ImageRef),
+		ImageDigest:                 strPtrOrNil(info.ImageDigest),
+		ManifestVerified:            info.ManifestVerified,
+		UpdaterImageRef:             strPtrOrNil(info.UpdaterImageRef),
+		UpdaterImageDigest:          strPtrOrNil(info.UpdaterImageDigest),
+		UpdaterManifestVerified:     updaterVerified,
+		ExecutorMode:                generated.UpdateExecutorMode(info.ExecutorMode),
+		ExecutorVersion:             strPtrOrNil(info.ExecutorVersion),
+		ExecutorUpdateRecommended:   execUpdateRecommended,
+		ExecutorSelfUpdateSupported: execSelfUpdateSupported,
+		CanApply:                    info.CanApply,
+		ActiveHeads:                 info.ActiveHeads,
+		LastCheckedAt:               info.LastCheckedAt,
+		CheckError:                  strPtrOrNil(info.CheckError),
+		Operation:                   &op,
 	}
 }
 

@@ -2,6 +2,7 @@ package updater
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -77,6 +78,9 @@ func (s *Service) ApplyUpdaterSelfUpdate(ctx context.Context, req ApplyUpdaterRe
 	}
 
 	info := s.GetInfo(ctx, 0)
+	if s.opts.ExecutorMode == "sidecar" && !info.ExecutorSelfUpdateSupported {
+		return OperationStatus{}, ErrExecutorSelfUpdateUnsupported
+	}
 	if !info.UpdaterManifestVerified || info.UpdaterImageRef == "" || info.UpdaterImageDigest == "" {
 		return OperationStatus{}, ErrUpdaterManifestUnverified
 	}
@@ -127,7 +131,9 @@ func (s *Service) ApplyUpdaterSelfUpdate(ctx context.Context, req ApplyUpdaterRe
 		CleanupOldArtifacts: &cleanup,
 	}
 	if err := s.dispatchPayloadToURL(ctx, applySelfURL, payload); err != nil {
-		s.failOperation(&status, "Failed to hand off updater self-update to executor", err)
+		if !errors.Is(err, ErrExecutorSelfUpdateUnsupported) {
+			s.failOperation(&status, "Failed to hand off updater self-update to executor", err)
+		}
 		return OperationStatus{}, err
 	}
 	return status, nil

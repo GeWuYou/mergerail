@@ -64,6 +64,7 @@ const SECURITY_AUDIT_ACTION_META = {
   'system.notify_channel_created': { category: 'system', tone: 'success' },
   'system.notify_channel_updated': { category: 'system', tone: 'info' },
   'system.notify_channel_deleted': { category: 'system', tone: 'warning' },
+  'system.notify_legacy_migrated': { category: 'system', tone: 'success' },
   'system.webhook_delivery_replayed': { category: 'system', tone: 'info' },
   'system.diagnostics_bundle_created': { category: 'system', tone: 'info' },
 } as const satisfies Record<string, { category: SecurityAuditCategory; tone: AuditTone }>
