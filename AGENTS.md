@@ -85,8 +85,8 @@ Aligned with `GFramework` repository governance:
 - **Deterministic E2E (`just check-e2e-smoke`)**: The Playwright suite runs with `reducedMotion: 'reduce'` and must gate Axe / layout assertions on `waitForUiSettled` (route `h1` visible, zero `[data-slot="skeleton"]`, finite animations finished) rather than fixed `waitForTimeout` sleeps; fixed sleeps race CSS fade-ins on slow CI runners and produce false contrast violations. Keep `data-slot="skeleton"` on `Skeleton` so the settle check can see loading placeholders.
 
 <!-- gkit:ai-index:start -->
-## GKit AI Index (v0.13.0)
-- Package: `@gewuyou/gkit-ui` (v0.13.0, 20 subpaths)
+## GKit AI Index (v0.13.1)
+- Package: `@gewuyou/gkit-ui` (v0.13.1, 20 subpaths)
 - Mandatory discovery rule: Before hand-rolling UI components, dialogs, tables, filters, date pickers, tokens, or hooks, run `bunx gkit api search <query>`, `bunx gkit api show <Symbol>`, `bunx gkit api tokens <query>`, or `bunx gkit api recipe <id>` (or use `gkit mcp`).
 
 | Need | Entrypoints (Subpath) | Never Hand-Roll |
@@ -107,8 +107,8 @@ Aligned with `GFramework` repository governance:
 | Accessible ECharts SVG wrapper with token… | `AppEChart, useChartPalette` (./charts) | Direct echarts.init() wrappers lacking Resi… |
 
 ### Synced GKit Skills
-- `gkit-data-workbench`: `/home/gewuyou/project/mergerail/.worktrees/01/.agents/skills/gkit-data-workbench/SKILL.md`
-- `gkit-forms-and-overlays`: `/home/gewuyou/project/mergerail/.worktrees/01/.agents/skills/gkit-forms-and-overlays/SKILL.md`
-- `gkit-foundation-and-shell`: `/home/gewuyou/project/mergerail/.worktrees/01/.agents/skills/gkit-foundation-and-shell/SKILL.md`
-- `gkit-media-charts-and-qa`: `/home/gewuyou/project/mergerail/.worktrees/01/.agents/skills/gkit-media-charts-and-qa/SKILL.md`
+- `gkit-data-workbench`: `.agents/skills/gkit-data-workbench/SKILL.md`
+- `gkit-forms-and-overlays`: `.agents/skills/gkit-forms-and-overlays/SKILL.md`
+- `gkit-foundation-and-shell`: `.agents/skills/gkit-foundation-and-shell/SKILL.md`
+- `gkit-media-charts-and-qa`: `.agents/skills/gkit-media-charts-and-qa/SKILL.md`
 <!-- gkit:ai-index:end -->
