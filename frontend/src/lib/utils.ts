@@ -1,7 +1,7 @@
 import { cn, formatNumber as gkitFormatNumber } from '@gewuyou/gkit-ui'
 import {
   AUTO_TIMEZONE,
-  formatBytes as gkitFormatBytes,
+  formatBytes,
   formatDateOnly as gkitFormatDateOnly,
   formatDateTime as gkitFormatDateTime,
   formatDuration,
@@ -13,7 +13,7 @@ import {
 import type { Locale } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
-export { cn, formatDuration, formatElapsedSince, formatPercent }
+export { cn, formatBytes, formatDuration, formatElapsedSince, formatPercent }
 
 function resolveDisplayTimeZone(override?: string): string | undefined {
   if (override) return override
@@ -56,10 +56,6 @@ export function formatRelativeTime(iso: string | null | undefined, locale: Local
 
 export function formatNumber(n?: number | null, locale: Locale = 'en'): string {
   return gkitFormatNumber(n, locale)
-}
-
-export function formatBytes(bytes?: number | null, locale: Locale = 'en'): string {
-  return gkitFormatBytes(bytes, locale)
 }
 
 /**
