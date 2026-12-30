@@ -217,20 +217,23 @@ describe('MergeRail Wave 2 P0/P1/P2 frontend hardening', () => {
     expect(screen.queryByText(/No active PR/i)).not.toBeInTheDocument()
   })
 
-  it('P1 #10: SettingsNotifySection warns before migrating without HMAC secret and localizes default name in zh-CN', async () => {
+  it('P1 #10: SettingsNotifySection confirms atomic migration preserving HMAC secret and localizes default name in zh-CN', async () => {
     useUIStore.getState().setLocale('zh-CN')
-    const createSpy = vi.spyOn(api, 'createNotificationChannel').mockResolvedValue({
-      id: 'ch-1',
-      name: '已迁移的旧版 Webhook',
-      kind: 'generic_webhook',
-      enabled: true,
-      target_url: 'https://hooks.example.com/a',
-      has_secret: false,
-      config: {},
-      repo_patterns: [],
-      events: ['pr_ejected'],
-      created_at: '2026-12-20T00:00:00Z',
-      updated_at: '2026-12-20T00:00:00Z',
+    const migrateSpy = vi.spyOn(api, 'migrateLegacyNotificationChannel').mockResolvedValue({
+      channel: {
+        id: 'ch-1',
+        name: '已迁移的旧版 Webhook',
+        kind: 'generic_webhook',
+        enabled: true,
+        target_url: 'https://hooks.example.com/a',
+        has_secret: true,
+        config: {},
+        repo_patterns: [],
+        events: ['pr_ejected'],
+        created_at: '2026-12-20T00:00:00Z',
+        updated_at: '2026-12-20T00:00:00Z',
+      },
+      settings_version: 5,
     })
 
     renderWrap(
@@ -251,6 +254,7 @@ describe('MergeRail Wave 2 P0/P1/P2 frontend hardening', () => {
           notify_webhook_url: 'https://hooks.example.com/a',
           notify_events: ['pr_ejected'],
         }}
+        savedWebhookUrl="https://hooks.example.com/a"
         locale="zh-CN"
         secretConfigured
         secretInput=""
@@ -266,16 +270,13 @@ describe('MergeRail Wave 2 P0/P1/P2 frontend hardening', () => {
     )
 
     fireEvent.click(screen.getByTestId('migrate-legacy-notify-btn'))
-    expect(createSpy).not.toHaveBeenCalled()
-    const warnDlg = await screen.findByRole('alertdialog')
-    fireEvent.click(within(warnDlg).getByRole('button', { name: '不带密钥继续迁移' }))
+    expect(migrateSpy).not.toHaveBeenCalled()
+    const dlg = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dlg).getByRole('button', { name: '确认迁移并停用旧版' }))
     await waitFor(() => {
-      expect(createSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: '已迁移的旧版 Webhook',
-          target_url: 'https://hooks.example.com/a',
-        }),
-      )
+      expect(migrateSpy).toHaveBeenCalledWith({
+        name: '已迁移的旧版 Webhook',
+      })
     })
   })
 

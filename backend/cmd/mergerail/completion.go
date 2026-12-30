@@ -134,7 +134,7 @@ _mergerail_completions() {
       if [[ ${COMP_CWORD} -eq 2 ]]; then
         COMPREPLY=( $(compgen -W "channels deliveries" -- "${cur}") )
       elif [[ "${COMP_WORDS[2]}" == "channels" ]]; then
-        COMPREPLY=( $(compgen -W "list create update delete test" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "list create update delete test migrate-legacy" -- "${cur}") )
       fi
       ;;
     server-update)

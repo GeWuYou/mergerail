@@ -75,6 +75,7 @@ type Backend interface {
 	SendTestNotification(ctx context.Context) (generated.NotifyTestResponse, error)
 	ListNotificationChannels(ctx context.Context) (generated.NotificationChannelListResponse, error)
 	CreateNotificationChannel(ctx context.Context, req generated.NotificationChannelRequest) (generated.NotificationChannel, error)
+	MigrateLegacyNotificationChannel(ctx context.Context, req generated.MigrateLegacyNotificationRequest) (generated.MigrateLegacyNotificationResponse, error)
 	UpdateNotificationChannel(ctx context.Context, id string, req generated.NotificationChannelRequest) (generated.NotificationChannel, error)
 	DeleteNotificationChannel(ctx context.Context, id string) (generated.ActionResult, error)
 	TestNotificationChannel(ctx context.Context, id string) (generated.NotificationChannelTestResponse, error)

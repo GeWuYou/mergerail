@@ -38,6 +38,12 @@ func TestCLINotifyCommandsAndCompletion(t *testing.T) {
 		case "POST /api/v1/notifications/channels":
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(sampleCh)
+		case "POST /api/v1/notifications/channels/migrate-legacy":
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(generated.MigrateLegacyNotificationResponse{
+				Channel:         sampleCh,
+				SettingsVersion: 7,
+			})
 		case "PUT /api/v1/notifications/channels/" + cliNotifyChannelID:
 			_ = json.NewEncoder(w).Encode(sampleCh)
 		case "DELETE /api/v1/notifications/channels/" + cliNotifyChannelID:
@@ -82,6 +88,8 @@ func TestCLINotifyCommandsAndCompletion(t *testing.T) {
 		{"channels list human", []string{"notify", "channels", "list"}, "ops-slack"},
 		{"channels list json", []string{"notify", "channels", "list", "--json"}, cliNotifyChannelID},
 		{"channels create", []string{"notify", "channels", "create", "--name", "ops-slack", "--kind", "slack", "--target-url", "https://hooks.slack.example/x", "--events", "pr_ejected,queue_paused", "--repos", "acme/*"}, "Created notification channel"},
+		{"channels migrate-legacy", []string{"notify", "channels", "migrate-legacy", "--name", "ops-slack"}, "Migrated legacy webhook into channel"},
+		{"channels migrate-legacy json", []string{"notify", "channels", "migrate-legacy", "--json"}, `"settings_version": 7`},
 		{"channels update", []string{"notify", "channels", "update", cliNotifyChannelID, "--name", "ops-slack", "--kind", "slack", "--target-url", "https://hooks.slack.example/x", "--events", "pr_ejected", "--json"}, `"name": "ops-slack"`},
 		{"channels test", []string{"notify", "channels", "test", cliNotifyChannelID}, "Delivered test alert to ops-slack"},
 		{"channels delete", []string{"notify", "channels", "delete", cliNotifyChannelID, "--json"}, `"ok": true`},
@@ -101,7 +109,9 @@ func TestCLINotifyCommandsAndCompletion(t *testing.T) {
 			}
 		})
 	}
+}
 
+func TestCLINotifyCompletionScripts(t *testing.T) {
 	for _, shell := range []string{"bash", "zsh", "fish", "powershell"} {
 		var stdout, stderr bytes.Buffer
 		if err := run(context.Background(), []string{"completion", shell}, &stdout, &stderr); err != nil {

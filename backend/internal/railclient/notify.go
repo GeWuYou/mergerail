@@ -34,6 +34,13 @@ func (c *Client) CreateNotificationChannel(ctx context.Context, req generated.No
 	return out, err
 }
 
+// MigrateLegacyNotificationChannel atomically migrates legacy single-webhook settings into a modern generic_webhook channel and clears legacy settings.
+func (c *Client) MigrateLegacyNotificationChannel(ctx context.Context, req generated.MigrateLegacyNotificationRequest) (generated.MigrateLegacyNotificationResponse, error) {
+	var out generated.MigrateLegacyNotificationResponse
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/notifications/channels/migrate-legacy", req, &out)
+	return out, err
+}
+
 // UpdateNotificationChannel updates an existing multi-channel notification destination by ID.
 func (c *Client) UpdateNotificationChannel(ctx context.Context, id string, req generated.NotificationChannelRequest) (generated.NotificationChannel, error) {
 	var out generated.NotificationChannel

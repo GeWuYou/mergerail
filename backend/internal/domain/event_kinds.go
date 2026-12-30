@@ -159,6 +159,7 @@ const (
 	AuditActionNotifyChannelCreated      SecurityAuditAction = "system.notify_channel_created"
 	AuditActionNotifyChannelUpdated      SecurityAuditAction = "system.notify_channel_updated"
 	AuditActionNotifyChannelDeleted      SecurityAuditAction = "system.notify_channel_deleted"
+	AuditActionNotifyLegacyMigrated      SecurityAuditAction = "system.notify_legacy_migrated"
 	AuditActionWebhookDeliveryReplayed   SecurityAuditAction = "system.webhook_delivery_replayed"
 	AuditActionDiagnosticsBundleCreated  SecurityAuditAction = "system.diagnostics_bundle_created"
 )

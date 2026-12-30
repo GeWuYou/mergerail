@@ -2,13 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { AppCheckbox, Badge, Button, ConfirmDialog, DomainCard, Input, Label } from '@gewuyou/gkit-ui'
 import { AlertTriangle, ArrowRightLeft, Send } from 'lucide-react'
-import {
-  api,
-  type NotificationEventType,
-  type NotifyEventType,
-  type NotifyTestResponse,
-  type SystemSettings,
-} from '@/api/client'
+import { api, type NotifyEventType, type NotifyTestResponse, type SystemSettings } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages, type Locale } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -23,10 +17,12 @@ export const ALL_NOTIFY_EVENTS: readonly NotifyEventType[] = [
 
 export function SettingsNotifySection({
   form,
+  savedWebhookUrl,
   locale,
   secretConfigured,
   secretInput,
   clearSecret,
+  hasUnsavedLegacyChanges = false,
   notifyTestResult,
   notifyTestPending,
   onChangeUrl,
@@ -36,10 +32,12 @@ export function SettingsNotifySection({
   onTestNotify,
 }: {
   form: SystemSettings
+  savedWebhookUrl?: string
   locale: Locale
   secretConfigured: boolean
   secretInput: string
   clearSecret: boolean
+  hasUnsavedLegacyChanges?: boolean
   notifyTestResult: NotifyTestResponse | null
   notifyTestPending: boolean
   onChangeUrl: (url: string) => void
@@ -51,46 +49,27 @@ export function SettingsNotifySection({
   const t = getMessages(locale)
   const showToast = useUIStore((s) => s.showToast)
   const qc = useQueryClient()
-  const [confirmNoSecretMigrate, setConfirmNoSecretMigrate] = useState(false)
+  const [confirmMigrateOpen, setConfirmMigrateOpen] = useState(false)
+
+  const persistedUrl = (savedWebhookUrl ?? form.notify_webhook_url).trim()
+  const canMigrate = Boolean(persistedUrl) && !hasUnsavedLegacyChanges
 
   const migrateMut = useMutation({
-    mutationFn: async () => {
-      const url = form.notify_webhook_url.trim()
-      if (!url) throw new Error('missing_url')
-      const events = (
-        form.notify_events && form.notify_events.length > 0 ? form.notify_events : ['pr_ejected', 'batch_fallback']
-      ) as NotificationEventType[]
-      return api.createNotificationChannel({
+    mutationFn: async () =>
+      api.migrateLegacyNotificationChannel({
         name: t.p1.settings.legacyNotifyDefaultName,
-        kind: 'generic_webhook',
-        enabled: true,
-        target_url: url,
-        secret: secretInput.trim() || undefined,
-        events,
-      })
-    },
+      }),
     onSuccess: () => {
-      setConfirmNoSecretMigrate(false)
+      setConfirmMigrateOpen(false)
       showToast('success', t.p1.settings.legacyNotifyMigratedToast)
       void qc.invalidateQueries({ queryKey: ['notification-channels'] })
+      void qc.invalidateQueries({ queryKey: ['system-settings'] })
     },
     onError: (err: Error) => {
-      setConfirmNoSecretMigrate(false)
-      if (err.message === 'missing_url') {
-        showToast('error', t.p1.settings.legacyNotifyNeedUrl)
-        return
-      }
+      setConfirmMigrateOpen(false)
       showToast('error', resolveApiErrorMessage(err, t.apiErrors))
     },
   })
-
-  function handleMigrateClick() {
-    if (secretConfigured && !secretInput.trim()) {
-      setConfirmNoSecretMigrate(true)
-      return
-    }
-    migrateMut.mutate()
-  }
 
   return (
     <DomainCard
@@ -104,7 +83,7 @@ export function SettingsNotifySection({
       }
     >
       <div className="space-y-4">
-        {/* Deprecation Banner + 1-Click Migration Helper */}
+        {/* Deprecation Banner + 1-Click Atomic Migration Helper */}
         <div
           role="status"
           data-testid="legacy-notify-deprecation-banner"
@@ -117,6 +96,12 @@ export function SettingsNotifySection({
               <p className="text-[var(--app-fg-muted)] m-0 leading-relaxed">
                 {t.p1.settings.legacyNotifyDeprecatedDesc}
               </p>
+              {hasUnsavedLegacyChanges && (
+                <p className="text-[var(--app-warning)] m-0 pt-0.5">{t.p1.settings.legacyNotifySaveBeforeMigrate}</p>
+              )}
+              {!persistedUrl && secretConfigured && (
+                <p className="text-[var(--app-warning)] m-0 pt-0.5">{t.p1.settings.legacyNotifyOrphanSecretHint}</p>
+              )}
             </div>
           </div>
           <Button
@@ -124,8 +109,8 @@ export function SettingsNotifySection({
             size="sm"
             variant="outline"
             data-testid="migrate-legacy-notify-btn"
-            disabled={migrateMut.isPending || !form.notify_webhook_url.trim()}
-            onClick={handleMigrateClick}
+            disabled={migrateMut.isPending || !canMigrate}
+            onClick={() => setConfirmMigrateOpen(true)}
             className="shrink-0 bg-[var(--app-surface)]"
           >
             <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -222,13 +207,12 @@ export function SettingsNotifySection({
       </div>
 
       <ConfirmDialog
-        open={confirmNoSecretMigrate}
-        onOpenChange={(open) => !open && !migrateMut.isPending && setConfirmNoSecretMigrate(false)}
-        title={t.p1.settings.legacyNotifySecretWarnTitle}
-        description={t.p1.settings.legacyNotifySecretWarnDesc}
-        confirmLabel={t.p1.settings.legacyNotifySecretWarnConfirm}
+        open={confirmMigrateOpen}
+        onOpenChange={(open) => !open && !migrateMut.isPending && setConfirmMigrateOpen(false)}
+        title={t.p1.settings.legacyNotifyConfirmTitle}
+        description={t.p1.settings.legacyNotifyConfirmDesc}
+        confirmLabel={t.p1.settings.legacyNotifyConfirmBtn}
         cancelLabel={t.status.cancel}
-        danger
         loading={migrateMut.isPending}
         onConfirm={() => migrateMut.mutate()}
       />

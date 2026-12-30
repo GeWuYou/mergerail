@@ -87,6 +87,7 @@ var runtimeMessageKeys = []string{
 	"audit_summary.notify_channel_created",
 	"audit_summary.notify_channel_deleted",
 	"audit_summary.notify_channel_updated",
+	"audit_summary.notify_legacy_migrated",
 	"audit_summary.oauth_login",
 	"audit_summary.offsite_backup_keys_rotated",
 	"audit_summary.offsite_backup_pushed",

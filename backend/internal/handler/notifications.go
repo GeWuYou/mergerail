@@ -75,6 +75,114 @@ func (s *Server) CreateNotificationChannel(ctx context.Context, request generate
 	return generated.CreateNotificationChannel201JSONResponse(toNotificationChannelDTO(created)), nil
 }
 
+// MigrateLegacyNotificationChannel atomically migrates legacy single-webhook settings into a modern
+// generic_webhook notification channel (preserving any stored HMAC secret) and clears legacy settings.
+func (s *Server) MigrateLegacyNotificationChannel(ctx context.Context, request generated.MigrateLegacyNotificationChannelRequestObject) (generated.MigrateLegacyNotificationChannelResponseObject, error) {
+	ctx = requestContext(ctx)
+	actor, err := s.authorizeGlobal(ctx, auth.CapUsersManage)
+	if err != nil {
+		return nil, err
+	}
+	if s.settings == nil {
+		return generated.MigrateLegacyNotificationChannel400JSONResponse(buildErrorResponse(ctx, "bad_request", "system settings manager is not initialized")), nil
+	}
+	rec := s.settings.Get(ctx)
+	legacyURL := strings.TrimSpace(rec.Settings.NotifyWebhookURL)
+	if legacyURL == "" {
+		httpresponse.RecordRejection(ctx, "legacy_notify_not_configured", domain.ErrInvalidPolicy)
+		return generated.MigrateLegacyNotificationChannel400JSONResponse(buildErrorResponse(ctx, "legacy_notify_not_configured", "no legacy single webhook URL is configured")), nil
+	}
+
+	channelName := ""
+	if request.Body != nil && request.Body.Name != nil && strings.TrimSpace(*request.Body.Name) != "" {
+		channelName = strings.TrimSpace(*request.Body.Name)
+	} else {
+		channelName = "Migrated Legacy Webhook"
+		if existing, listErr := s.store.ListNotificationChannels(ctx); listErr == nil {
+			channelName = uniqueMigratedChannelName(channelName, existing)
+		}
+	}
+
+	events := append([]string(nil), rec.Settings.NotifyEvents...)
+	if len(events) == 0 {
+		events = []string{domain.NotifyEventPREjected, domain.NotifyEventBatchFallback}
+	}
+	ch := domain.NotificationChannel{
+		Name:         channelName,
+		Kind:         domain.NotifyKindGenericWebhook,
+		Enabled:      true,
+		TargetURL:    legacyURL,
+		Secret:       rec.Settings.NotifyWebhookSecret,
+		Config:       map[string]any{},
+		Events:       events,
+		RepoPatterns: []string{},
+	}
+	created, err := s.store.CreateNotificationChannel(ctx, ch)
+	if err != nil {
+		switch {
+		case isErr(err, domain.ErrNotificationChannelAlreadyExists):
+			httpresponse.RecordRejection(ctx, "notify_channel_already_exists", err)
+			return generated.MigrateLegacyNotificationChannel409JSONResponse(buildErrorResponse(ctx, "notify_channel_already_exists", "a notification channel with this name already exists")), nil
+		case isErr(err, domain.ErrInvalidPolicy):
+			httpresponse.RecordRejection(ctx, "invalid_policy", err)
+			return generated.MigrateLegacyNotificationChannel400JSONResponse(buildErrorResponse(ctx, "invalid_policy", err.Error())), nil
+		default:
+			return nil, err
+		}
+	}
+
+	cleared := rec.Settings.Clone()
+	cleared.NotifyWebhookURL = ""
+	cleared.NotifyWebhookSecret = ""
+	savedRec, err := s.settings.Update(ctx, rec.Version, cleared, true)
+	if err != nil {
+		_ = s.store.DeleteNotificationChannel(ctx, created.ID)
+		if isErr(err, domain.ErrVersionConflict) {
+			httpresponse.RecordRejection(ctx, "version_conflict", err)
+			return generated.MigrateLegacyNotificationChannel409JSONResponse(buildErrorResponse(ctx, "version_conflict", "system settings were modified concurrently; retry migration")), nil
+		}
+		return nil, err
+	}
+
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:      domain.AuditCategorySystem,
+		Action:        domain.AuditActionNotifyLegacyMigrated,
+		TargetType:    "notification_channel",
+		TargetID:      created.ID,
+		Summary:       fmt.Sprintf("Migrated legacy webhook into notification channel %q", created.Name),
+		SummaryKey:    "audit_summary.notify_legacy_migrated",
+		SummaryParams: map[string]string{"name": created.Name},
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{
+			"channel_id":       created.ID,
+			"name":             created.Name,
+			"has_secret":       created.HasSecret,
+			"events":           created.Events,
+			"settings_version": savedRec.Version,
+		}),
+	})
+	return generated.MigrateLegacyNotificationChannel201JSONResponse{
+		Channel:         toNotificationChannelDTO(created),
+		SettingsVersion: savedRec.Version,
+	}, nil
+}
+
+func uniqueMigratedChannelName(base string, existing []domain.NotificationChannel) string {
+	taken := make(map[string]struct{}, len(existing))
+	for _, ch := range existing {
+		taken[strings.ToLower(strings.TrimSpace(ch.Name))] = struct{}{}
+	}
+	if _, exists := taken[strings.ToLower(base)]; !exists {
+		return base
+	}
+	for i := 2; i <= 100; i++ {
+		candidate := fmt.Sprintf("%s (%d)", base, i)
+		if _, exists := taken[strings.ToLower(candidate)]; !exists {
+			return candidate
+		}
+	}
+	return base
+}
+
 // UpdateNotificationChannel validates and updates an existing notification channel, preserving its secret when omitted.
 func (s *Server) UpdateNotificationChannel(ctx context.Context, request generated.UpdateNotificationChannelRequestObject) (generated.UpdateNotificationChannelResponseObject, error) {
 	ctx = requestContext(ctx)

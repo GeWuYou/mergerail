@@ -398,6 +398,8 @@ export const zhCN = {
     sidecarSelfUpdateConfirmDesc:
       '将通过受控辅助容器把更新器 Sidecar（{executorVersion}）替换为已验签版本 {serverVersion}。服务端主流量不受影响，Sidecar 将短暂重启。',
     sidecarSelfUpdateStarted: '已触发更新器 Sidecar 自更新（{version}）。',
+    sidecarSelfUpdateUnsupportedHint:
+      '当前更新器 Sidecar（{executorVersion}）早于 v0.30.0，尚不支持网页端自更新接口；请先手动执行一次 Compose 更新至 ≥ v0.30.0（若 compose.yml 锁定了旧版本标签，请先改为 :latest 或目标版本），后续版本即可支持一键更新。',
     sidecarManualFallbackHint: '手动 Docker Compose 兜底命令：',
     stages: {
       backing_up: 'SQLite 热备份',
@@ -1390,6 +1392,7 @@ export const zhCN = {
       'system.notify_channel_created': '创建告警通知渠道',
       'system.notify_channel_updated': '更新告警通知渠道',
       'system.notify_channel_deleted': '删除告警通知渠道',
+      'system.notify_legacy_migrated': '迁移旧版单 Webhook 通知',
       'system.webhook_delivery_replayed': '重放 Webhook 投递',
       'system.diagnostics_bundle_created': '导出脱敏诊断包',
     },
@@ -1689,6 +1692,9 @@ export const zhCN = {
     'error.stream_unavailable': '实时推送服务暂不可用。',
     'error.streaming_unsupported': '当前连接不支持实时流推送。',
     'error.executor_unavailable': '更新执行器 Sidecar 当前不可达或不可用。',
+    'error.executor_self_update_unsupported':
+      '当前运行的更新器 Sidecar 版本过旧（早于 v0.30.0），暂不支持自更新，请先通过 Docker Compose 手动升级一次。',
+    'error.legacy_notify_not_configured': '当前未配置旧版单 Webhook 地址，无需迁移。',
     'error.update_in_progress': '系统更新正在进行中，请等待完成。',
     'error.upstream_timeout': '上游代码托管平台请求超时，请稍后重试。',
     'error.upstream_unavailable': '上游代码托管平台暂不可用，请稍后重试。',
@@ -1926,15 +1932,16 @@ export const zhCN = {
     },
     settings: {
       legacyNotifyDeprecatedTitle: '旧版单 Webhook 通知（已废弃）',
-      legacyNotifyDeprecatedDesc: '请改用下方新版通知渠道，支持多目标路由、投递审计历史与更精细的事件过滤。',
+      legacyNotifyDeprecatedDesc: '请改用上方新版通知渠道，支持多目标路由、投递审计历史与更精细的事件过滤。',
       legacyNotifyMigrateBtn: '一键迁移到通知渠道',
-      legacyNotifyMigratedToast: '已根据旧版 Webhook 配置创建新版通知渠道。',
+      legacyNotifyMigratedToast: '已将旧版 Webhook（含签名密钥）迁移至新版通知渠道并清空旧配置。',
       legacyNotifyDefaultName: '已迁移的旧版 Webhook',
-      legacyNotifySecretWarnTitle: '确认不带 HMAC 密钥迁移？',
-      legacyNotifySecretWarnDesc:
-        '当前已配置旧版 HMAC 密钥，但系统无法明文回读。若现在继续，新渠道将不启用 HMAC 签名校验；如需保留签名，请取消并在上方重新输入密钥后再迁移。',
-      legacyNotifySecretWarnConfirm: '不带密钥继续迁移',
-      legacyNotifyNeedUrl: '请先填写旧版 Webhook URL 再执行迁移。',
+      legacyNotifyConfirmTitle: '确认迁移并停用旧版单 Webhook？',
+      legacyNotifyConfirmDesc:
+        '将在新版通知渠道中创建对应的通用 Webhook（自动保留已保存的 HMAC 签名密钥与事件订阅），并同步清空旧版配置以避免重复告警。',
+      legacyNotifyConfirmBtn: '确认迁移并停用旧版',
+      legacyNotifySaveBeforeMigrate: '检测到未保存的旧版配置修改，请先保存或重置后再执行迁移。',
+      legacyNotifyOrphanSecretHint: '当前仅残留旧版签名密钥而无 Webhook 地址，请勾选下方清除密钥并保存以移除旧卡片。',
     },
   },
   p2: {

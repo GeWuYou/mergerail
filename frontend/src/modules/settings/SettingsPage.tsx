@@ -360,21 +360,34 @@ export function SettingsPage() {
                     updateChannel={form.update_channel}
                     onChange={(patch) => setForm({ ...form, ...patch })}
                   />
-                  <SettingsNotifySection
-                    form={form}
-                    locale={locale}
-                    secretConfigured={data.notify_webhook_secret_configured}
-                    secretInput={secretInput}
-                    clearSecret={clearSecret}
-                    notifyTestResult={notifyTestResult}
-                    notifyTestPending={notifyTestMut.isPending}
-                    onChangeUrl={(url) => setForm({ ...form, notify_webhook_url: url })}
-                    onChangeSecretInput={setSecretInput}
-                    onChangeClearSecret={setClearSecret}
-                    onToggleEvent={toggleNotifyEvent}
-                    onTestNotify={() => notifyTestMut.mutate()}
-                  />
                   <NotificationChannelsSection locale={locale} />
+                  {(Boolean(data.settings.notify_webhook_url.trim()) ||
+                    data.notify_webhook_secret_configured ||
+                    Boolean(form.notify_webhook_url.trim()) ||
+                    Boolean(secretInput.trim())) && (
+                    <SettingsNotifySection
+                      form={form}
+                      savedWebhookUrl={data.settings.notify_webhook_url}
+                      locale={locale}
+                      secretConfigured={data.notify_webhook_secret_configured}
+                      secretInput={secretInput}
+                      clearSecret={clearSecret}
+                      hasUnsavedLegacyChanges={
+                        form.notify_webhook_url.trim() !== data.settings.notify_webhook_url.trim() ||
+                        Boolean(secretInput.trim()) ||
+                        clearSecret ||
+                        JSON.stringify(normalizeEvents(form.notify_events ?? [])) !==
+                          JSON.stringify(normalizeEvents(data.settings.notify_events ?? []))
+                      }
+                      notifyTestResult={notifyTestResult}
+                      notifyTestPending={notifyTestMut.isPending}
+                      onChangeUrl={(url) => setForm({ ...form, notify_webhook_url: url })}
+                      onChangeSecretInput={setSecretInput}
+                      onChangeClearSecret={setClearSecret}
+                      onToggleEvent={toggleNotifyEvent}
+                      onTestNotify={() => notifyTestMut.mutate()}
+                    />
+                  )}
                 </>
               )}
             </div>

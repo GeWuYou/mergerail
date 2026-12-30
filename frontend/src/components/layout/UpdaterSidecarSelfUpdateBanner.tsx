@@ -61,8 +61,12 @@ export function UpdaterSidecarSelfUpdateBanner({
 
   if (!updateInfo) return null
 
+  const selfUpdateSupported = updateInfo.executor_self_update_supported !== false
   const canOneClickSelfUpdate = Boolean(
-    canUpdateSystem && updateInfo.executor_update_recommended && updateInfo.updater_manifest_verified,
+    canUpdateSystem &&
+    updateInfo.executor_update_recommended &&
+    updateInfo.updater_manifest_verified &&
+    selfUpdateSupported,
   )
 
   if (updateInfo.executor_update_recommended) {
@@ -91,6 +95,14 @@ export function UpdaterSidecarSelfUpdateBanner({
                     .replace('{executorVersion}', execVer)
                     .replace('{serverVersion}', serverVer)}
                 </p>
+                {!selfUpdateSupported && (
+                  <p
+                    data-testid="updater-self-update-unsupported-hint"
+                    className="text-xs text-[var(--app-warning)] leading-relaxed m-0 pt-0.5"
+                  >
+                    {t.update.sidecarSelfUpdateUnsupportedHint.replace('{executorVersion}', execVer)}
+                  </p>
+                )}
               </div>
             </div>
             {canOneClickSelfUpdate && (

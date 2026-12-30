@@ -44,6 +44,26 @@ func (b *mcpBackend) CreateNotificationChannel(ctx context.Context, req generate
 	}
 }
 
+func (b *mcpBackend) MigrateLegacyNotificationChannel(ctx context.Context, req generated.MigrateLegacyNotificationRequest) (generated.MigrateLegacyNotificationResponse, error) {
+	body := req
+	resp, err := b.srv.MigrateLegacyNotificationChannel(ctx, generated.MigrateLegacyNotificationChannelRequestObject{Body: &body})
+	if err != nil {
+		return generated.MigrateLegacyNotificationResponse{}, formatMCPBackendErr(err)
+	}
+	switch r := resp.(type) {
+	case generated.MigrateLegacyNotificationChannel201JSONResponse:
+		return generated.MigrateLegacyNotificationResponse(r), nil
+	case generated.MigrateLegacyNotificationChannel400JSONResponse:
+		return generated.MigrateLegacyNotificationResponse{}, fmt.Errorf("400 bad request (%s): %s", r.Code, r.Message)
+	case generated.MigrateLegacyNotificationChannel403JSONResponse:
+		return generated.MigrateLegacyNotificationResponse{}, fmt.Errorf("403 forbidden (%s): %s", r.Code, r.Message)
+	case generated.MigrateLegacyNotificationChannel409JSONResponse:
+		return generated.MigrateLegacyNotificationResponse{}, fmt.Errorf("409 conflict (%s): %s", r.Code, r.Message)
+	default:
+		return generated.MigrateLegacyNotificationResponse{}, fmt.Errorf("unexpected response type %T", resp)
+	}
+}
+
 func (b *mcpBackend) UpdateNotificationChannel(ctx context.Context, id string, req generated.NotificationChannelRequest) (generated.NotificationChannel, error) {
 	body := req
 	resp, err := b.srv.UpdateNotificationChannel(ctx, generated.UpdateNotificationChannelRequestObject{ID: id, Body: &body})

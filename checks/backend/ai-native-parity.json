@@ -294,6 +294,10 @@
       "cli": "webhooks list",
       "mcp": "mq_list_webhook_deliveries"
     },
+    "migrateLegacyNotificationChannel": {
+      "cli": "notify channels migrate-legacy",
+      "mcp": "mq_migrate_legacy_notify_channel"
+    },
     "pauseRepo": {
       "cli": "queues pause",
       "mcp": "mq_pause_repo"

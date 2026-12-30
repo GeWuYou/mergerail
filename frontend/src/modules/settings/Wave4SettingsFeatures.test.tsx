@@ -96,6 +96,29 @@ describe('Wave 4 Settings & Update features: Updater self-update, Blue-Green sta
     )
   })
 
+  it('hides one-click sidecar button and shows manual bootstrap hint when executor_self_update_supported is false', async () => {
+    vi.spyOn(api, 'getSystemUpdate').mockResolvedValue(
+      makeUpdateInfo({
+        executor_version: 'v0.29.0',
+        current_version: 'v0.30.0',
+        latest_version: 'v0.30.0',
+        executor_self_update_supported: false,
+      }),
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <WorkbenchProviders locale="en">
+        <QueryClientProvider client={client}>
+          <UpdatesSettingsCard updateCheckEnabled updateCleanupOldArtifacts updateChannel="stable" onChange={vi.fn()} />
+        </QueryClientProvider>
+      </WorkbenchProviders>,
+    )
+
+    expect(await screen.findByTestId('updater-sidecar-drift-warning')).toBeInTheDocument()
+    expect(screen.queryByTestId('updater-self-update-btn')).not.toBeInTheDocument()
+    expect(screen.getByTestId('updater-self-update-unsupported-hint')).toHaveTextContent(/predates v0\.30\.0/i)
+  })
+
   it('displays staging_green stage label, Blue-Green strategy badge, and updater self-update button in UpdateDialog', async () => {
     useUIStore.getState().setUpdateModalOpen(true)
     vi.spyOn(api, 'getSystemUpdate').mockResolvedValue(
