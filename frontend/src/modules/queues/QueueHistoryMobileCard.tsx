@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react'
 import { ExternalLink, RotateCcw, Undo2 } from 'lucide-react'
 import type { QueueHistoryItem } from '@/api/client'
-import { Badge, Button, ConfirmDialog, Tooltip } from '@gewuyou/gkit-ui'
+import { Badge, Button, ConfirmDialog, Tooltip, type CsvExportColumn } from '@gewuyou/gkit-ui'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
 import { formatCandidateRef, formatShortCandidateRef } from '@/lib/refs'
-import { exportRowsAsCsv, exportRowsAsJson } from '@/lib/tableExport'
 import { cn, formatDateTime, formatDuration, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
@@ -44,21 +43,15 @@ export function QueueHistoryOutcomeBadges({ item, locale }: { item: QueueHistory
   )
 }
 
-export function exportQueueHistoryRows(format: 'csv' | 'json', subset: readonly QueueHistoryItem[]): void {
-  if (format === 'json') {
-    exportRowsAsJson('mergerail-queue-history.json', subset)
-    return
-  }
-  exportRowsAsCsv('mergerail-queue-history.csv', subset, [
-    { key: 'repo', header: 'Repository', value: (r) => r.repo_full_name },
-    { key: 'pr', header: 'PR', value: (r) => r.pr_number },
-    { key: 'title', header: 'Title', value: (r) => r.title },
-    { key: 'state', header: 'State', value: (r) => r.state },
-    { key: 'category', header: 'Eject Category', value: (r) => r.eject_category ?? '' },
-    { key: 'lead_sec', header: 'Lead Sec', value: (r) => r.lead_time_sec ?? '' },
-    { key: 'completed_at', header: 'Completed At', value: (r) => r.completed_at },
-  ])
-}
+export const QUEUE_HISTORY_EXPORT_COLUMNS: readonly CsvExportColumn<QueueHistoryItem>[] = [
+  { key: 'repo_full_name', header: 'Repository', value: (r) => r.repo_full_name },
+  { key: 'pr_number', header: 'PR', value: (r) => r.pr_number },
+  { key: 'title', header: 'Title', value: (r) => r.title },
+  { key: 'state', header: 'State', value: (r) => r.state },
+  { key: 'eject_category', header: 'Eject Category', value: (r) => r.eject_category ?? '' },
+  { key: 'lead_time_sec', header: 'Lead Sec', value: (r) => r.lead_time_sec ?? '' },
+  { key: 'completed_at', header: 'Completed At', value: (r) => r.completed_at },
+]
 
 export function QueueHistoryRowActions({
   item,
@@ -191,13 +184,11 @@ export function QueueHistoryMobileCard({
         </div>
         <div>
           <div className="text-xs text-[var(--app-fg-faint)]">{t.queues.historyColCompleted}</div>
-          <time
-            dateTime={item.completed_at}
-            title={formatDateTime(item.completed_at, locale)}
-            className="block tabular-nums text-[var(--app-fg-muted)] truncate"
-          >
-            {formatRelativeTime(item.completed_at, locale)}
-          </time>
+          <Tooltip content={formatDateTime(item.completed_at, locale)} side="top">
+            <time dateTime={item.completed_at} className="block tabular-nums text-[var(--app-fg-muted)] truncate">
+              {formatRelativeTime(item.completed_at, locale)}
+            </time>
+          </Tooltip>
         </div>
       </div>
 

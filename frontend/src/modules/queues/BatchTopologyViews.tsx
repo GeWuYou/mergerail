@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { AppHorizontalScroll, Badge, Button, Skeleton } from '@gewuyou/gkit-ui'
-import { ArrowRight, ChevronDown, ExternalLink, GitBranch, GitFork, Layers, Loader2, XCircle } from 'lucide-react'
+import { AppHorizontalScroll, AppTableExpandButton, Badge, Button, Skeleton } from '@gewuyou/gkit-ui'
+import { ArrowRight, ExternalLink, GitBranch, GitFork, Layers, Loader2, XCircle } from 'lucide-react'
 import { api, type ActiveBatchView, type QueueItem } from '@/api/client'
 import { formatCandidateRef, formatShortCandidateRef } from '@/lib/refs'
 import { cn, shortSha, splitRepoPath } from '@/lib/utils'
@@ -116,21 +116,13 @@ export function SpeculativeTrainGraph({
                     >
                       {formatShortCandidateRef(batch.id)}
                     </span>
-                    <Button
-                      type="button"
-                      size="iconSm"
-                      variant="ghost"
-                      aria-expanded={isExpanded}
-                      aria-label={t.wave3.trainStrip.toggleDetailAria.replace(
-                        '{ref}',
-                        formatShortCandidateRef(batch.id),
-                      )}
-                      data-testid={`train-slot-toggle-${batch.id}`}
+                    <AppTableExpandButton
+                      expanded={isExpanded}
+                      label={t.wave3.trainStrip.toggleDetailAria.replace('{ref}', formatShortCandidateRef(batch.id))}
+                      testId={`train-slot-toggle-${batch.id}`}
                       onClick={() => setExpandedBatchId((prev) => (prev === batch.id ? null : batch.id))}
                       className="h-6 w-6 shrink-0"
-                    >
-                      <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', isExpanded && 'rotate-180')} />
-                    </Button>
+                    />
                   </div>
                   <div className="flex flex-wrap items-center gap-1 text-xs">
                     <Badge variant="neutral" className="text-xs">

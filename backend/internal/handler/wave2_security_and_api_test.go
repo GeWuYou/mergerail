@@ -20,6 +20,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/handler"
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/GeWuYou/mergerail/internal/policy"
+	"github.com/GeWuYou/mergerail/internal/railclient"
 	"github.com/GeWuYou/mergerail/internal/realtime"
 	"github.com/GeWuYou/mergerail/internal/router"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
@@ -419,7 +420,7 @@ func assertWave2HistoryEjectCategoryFilter(adminCtx context.Context, t *testing.
 	if hist.Total != 1 || len(hist.Items) != 1 || hist.Items[0].PrNumber != 101 {
 		t.Fatalf("expected only PR #101 for eject_category=ci_failed, got total=%d items=%+v", hist.Total, hist.Items)
 	}
-	mcpHist, err := handler.NewMCPBackend(srv).ListQueueHistory(adminCtx, "", "", "conflict", 10, 0)
+	mcpHist, err := handler.NewMCPBackend(srv).ListQueueHistory(adminCtx, railclient.QueueHistoryQuery{EjectCategory: "conflict", Limit: 10})
 	if err != nil || mcpHist.Total != 1 || len(mcpHist.Items) != 1 || mcpHist.Items[0].PrNumber != 102 {
 		t.Fatalf("MCP ListQueueHistory(conflict) failed: res=%+v err=%v", mcpHist, err)
 	}

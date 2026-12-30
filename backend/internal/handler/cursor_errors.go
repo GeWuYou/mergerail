@@ -26,6 +26,18 @@ func buildErrorResponse(ctx context.Context, code, message string, details ...ge
 	return resp
 }
 
+func invalidSortParamResponse(ctx context.Context, path, message string) generated.ErrorResponse {
+	httpresponse.RecordRejection(ctx, "bad_request", errors.New(message))
+	key := httpresponse.MessageKeyForCode("bad_request")
+	return buildErrorResponse(ctx, "bad_request", message, generated.ErrorDetail{
+		Location:   generated.Query,
+		Path:       path,
+		Code:       "bad_request",
+		Message:    message,
+		MessageKey: strPtrOrNil(key),
+	})
+}
+
 func cursorErrorResponse(ctx context.Context, err error) generated.ErrorResponse {
 	code := "invalid_cursor"
 	msg := "invalid or tampered pagination cursor"

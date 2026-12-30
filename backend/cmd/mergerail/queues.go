@@ -168,11 +168,21 @@ func runQueuesHistory(ctx context.Context, cli *railclient.Client, opts globalOp
 	ejectCategory := fs.String("eject-category", "", "Filter eject category (ci_failed|conflict|ci_timeout|ci_missing|active_push|manual|update_failed|merge_rejected|other)")
 	limit := fs.Int("limit", 25, "Limit")
 	offset := fs.Int("offset", 0, "Pagination offset")
+	sortBy := fs.String("sort-by", "", "Sort field: completed|pr|state|duration (default: completed)")
+	sortDir := fs.String("sort-dir", "", "Sort direction: asc|desc (default: desc)")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
 	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
-	res, err := cli.ListQueueHistory(ctx, *repo, *state, *ejectCategory, *limit, *offset)
+	res, err := cli.ListQueueHistory(ctx, railclient.QueueHistoryQuery{
+		Repo:          *repo,
+		State:         *state,
+		EjectCategory: *ejectCategory,
+		Limit:         *limit,
+		Offset:        *offset,
+		SortBy:        strings.TrimSpace(*sortBy),
+		SortDir:       strings.TrimSpace(*sortDir),
+	})
 	if err != nil {
 		return err
 	}

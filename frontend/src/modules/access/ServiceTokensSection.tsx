@@ -3,27 +3,29 @@ import {
   AppDataTable,
   AppFloatingBatchBar,
   AppSegmentedControl,
+  AppTableColumnSettings,
+  AppTableExportMenu,
   Badge,
   Button,
-  type AppDataTableSort,
-  type DataTableRowKey,
   DomainCard,
   EmptyState,
   Popover,
   PopoverContent,
   PopoverTrigger,
+  sortRowsByAccessor,
+  type AppDataTableSort,
+  type DataTableRowKey,
 } from '@gewuyou/gkit-ui'
 import { ChevronDown, KeyRound, Plus } from 'lucide-react'
 import type { APITokenView, UserRole } from '@/api/client'
-import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
+import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
 import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
-import { sortRowsByAccessor } from '@/lib/tableExport'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { getTokenStatus, type TokenHealthStatus } from './rbacCatalog'
 import { buildServiceTokenColumns } from './serviceTokenColumns'
 import {
-  exportApiTokensRows,
+  API_TOKENS_EXPORT_COLUMNS,
   getTokenExpiryTextClass,
   getTokenRoleBadgeVariant,
   getTokenStatusDotClass,
@@ -48,6 +50,7 @@ interface ServiceTokensSectionProps {
 }
 
 const getTokenRowKey = (tok: APITokenView) => tok.id
+const DEFAULT_TOKEN_SORT: AppDataTableSort = { key: 'name', direction: 'asc' }
 
 export function ServiceTokensSection({
   tokens,
@@ -66,7 +69,7 @@ export function ServiceTokensSection({
   const t = getMessages(locale)
 
   const [filter, setFilter] = useState<'active' | 'all'>('active')
-  const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'name', direction: 'asc' })
+  const [sort, setSort] = useState<AppDataTableSort | null>(DEFAULT_TOKEN_SORT)
   const [selectedKeys, setSelectedKeys] = useState<DataTableRowKey[]>([])
   const [selectedRows, setSelectedRows] = useState<readonly APITokenView[]>([])
   const clearSelection = useCallback(() => {
@@ -93,8 +96,8 @@ export function ServiceTokensSection({
       sortRowsByAccessor(filter === 'active' ? activeTokens : tokens, sort, {
         name: (tok) => tok.name,
         access: (tok) => tok.role,
-        usage: (tok) => tok.last_used_at ?? '',
-        expires: (tok) => tok.expires_at ?? '',
+        usage: (tok) => tok.last_used_at ?? null,
+        expires: (tok) => tok.expires_at ?? null,
       }),
     [activeTokens, filter, sort, tokens],
   )
@@ -122,14 +125,17 @@ export function ServiceTokensSection({
     }
   }
 
-  const roleLabel = (role: UserRole) =>
-    role === 'admin'
-      ? t.access.roleAdmin
-      : role === 'operator'
-        ? t.access.roleOperator
-        : role === 'viewer'
-          ? t.access.roleViewer
-          : role
+  const roleLabel = useCallback(
+    (role: UserRole) =>
+      role === 'admin'
+        ? t.access.roleAdmin
+        : role === 'operator'
+          ? t.access.roleOperator
+          : role === 'viewer'
+            ? t.access.roleViewer
+            : role,
+    [t.access.roleAdmin, t.access.roleOperator, t.access.roleViewer],
+  )
 
   const runAndClose = (fn: (() => void | Promise<unknown>) | undefined, close: () => void) => {
     void Promise.resolve(fn?.())
@@ -137,62 +143,72 @@ export function ServiceTokensSection({
       .finally(close)
   }
 
-  const scopeSummaryLabel = (scopes: string[]) =>
-    scopes.length === 0
-      ? t.access.scopeAllRole
-      : scopes.length === 1 && scopes[0] === 'metrics.read'
-        ? t.access.tokenPresetMetrics
-        : t.access.tokenScopesCount.replace('{count}', String(scopes.length))
+  const renderStatusBadge = useCallback(
+    (status: TokenHealthStatus) => {
+      if (status === 'expiring') return <Badge variant="warning">{t.access.tokenStatusExpiring}</Badge>
+      if (status === 'expired') return <Badge variant="danger">{t.access.tokenStatusExpired}</Badge>
+      if (status === 'revoked') return <Badge variant="neutral">{t.access.tokenStatusRevoked}</Badge>
+      return null
+    },
+    [t.access.tokenStatusExpired, t.access.tokenStatusExpiring, t.access.tokenStatusRevoked],
+  )
 
-  const renderStatusBadge = (status: TokenHealthStatus) => {
-    if (status === 'expiring') return <Badge variant="warning">{t.access.tokenStatusExpiring}</Badge>
-    if (status === 'expired') return <Badge variant="danger">{t.access.tokenStatusExpired}</Badge>
-    if (status === 'revoked') return <Badge variant="neutral">{t.access.tokenStatusRevoked}</Badge>
-    return null
-  }
+  const renderScopePopover = useCallback(
+    (tok: APITokenView) => {
+      const label =
+        tok.scopes.length === 0
+          ? t.access.scopeAllRole
+          : tok.scopes.length === 1 && tok.scopes[0] === 'metrics.read'
+            ? t.access.tokenPresetMetrics
+            : t.access.tokenScopesCount.replace('{count}', String(tok.scopes.length))
+      return (
+        <Popover>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2 py-0.5 text-xs font-medium text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:border-[var(--app-border-strong)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+            >
+              <span>{label}</span>
+              <ChevronDown className="h-3 w-3 shrink-0" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-72 space-y-2.5 p-3.5">
+            <div className="text-xs font-semibold text-[var(--app-fg)]">{t.access.tokenScopesPopoverTitle}</div>
+            {tok.scopes.length === 0 ? (
+              <p className="text-xs text-[var(--app-fg-muted)]">{t.access.scopeAllRole}</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {tok.scopes.map((cap) => (
+                  <Badge key={cap} variant="neutral" className="font-mono text-xs">
+                    {cap}
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </PopoverContent>
+        </Popover>
+      )
+    },
+    [t.access.scopeAllRole, t.access.tokenPresetMetrics, t.access.tokenScopesCount, t.access.tokenScopesPopoverTitle],
+  )
 
-  const renderScopePopover = (tok: APITokenView) => {
-    const label = scopeSummaryLabel(tok.scopes)
-    return (
-      <Popover>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2 py-0.5 text-xs font-medium text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:border-[var(--app-border-strong)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
-          >
-            <span>{label}</span>
-            <ChevronDown className="h-3 w-3 shrink-0" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-72 space-y-2.5 p-3.5">
-          <div className="text-xs font-semibold text-[var(--app-fg)]">{t.access.tokenScopesPopoverTitle}</div>
-          {tok.scopes.length === 0 ? (
-            <p className="text-xs text-[var(--app-fg-muted)]">{t.access.scopeAllRole}</p>
-          ) : (
-            <div className="flex flex-wrap gap-1.5">
-              {tok.scopes.map((cap) => (
-                <Badge key={cap} variant="neutral" className="font-mono text-xs">
-                  {cap}
-                </Badge>
-              ))}
-            </div>
-          )}
-        </PopoverContent>
-      </Popover>
-    )
-  }
-
-  const columns = buildServiceTokenColumns({
-    locale,
-    roleLabel,
-    renderStatusBadge,
-    renderScopePopover,
-    canRotate: Boolean(onRotateToken),
-    isRotating,
-    isRevoking,
-    onRotate: setPendingRotate,
-    onRevoke: setPendingRevoke,
-  })
+  const canRotate = Boolean(onRotateToken)
+  const columns = useMemo(
+    () =>
+      buildServiceTokenColumns({
+        locale,
+        roleLabel,
+        renderStatusBadge,
+        renderScopePopover,
+        canRotate,
+        isRotating,
+        isRevoking,
+        onRotate: setPendingRotate,
+        onRevoke: setPendingRevoke,
+      }),
+    [canRotate, isRevoking, isRotating, locale, renderScopePopover, renderStatusBadge, roleLabel],
+  )
+  const columnSettings = useTableColumnSettings('service-tokens', columns)
 
   const emptyState =
     tokens.length === 0 ? (
@@ -217,11 +233,6 @@ export function ServiceTokensSection({
         }
       />
     )
-
-  const handleExport = (fmt: 'csv' | 'json') => {
-    exportApiTokensRows(fmt, visibleTokens)
-    showToast('success', t.p1.exportedToast.replace('{count}', String(visibleTokens.length)))
-  }
 
   return (
     <>
@@ -252,12 +263,17 @@ export function ServiceTokensSection({
                 />
               </div>
             )}
-            <ExportMenuButton
-              locale={locale}
+            <AppTableExportMenu
+              rows={visibleTokens}
+              columns={API_TOKENS_EXPORT_COLUMNS}
+              filename="mergerail-api-tokens"
+              label={t.p1.export}
+              csvLabel={t.p1.exportCsv}
+              jsonLabel={t.p1.exportJson}
               disabled={visibleTokens.length === 0}
-              onExportCsv={() => handleExport('csv')}
-              onExportJson={() => handleExport('json')}
+              onExport={() => showToast('success', t.p1.exportedToast.replace('{count}', String(visibleTokens.length)))}
             />
+            <AppTableColumnSettings controller={columnSettings} hideBelow="md" />
             <Button type="button" size="sm" onClick={onCreateClick} data-testid="open-create-token-btn">
               <Plus className="h-4 w-4" />
               <span>{t.access.createToken}</span>
@@ -267,10 +283,12 @@ export function ServiceTokensSection({
       >
         <AppDataTable
           columns={columns}
+          columnSettings={columnSettings}
           rows={visibleTokens}
           rowKey={getTokenRowKey}
-          sort={sort ?? undefined}
-          onSortChange={(key, direction) => setSort({ key, direction })}
+          sort={sort}
+          defaultSort={DEFAULT_TOKEN_SORT}
+          onSortModelChange={setSort}
           selection={tableSelection}
           loading={isLoading && tokens.length === 0}
           error={isError ? t.status.loadFailed : undefined}
@@ -288,7 +306,7 @@ export function ServiceTokensSection({
               roleLabel={roleLabel}
               renderScopePopover={renderScopePopover}
               expiryTextClass={getTokenExpiryTextClass}
-              canRotate={Boolean(onRotateToken)}
+              canRotate={canRotate}
               isRotating={isRotating}
               isRevoking={isRevoking}
               onRotate={setPendingRotate}

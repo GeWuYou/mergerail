@@ -99,23 +99,27 @@ func queueHistoryAndEventsToolDefinitions() []toolDefinition {
 						"enum":        []string{"ci_failed", "conflict", "ci_timeout", "ci_missing", "active_push", "manual", "update_failed", "merge_rejected", "other"},
 						"description": "Optional ejection failure category filter",
 					},
-					"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
-					"offset": map[string]any{"type": "integer", "minimum": 0},
+					"limit":    map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
+					"offset":   map[string]any{"type": "integer", "minimum": 0},
+					"sort_by":  map[string]any{"type": "string", "enum": []string{"completed", "pr", "state", "duration"}, "description": "Sort field (default: completed)"},
+					"sort_dir": map[string]any{"type": "string", "enum": []string{"asc", "desc"}, "description": "Sort direction (default: desc)"},
 				},
 			},
 		},
 		{
 			Name:        "mq_list_events",
-			Description: "List recent merge queue audit events (enqueued, branch_updated, merged, ejected, queued_pr_ci_cancelled, policy_updated, etc.) with optional keyset cursor pagination.",
+			Description: "List recent merge queue audit events (enqueued, branch_updated, merged, ejected, queued_pr_ci_cancelled, policy_updated, etc.) with optional keyset cursor pagination and sorting.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"repo":   map[string]any{"type": "string"},
-					"pr":     map[string]any{"type": "integer"},
-					"kind":   map[string]any{"type": "string"},
-					"cursor": map[string]any{"type": "string", "description": "Opaque keyset pagination cursor from next_cursor"},
-					"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
-					"offset": map[string]any{"type": "integer", "minimum": 0},
+					"repo":     map[string]any{"type": "string"},
+					"pr":       map[string]any{"type": "integer"},
+					"kind":     map[string]any{"type": "string"},
+					"cursor":   map[string]any{"type": "string", "description": "Opaque keyset pagination cursor from next_cursor"},
+					"limit":    map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
+					"offset":   map[string]any{"type": "integer", "minimum": 0},
+					"sort_by":  map[string]any{"type": "string", "enum": []string{"time", "repo", "kind", "actor"}, "description": "Sort field (default: time)"},
+					"sort_dir": map[string]any{"type": "string", "enum": []string{"asc", "desc"}, "description": "Sort direction (default: desc)"},
 				},
 			},
 		},
@@ -275,26 +279,47 @@ func (s *Server) callListQueueHistory(ctx context.Context, rawArgs json.RawMessa
 		EjectCategory string `json:"eject_category"`
 		Limit         int    `json:"limit"`
 		Offset        int    `json:"offset"`
+		SortBy        string `json:"sort_by"`
+		SortDir       string `json:"sort_dir"`
 	}
 	if err := json.Unmarshal(rawArgs, &a); err != nil {
 		return nil, err
 	}
-	return s.client.ListQueueHistory(ctx, a.Repo, a.State, a.EjectCategory, a.Limit, a.Offset)
+	return s.client.ListQueueHistory(ctx, railclient.QueueHistoryQuery{
+		Repo:          a.Repo,
+		State:         a.State,
+		EjectCategory: a.EjectCategory,
+		Limit:         a.Limit,
+		Offset:        a.Offset,
+		SortBy:        a.SortBy,
+		SortDir:       a.SortDir,
+	})
 }
 
 func (s *Server) callListEvents(ctx context.Context, rawArgs json.RawMessage) (any, error) {
 	var a struct {
-		Repo   string `json:"repo"`
-		PR     int    `json:"pr"`
-		Kind   string `json:"kind"`
-		Cursor string `json:"cursor"`
-		Limit  int    `json:"limit"`
-		Offset int    `json:"offset"`
+		Repo    string `json:"repo"`
+		PR      int    `json:"pr"`
+		Kind    string `json:"kind"`
+		Cursor  string `json:"cursor"`
+		Limit   int    `json:"limit"`
+		Offset  int    `json:"offset"`
+		SortBy  string `json:"sort_by"`
+		SortDir string `json:"sort_dir"`
 	}
 	if err := json.Unmarshal(rawArgs, &a); err != nil {
 		return nil, err
 	}
-	return s.client.ListEvents(ctx, a.Repo, a.Kind, a.PR, a.Limit, a.Offset, a.Cursor)
+	return s.client.ListEvents(ctx, railclient.EventQuery{
+		Repo:    a.Repo,
+		Kind:    a.Kind,
+		PR:      a.PR,
+		Limit:   a.Limit,
+		Offset:  a.Offset,
+		Cursor:  a.Cursor,
+		SortBy:  a.SortBy,
+		SortDir: a.SortDir,
+	})
 }
 
 func (s *Server) callListAvailableRepos(ctx context.Context, rawArgs json.RawMessage) (any, error) {

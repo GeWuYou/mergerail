@@ -210,50 +210,73 @@ func updateQueueItemExec(ctx context.Context, exec sqlExecer, item domain.QueueI
 	return err
 }
 
-// ListTerminalQueueItems returns paginated completed, ejected, or removed queue items.
+const terminalHistoryWhereSQL = `
+	WHERE state IN ` + terminalStatesSQL + `
+	  AND (? = '' OR repo_full_name = ? COLLATE NOCASE)
+	  AND (? = '' OR state = ?)
+	  AND (? = '' OR (state = 'EJECTED' AND lower(eject_category) = ?))
+	  AND ` + allowedRepoFullNameSQL
+
+const sqliteDurationMissingExpr = `(completed_at = '' OR enqueued_at = '' OR julianday(completed_at) IS NULL OR julianday(enqueued_at) IS NULL OR julianday(completed_at) < julianday(enqueued_at))`
+
+// ListTerminalQueueItems returns paginated completed, ejected, or removed queue items with optional allowlisted sorting.
 func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.HistoryFilter) ([]domain.QueueItem, int, error) {
 	repoFullName := strings.TrimSpace(filter.RepoFullName)
 	state := strings.TrimSpace(filter.State)
 	ejectCategory := strings.ToLower(strings.TrimSpace(filter.EjectCategory))
 	scopeParam := encodeAllowedReposSQLParam(filter.AllowedRepos)
 	var total int
-	if err := s.readDB.QueryRowContext(ctx, `
-		SELECT COUNT(1) FROM queue_items
-		WHERE state IN `+terminalStatesSQL+`
-		  AND (? = '' OR repo_full_name = ? COLLATE NOCASE)
-		  AND (? = '' OR state = ?)
-		  AND (? = '' OR (state = 'EJECTED' AND lower(eject_category) = ?))
-		  AND `+allowedRepoFullNameSQL,
+	if err := s.readDB.QueryRowContext(ctx,
+		`SELECT COUNT(1) FROM queue_items `+terminalHistoryWhereSQL,
 		repoFullName, repoFullName, state, state, ejectCategory, ejectCategory, scopeParam, scopeParam,
 	).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	limit := filter.Limit
-	if limit <= 0 || limit > 100 {
-		limit = 30
-	}
-	offset := filter.Offset
-	if offset < 0 {
-		offset = 0
-	}
-	rows, err := s.readDB.QueryContext(ctx, `
-		SELECT `+queueItemSelectCols+`
-		FROM queue_items
-		WHERE state IN `+terminalStatesSQL+`
-		  AND (? = '' OR repo_full_name = ? COLLATE NOCASE)
-		  AND (? = '' OR state = ?)
-		  AND (? = '' OR (state = 'EJECTED' AND lower(eject_category) = ?))
-		  AND `+allowedRepoFullNameSQL+`
-		ORDER BY COALESCE(NULLIF(completed_at, ''), updated_at) DESC, id DESC
-		LIMIT ? OFFSET ?`,
-		repoFullName, repoFullName, state, state, ejectCategory, ejectCategory, scopeParam, scopeParam, limit, offset,
-	)
+	rows, err := s.queryTerminalQueueItemsPage(ctx, repoFullName, state, ejectCategory, scopeParam, filter)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
 	items, err := scanQueueItems(rows)
 	return items, total, err
+}
+
+func (s *Store) queryTerminalQueueItemsPage(
+	ctx context.Context,
+	repoFullName, state, ejectCategory, scopeParam string,
+	filter store.HistoryFilter,
+) (*sql.Rows, error) {
+	limit := filter.Limit
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	offset := max(filter.Offset, 0)
+
+	orderBy := "COALESCE(NULLIF(completed_at, ''), updated_at) DESC, id DESC"
+	switch domain.HistorySortKey(filter.SortBy, filter.SortDir) {
+	case "completed:asc":
+		orderBy = "COALESCE(NULLIF(completed_at, ''), updated_at) ASC, id DESC"
+	case "pr:asc":
+		orderBy = "pr_number ASC, id DESC"
+	case "pr:desc":
+		orderBy = "pr_number DESC, id DESC"
+	case "state:asc":
+		orderBy = "state ASC, id DESC"
+	case "state:desc":
+		orderBy = "state DESC, id DESC"
+	case "duration:asc":
+		orderBy = "CASE WHEN " + sqliteDurationMissingExpr + " THEN 1 ELSE 0 END ASC, CASE WHEN " + sqliteDurationMissingExpr + " THEN 0 ELSE (julianday(completed_at) - julianday(enqueued_at)) END ASC, id DESC"
+	case "duration:desc":
+		orderBy = "CASE WHEN " + sqliteDurationMissingExpr + " THEN 1 ELSE 0 END ASC, CASE WHEN " + sqliteDurationMissingExpr + " THEN 0 ELSE (julianday(completed_at) - julianday(enqueued_at)) END DESC, id DESC"
+	}
+	//nolint:gosec // G202: ORDER BY selected strictly from static allowlist switch
+	return s.readDB.QueryContext(ctx, `
+		SELECT `+queueItemSelectCols+`
+		FROM queue_items `+terminalHistoryWhereSQL+`
+		ORDER BY `+orderBy+`
+		LIMIT ? OFFSET ?`,
+		repoFullName, repoFullName, state, state, ejectCategory, ejectCategory, scopeParam, scopeParam, limit, offset,
+	)
 }
 
 // ListCompletedItemsSince returns terminal queue items completed on or after since.

@@ -164,7 +164,7 @@ func assertMCPBackendAuditAndSystemMethods(actCtx context.Context, t *testing.T,
 	if err != nil || audits.Total == 0 {
 		t.Fatalf("ListSecurityAuditLogs: %+v err=%v", audits, err)
 	}
-	if _, err := backend.ListEvents(actCtx, "", "", 0, 10, 0, ""); err != nil {
+	if _, err := backend.ListEvents(actCtx, railclient.EventQuery{Limit: 10}); err != nil {
 		t.Fatalf("ListEvents: %v", err)
 	}
 

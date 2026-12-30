@@ -11,6 +11,18 @@ import (
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 )
 
+// EventQuery describes query parameters for GET /api/v1/events.
+type EventQuery struct {
+	Repo    string
+	Kind    string
+	PR      int
+	Limit   int
+	Offset  int
+	Cursor  string
+	SortBy  string
+	SortDir string
+}
+
 // SecurityAuditQuery describes query parameters for GET /api/v1/audit-logs.
 type SecurityAuditQuery struct {
 	Category string
@@ -23,28 +35,36 @@ type SecurityAuditQuery struct {
 	Cursor   string
 	Limit    int
 	Offset   int
+	SortBy   string
+	SortDir  string
 }
 
-// ListEvents lists queue audit events filtered by optional repository, kind, PR, and pagination cursor.
-func (c *Client) ListEvents(ctx context.Context, repo, kind string, pr, limit, offset int, cursor string) (generated.AuditEventListResponse, error) {
+// ListEvents lists queue audit events filtered by optional repository, kind, PR, sorting, and pagination cursor.
+func (c *Client) ListEvents(ctx context.Context, query EventQuery) (generated.AuditEventListResponse, error) {
 	q := url.Values{}
-	if strings.TrimSpace(repo) != "" {
-		q.Set("repo", strings.TrimSpace(repo))
+	if strings.TrimSpace(query.Repo) != "" {
+		q.Set("repo", strings.TrimSpace(query.Repo))
 	}
-	if strings.TrimSpace(kind) != "" {
-		q.Set("kind", strings.TrimSpace(kind))
+	if strings.TrimSpace(query.Kind) != "" {
+		q.Set("kind", strings.TrimSpace(query.Kind))
 	}
-	if pr > 0 {
-		q.Set("pr", strconv.Itoa(pr))
+	if query.PR > 0 {
+		q.Set("pr", strconv.Itoa(query.PR))
 	}
-	if strings.TrimSpace(cursor) != "" {
-		q.Set("cursor", strings.TrimSpace(cursor))
+	if strings.TrimSpace(query.Cursor) != "" {
+		q.Set("cursor", strings.TrimSpace(query.Cursor))
 	}
-	if limit > 0 {
-		q.Set("limit", strconv.Itoa(limit))
+	if query.Limit > 0 {
+		q.Set("limit", strconv.Itoa(query.Limit))
 	}
-	if offset > 0 {
-		q.Set("offset", strconv.Itoa(offset))
+	if query.Offset > 0 {
+		q.Set("offset", strconv.Itoa(query.Offset))
+	}
+	if v := strings.TrimSpace(query.SortBy); v != "" {
+		q.Set("sort_by", v)
+	}
+	if v := strings.TrimSpace(query.SortDir); v != "" {
+		q.Set("sort_dir", v)
 	}
 	var out generated.AuditEventListResponse
 	err := c.doJSON(ctx, http.MethodGet, withQuery("/api/v1/events", q), nil, &out)
@@ -83,6 +103,12 @@ func (c *Client) ListSecurityAuditLogs(ctx context.Context, query SecurityAuditQ
 	}
 	if query.Offset > 0 {
 		q.Set("offset", strconv.Itoa(query.Offset))
+	}
+	if v := strings.TrimSpace(query.SortBy); v != "" {
+		q.Set("sort_by", v)
+	}
+	if v := strings.TrimSpace(query.SortDir); v != "" {
+		q.Set("sort_dir", v)
 	}
 	var out generated.SecurityAuditListResponse
 	err := c.doJSON(ctx, http.MethodGet, withQuery("/api/v1/audit-logs", q), nil, &out)

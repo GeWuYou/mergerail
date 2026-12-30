@@ -7,14 +7,14 @@ import {
   AppTableColumnSettings,
   Badge,
   Button,
-  type AppDataTableSort,
-  type DataTableColumn,
   DomainCard,
   EmptyState,
+  sortRowsByAccessor,
+  type AppDataTableSort,
+  type DataTableColumn,
 } from '@gewuyou/gkit-ui'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
 import { enrollmentModeBadgeVariant, enrollmentModeLabel } from '@/lib/enrollmentMode'
-import { sortRowsByAccessor } from '@/lib/tableExport'
 import { cn, formatDuration, formatNumber, formatPercent } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -41,6 +41,8 @@ interface RepoImpactCardProps {
   onRetry?: () => void
 }
 
+const DEFAULT_SORT: AppDataTableSort = { key: 'merged', direction: 'desc' }
+
 export function RepoImpactCard({
   repos,
   webhook,
@@ -52,19 +54,19 @@ export function RepoImpactCard({
 }: RepoImpactCardProps) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
-  const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'merged', direction: 'desc' })
+  const [sort, setSort] = useState<AppDataTableSort | null>(DEFAULT_SORT)
 
   const sortedRepos = useMemo(
     () =>
       sortRowsByAccessor(repos, sort, {
         repo: (r) => r.repo_full_name,
-        health: (r) => r.health_score?.score ?? -1,
+        health: (r) => r.health_score?.score ?? null,
         merged: (r) => r.merged_by_queue,
         updates: (r) => r.branch_updates,
         ejected: (r) => r.ejected,
         saved_ci: (r) => r.cancelled_main_ci,
-        pass_rate: (r) => r.success_rate ?? -1,
-        avg_lead: (r) => r.avg_lead_time_sec ?? -1,
+        pass_rate: (r) => r.success_rate ?? null,
+        avg_lead: (r) => r.avg_lead_time_sec ?? null,
       }),
     [repos, sort],
   )
@@ -120,6 +122,7 @@ export function RepoImpactCard({
         key: 'health',
         label: t.dashboard.repoColHealth,
         sortable: true,
+        defaultSortDirection: 'desc',
         align: 'center',
         cellClassName: 'whitespace-nowrap',
         render: (r) => {
@@ -143,6 +146,7 @@ export function RepoImpactCard({
         key: 'merged',
         label: t.dashboard.repoColMerged,
         sortable: true,
+        defaultSortDirection: 'desc',
         align: 'right',
         cellClassName: 'font-semibold tabular-nums whitespace-nowrap text-[var(--app-success)]',
         render: (r) => formatNumber(r.merged_by_queue, locale),
@@ -151,6 +155,7 @@ export function RepoImpactCard({
         key: 'updates',
         label: t.dashboard.repoColUpdates,
         sortable: true,
+        defaultSortDirection: 'desc',
         align: 'right',
         cellClassName: 'tabular-nums whitespace-nowrap text-[var(--app-chart-updates)]',
         render: (r) => formatNumber(r.branch_updates, locale),
@@ -159,6 +164,7 @@ export function RepoImpactCard({
         key: 'ejected',
         label: t.dashboard.repoColEjected,
         sortable: true,
+        defaultSortDirection: 'desc',
         align: 'right',
         cellClassName: 'tabular-nums whitespace-nowrap',
         render: (r) => (
@@ -171,6 +177,7 @@ export function RepoImpactCard({
         key: 'saved_ci',
         label: t.dashboard.repoColSavedCI,
         sortable: true,
+        defaultSortDirection: 'desc',
         align: 'right',
         cellClassName: 'tabular-nums whitespace-nowrap text-[var(--app-warning)]',
         render: (r) => formatNumber(r.cancelled_main_ci, locale),
@@ -179,6 +186,7 @@ export function RepoImpactCard({
         key: 'pass_rate',
         label: t.dashboard.repoColPassRate,
         sortable: true,
+        defaultSortDirection: 'desc',
         cellClassName: 'min-w-[116px] whitespace-nowrap',
         render: (r) => {
           const passPct = r.success_rate ?? null
@@ -208,6 +216,7 @@ export function RepoImpactCard({
         key: 'avg_lead',
         label: t.dashboard.repoColAvgLead,
         sortable: true,
+        defaultSortDirection: 'desc',
         align: 'right',
         cellClassName: 'text-xs tabular-nums whitespace-nowrap text-[var(--app-fg-muted)]',
         render: (r) => formatDuration(r.avg_lead_time_sec),
@@ -242,7 +251,8 @@ export function RepoImpactCard({
         rows={sortedRepos}
         rowKey={(r) => r.repo_full_name}
         sort={sort ?? undefined}
-        onSortChange={(key, direction) => setSort({ key, direction })}
+        defaultSort={DEFAULT_SORT}
+        onSortModelChange={(next) => setSort(next ?? DEFAULT_SORT)}
         loading={isLoading && repos.length === 0}
         error={isError && repos.length === 0 ? t.status.loadFailed : undefined}
         onRetry={onRetry}

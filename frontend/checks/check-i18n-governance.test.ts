@@ -1,20 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { checkCatalogPair, checkSecondaryBackendPresentationParity } from './check-i18n-governance'
+import { checkNamingPresentationParity, checkSecondaryBackendPresentationParity } from './check-i18n-governance'
 
-describe('check-i18n-governance (secondary naming + runtime catalogs)', () => {
-  it('enforces placeholder parity and locale purity on catalog pairs', () => {
-    expect(checkCatalogPair({ a: '你好 {name}' }, { a: 'Hello {name}' }, 'test')).toEqual([])
-    expect(checkCatalogPair({ a: '你好 {name}' }, { a: 'Hello' }, 'test').some((v) => v.rule === 'placeholder-parity')).toBe(
-      true,
-    )
-    expect(
-      checkCatalogPair({ a: 'Hello world from backend' }, { a: 'Hello world from backend' }, 'test').some(
-        (v) => v.rule === 'catalog-value-locale',
-      ),
-    ).toBe(true)
-    expect(
-      checkCatalogPair({ a: '你好' }, { a: '你好' }, 'test').some((v) => v.rule === 'catalog-value-locale'),
-    ).toBe(true)
+describe('check-i18n-governance (secondary naming + backend snapshot parity)', () => {
+  it('delegates naming presentation table parity to @gewuyou/gkit-ui checkI18nParity', () => {
+    expect(checkNamingPresentationParity()).toEqual([])
   })
 
   it('delegates secondary snapshot comparison to @gewuyou/gkit-ui comparePresentationSets', () => {

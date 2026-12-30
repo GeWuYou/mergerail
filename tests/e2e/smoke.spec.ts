@@ -1,5 +1,11 @@
-import AxeBuilder from '@axe-core/playwright'
+import path from 'node:path'
 import { expect, test } from '@playwright/test'
+import {
+  collectRawI18nKeys,
+  expectNoHorizontalSpill,
+  expectNoSeriousAxeViolations,
+  RealApiFaults,
+} from '../../frontend/node_modules/@gewuyou/gkit-ui/dist/testing/index.js'
 import { CONSOLE_ROUTE_PATHS } from '../../frontend/src/app/routeManifest'
 import { navigateSpa, signInAsAdmin, signInAsViewer, waitForUiSettled } from './e2e-helpers'
 import { startE2EEnvironment, type E2EEnvironment } from './server-harness'
@@ -198,27 +204,16 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
       for (const route of routes) {
         await navigateSpa(page, route)
         await waitForUiSettled(page, route)
-        const metrics = await page.evaluate(() => {
-          const mainEl = document.querySelector('main')
-          return {
-            scrollWidth: document.documentElement.scrollWidth,
-            innerWidth: window.innerWidth,
-            mainScrollWidth: mainEl ? mainEl.scrollWidth : 0,
-            mainClientWidth: mainEl ? mainEl.clientWidth : 0,
-            scrollHeight: document.documentElement.scrollHeight,
-            innerHeight: window.innerHeight,
-            htmlOverflowY: getComputedStyle(document.documentElement).overflowY,
-            bodyOverflowY: getComputedStyle(document.body).overflowY,
-          }
+        await expectNoHorizontalSpill(page, {
+          tolerancePx: 2,
+          containerSelectors: ['main'],
         })
-        expect(
-          metrics.scrollWidth,
-          `Horizontal overflow on ${route} at ${vp.width}x${vp.height} (scrollWidth=${metrics.scrollWidth}, innerWidth=${metrics.innerWidth})`,
-        ).toBeLessThanOrEqual(metrics.innerWidth + 1)
-        expect(
-          metrics.mainScrollWidth,
-          `Main horizontal overflow on ${route} at ${vp.width}x${vp.height} (main.scrollWidth=${metrics.mainScrollWidth}, main.clientWidth=${metrics.mainClientWidth})`,
-        ).toBeLessThanOrEqual(metrics.mainClientWidth + 2)
+        const metrics = await page.evaluate(() => ({
+          scrollHeight: document.documentElement.scrollHeight,
+          innerHeight: window.innerHeight,
+          htmlOverflowY: getComputedStyle(document.documentElement).overflowY,
+          bodyOverflowY: getComputedStyle(document.body).overflowY,
+        }))
         expect(
           metrics.htmlOverflowY,
           `html overflowY must stay hidden on ${route} at ${vp.width}x${vp.height}`,
@@ -371,6 +366,7 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
     expect(routes).toHaveLength(8)
 
     // WCAG 2.2 AA Axe audit at mobile (360x800) & tablet (768x1024) on representative routes.
+    const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] as const
     const representativeRoutes = ['/', '/queues', '/policies', '/access']
     for (const vp of [
       { width: 360, height: 800 },
@@ -380,18 +376,7 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
       for (const route of representativeRoutes) {
         await navigateSpa(page, route)
         await waitForUiSettled(page, route)
-        const results = await new AxeBuilder({ page })
-          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-          .analyze()
-        const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')
-        expect(
-          blocking,
-          `WCAG 2.2 AA violations on ${route} at ${vp.width}x${vp.height}: ${JSON.stringify(
-            blocking.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length, help: v.help })),
-            null,
-            2,
-          )}`,
-        ).toEqual([])
+        await expectNoSeriousAxeViolations(page, { waitForAnimations: true, tags: wcagTags })
       }
     }
 
@@ -410,18 +395,7 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
           await waitForUiSettled(page, route)
         }
 
-        const results = await new AxeBuilder({ page })
-          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-          .analyze()
-        const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')
-        expect(
-          blocking,
-          `WCAG 2.2 AA violations on ${route} (${theme}): ${JSON.stringify(
-            blocking.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length, help: v.help })),
-            null,
-            2,
-          )}`,
-        ).toEqual([])
+        await expectNoSeriousAxeViolations(page, { waitForAnimations: true, tags: wcagTags })
       }
     }
   })
@@ -714,5 +688,243 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
     await waitForUiSettled(page, '/policies')
     await page.getByTestId('toggle-advanced-policy').click()
     await expect(page.getByTestId('global-quarantine-editor')).toBeVisible()
+  })
+
+  test('13. Phase B GKit v0.12 UX: SecurityAudit column scroll & i18n, compact DateTimeRangePicker, tri-state sort, and context menus', async ({
+    page,
+  }) => {
+    const screenshotDir = process.env.MERGERAIL_E2E_SCREENSHOT_DIR || ''
+    const capture = async (filename: string) => {
+      if (!screenshotDir) return
+      await page.screenshot({ path: path.join(screenshotDir, filename), fullPage: false })
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await signInAsAdmin(page, env.baseURL, env.adminToken)
+
+    const faults = new RealApiFaults(page)
+    const faultMonitor = faults.attachToPage()
+    try {
+      // Force deterministic zh-CN light mode for column labels, i18n placeholder checks, and visual evidence.
+      await page.evaluate(() => {
+        window.localStorage.setItem('mq_locale', 'zh-CN')
+        window.localStorage.setItem('mq_theme', 'light')
+      })
+      await page.goto(`${env.baseURL}/audit`, { waitUntil: 'domcontentloaded' })
+      await waitForUiSettled(page, '/audit')
+
+      // 1. SecurityAuditPage: clean interpolated update & policy summaries + zero raw {version} / {...} placeholders.
+      const auditMain = page.locator('main')
+      await expect(auditMain).toContainText('触发系统更新（v0.30.0 -> v0.30.1，操作=op-e2e-001）')
+      await expect(auditMain).toContainText('更新全局策略至 v1')
+      const auditI18nLeaks = await collectRawI18nKeys(page, { rootSelector: 'main' })
+      expect(auditI18nLeaks, `Unexpected raw i18n leaks on /audit: ${JSON.stringify(auditI18nLeaks)}`).toEqual([])
+
+      // SecurityAuditPage column settings popover scrolls cleanly to 9th item ("摘要与元数据").
+      // Filter to category=system so the interpolated system_update_applied summary is the top row for visual proof.
+      await navigateSpa(page, '/audit?category=system')
+      await waitForUiSettled(page, '/audit')
+      await expect(auditMain).toContainText('触发系统更新（v0.30.0 -> v0.30.1，操作=op-e2e-001）')
+      await page.evaluate(() => {
+        const tableScroller = document.querySelector('main table')?.closest('[data-radix-scroll-area-viewport]')
+        if (tableScroller) tableScroller.scrollLeft = tableScroller.scrollWidth
+      })
+      await capture('01a-security-audit-summary-interpolated.png')
+
+      const auditColsBtn = page.getByRole('button', { name: /列设置|Columns/ })
+      await expect(auditColsBtn).toBeVisible()
+      await auditColsBtn.click()
+      const colPopover = page.locator('[data-radix-popper-content-wrapper]').filter({ hasText: '摘要与元数据' }).first()
+      await expect(colPopover).toBeVisible()
+      const colItems = colPopover.locator('ul > li')
+      await expect(colItems).toHaveCount(9)
+      const ninthItem = colItems.nth(8)
+      await expect(ninthItem).toContainText('摘要与元数据')
+
+      const colViewport = colPopover.locator('[data-radix-scroll-area-viewport]').first()
+      await colViewport.evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+      await expect(ninthItem).toBeVisible()
+      const [viewportBox, ninthBox] = await Promise.all([colViewport.boundingBox(), ninthItem.boundingBox()])
+      expect(viewportBox).not.toBeNull()
+      expect(ninthBox).not.toBeNull()
+      expect(ninthBox!.y).toBeGreaterThanOrEqual(viewportBox!.y - 2)
+      expect(ninthBox!.y + ninthBox!.height).toBeLessThanOrEqual(viewportBox!.y + viewportBox!.height + 2)
+      await capture('01-security-audit-column-settings-summary.png')
+      await page.keyboard.press('Escape')
+      await expect(colPopover).toBeHidden()
+      await navigateSpa(page, '/audit')
+      await waitForUiSettled(page, '/audit')
+
+      // 2. DateTimeRangePicker compact single-row h-9 trigger (height <= 42px), single popover, preset apply & clear.
+      // On /audit at 1440px, AppAdaptiveFilterToolbar may overflow dateRange into the "筛选" compact popover (inline editor, still single popover)
+      // or render inline when sidebar is collapsed; test both /audit (overflow or inline) and /events (always inline h-9 trigger).
+      const auditTrigger = page.getByTestId('date-time-range-trigger')
+      if (await auditTrigger.isVisible()) {
+        const box = await auditTrigger.boundingBox()
+        expect(box).not.toBeNull()
+        expect(box!.height, `DateTimeRangePicker trigger on /audit must be <= 42px, got ${box!.height}`).toBeLessThanOrEqual(42)
+        await auditTrigger.click()
+      } else {
+        const filtersBtn = page.locator('main [role="search"]').getByRole('button', { name: /^筛选|Filters/ }).first()
+        await expect(filtersBtn).toBeVisible()
+        await filtersBtn.click()
+      }
+      await expect(page.getByTestId('date-time-range-picker')).toBeVisible()
+      await expect(page.locator('[data-radix-popper-content-wrapper]')).toHaveCount(1)
+      await page.getByRole('button', { name: '24 小时' }).click()
+      await expect.poll(() => Boolean(new URL(page.url()).searchParams.get('since'))).toBe(true)
+      await expect.poll(() => Boolean(new URL(page.url()).searchParams.get('until'))).toBe(true)
+      await page.keyboard.press('Escape')
+      const auditResetBtn = page.locator('main [role="search"]').getByRole('button', { name: /重置|Reset/ }).first()
+      if (await auditResetBtn.isVisible()) {
+        await auditResetBtn.click()
+      } else {
+        await navigateSpa(page, '/audit')
+      }
+      await expect.poll(() => new URL(page.url()).searchParams.get('since')).toBeNull()
+
+      // /events: compact single-row h-9 trigger inline (<= 42px), opens single popover, applies preset cleanly.
+      await navigateSpa(page, '/events')
+      await waitForUiSettled(page, '/events')
+      const eventsTrigger = page.getByTestId('date-time-range-trigger')
+      await expect(eventsTrigger).toBeVisible()
+      const triggerBox = await eventsTrigger.boundingBox()
+      expect(triggerBox).not.toBeNull()
+      expect(
+        triggerBox!.height,
+        `DateTimeRangePicker trigger on /events must be single-row h-9 (<= 42px), got ${triggerBox!.height}`,
+      ).toBeLessThanOrEqual(42)
+      await capture('02-events-datetime-picker-closed.png')
+
+      await eventsTrigger.click()
+      const summaryEl = page.getByTestId('date-time-range-summary')
+      await expect(summaryEl).toBeVisible()
+      await expect(page.locator('[data-radix-popper-content-wrapper]')).toHaveCount(1)
+      await capture('03-events-datetime-picker-open.png')
+
+      await page.getByRole('button', { name: '24 小时' }).click()
+      await expect(summaryEl).toBeHidden()
+      await expect.poll(() => Boolean(new URL(page.url()).searchParams.get('since'))).toBe(true)
+      await expect.poll(() => Boolean(new URL(page.url()).searchParams.get('until'))).toBe(true)
+
+      const clearBtn = page.getByTestId('date-time-range-clear')
+      await expect(clearBtn).toBeVisible()
+      await clearBtn.click()
+      await expect.poll(() => new URL(page.url()).searchParams.get('since')).toBeNull()
+      await expect.poll(() => new URL(page.url()).searchParams.get('until')).toBeNull()
+
+      // Check zero raw i18n leaks on /events as well (allowing domain filename config.toml).
+      const eventsI18nLeaks = await collectRawI18nKeys(page, {
+        rootSelector: 'main',
+        allowlist: ['config.toml'],
+      })
+      expect(eventsI18nLeaks, `Unexpected raw i18n leaks on /events: ${JSON.stringify(eventsI18nLeaks)}`).toEqual([])
+
+      // 3. Tri-state sort cycling & reset to default on /events (server sort) and /repos (client sort).
+      const timeTh = page.locator('thead th').filter({ hasText: '时间' }).first()
+      const repoTh = page.locator('thead th').filter({ hasText: '仓库' }).first()
+      await expect(timeTh).toHaveAttribute('aria-sort', 'descending')
+      expect(new URL(page.url()).searchParams.get('sort_by')).toBeNull()
+
+      const repoSortBtn = repoTh.getByRole('button').first()
+      await repoSortBtn.click()
+      await expect(repoTh).toHaveAttribute('aria-sort', 'ascending')
+      await expect.poll(() => new URL(page.url()).searchParams.get('sort_by')).toBe('repo')
+      await expect.poll(() => new URL(page.url()).searchParams.get('sort_dir')).toBe('asc')
+
+      await repoSortBtn.click()
+      await expect(repoTh).toHaveAttribute('aria-sort', 'descending')
+      await expect.poll(() => new URL(page.url()).searchParams.get('sort_dir')).toBe('desc')
+
+      // 3rd click resets sort back to default (time desc, URL sort params cleared).
+      await repoSortBtn.click()
+      await expect(timeTh).toHaveAttribute('aria-sort', 'descending')
+      await expect.poll(() => new URL(page.url()).searchParams.get('sort_by')).toBeNull()
+      await expect.poll(() => new URL(page.url()).searchParams.get('sort_dir')).toBeNull()
+
+      // 4. Table row right-click context menu & native text-selection guard on /events.
+      const firstRow = page.locator('tbody tr').first()
+      await expect(firstRow).toBeVisible()
+      await firstRow.click({ button: 'right' })
+      const rowMenu = page.locator('[data-slot="context-menu"][role="menu"]')
+      await expect(rowMenu).toBeVisible()
+      await expect(rowMenu.getByRole('menuitem', { name: '按此仓库筛选' })).toBeVisible()
+      await expect(rowMenu.getByRole('menuitem', { name: /复制仓库/ })).toBeVisible()
+      await capture('04-events-table-row-context-menu.png')
+
+      await rowMenu.getByRole('menuitem', { name: '按此仓库筛选' }).click()
+      await expect(rowMenu).toHaveCount(0)
+      await expect.poll(() => Boolean(new URL(page.url()).searchParams.get('repo'))).toBe(true)
+
+      // Native text-selection guard: active text selection suppresses custom context menu so native copy stays intact.
+      const guardResult = await page.evaluate(() => {
+        const cell = document.querySelector('tbody tr td:nth-child(3)')
+        if (!cell) return { hasCell: false, defaultPrevented: true }
+        const range = document.createRange()
+        range.selectNodeContents(cell)
+        const sel = window.getSelection()
+        sel?.removeAllRanges()
+        sel?.addRange(range)
+        const evt = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
+        cell.dispatchEvent(evt)
+        const selected = sel?.toString() ?? ''
+        sel?.removeAllRanges()
+        return { hasCell: true, selectedLength: selected.length, defaultPrevented: evt.defaultPrevented }
+      })
+      expect(guardResult.hasCell).toBe(true)
+      expect(guardResult.defaultPrevented).toBe(false)
+      await expect(rowMenu).toHaveCount(0)
+
+      // 5. WorkspaceTabBar right-click context menu + pin survives route revisit + reopen closed tab.
+      await navigateSpa(page, '/queues')
+      await waitForUiSettled(page, '/queues')
+      await navigateSpa(page, '/repos')
+      await waitForUiSettled(page, '/repos')
+
+      const tabBar = page.getByTestId('workspace-tab-bar')
+      const queuesTab = tabBar.locator('[data-workspace-tab="queues"]')
+      await expect(queuesTab).toBeVisible()
+      await queuesTab.click({ button: 'right' })
+      const tabMenu = page.locator('[data-slot="context-menu"][role="menu"]')
+      await expect(tabMenu).toBeVisible()
+      await expect(tabMenu.locator('[data-action-key="toggle-pin"]')).toBeVisible()
+      await expect(tabMenu.locator('[data-action-key="refresh"]')).toBeVisible()
+      await expect(tabMenu.locator('[data-action-key="copy-url"]')).toBeVisible()
+      await capture('05-workspace-tabbar-context-menu.png')
+
+      // Pin the Queues tab and verify pin survives navigating away and back to /queues.
+      await tabMenu.locator('[data-action-key="toggle-pin"]').click()
+      await expect(tabMenu).toHaveCount(0)
+      await expect(queuesTab.locator('[data-workbench-tab-pin-indicator]')).toBeVisible()
+
+      await navigateSpa(page, '/queues')
+      await waitForUiSettled(page, '/queues')
+      await expect(queuesTab.locator('[data-workbench-tab-pin-indicator]')).toBeVisible()
+
+      // Close /repos tab via context menu, then reopen it via context menu.
+      const reposTab = tabBar.locator('[data-workspace-tab="repos"]')
+      await reposTab.click({ button: 'right' })
+      await expect(tabMenu).toBeVisible()
+      await tabMenu.locator('[data-action-key="close"]').click()
+      await expect(reposTab).toHaveCount(0)
+
+      await queuesTab.click({ button: 'right' })
+      await expect(tabMenu).toBeVisible()
+      await tabMenu.locator('[data-action-key="reopen-closed"]').click()
+      await expect(tabBar.locator('[data-workspace-tab="repos"]')).toBeVisible()
+
+      // Unpin /queues to leave session storage tidy.
+      await queuesTab.click({ button: 'right' })
+      await expect(tabMenu).toBeVisible()
+      await tabMenu.locator('[data-action-key="toggle-pin"]').click()
+      await expect(queuesTab.locator('[data-workbench-tab-pin-indicator]')).toHaveCount(0)
+
+      faultMonitor.assertNoUnexpected()
+      faults.verify()
+    } finally {
+      faultMonitor.detach()
+    }
   })
 })

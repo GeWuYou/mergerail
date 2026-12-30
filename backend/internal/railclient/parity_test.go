@@ -22,10 +22,10 @@ const (
 
 func newAccessAuditTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/events":
-			if r.URL.Query().Get("cursor") != "cur_ev_1" || r.URL.Query().Get("repo") != "acme/app" {
+	routes := map[string]http.HandlerFunc{
+		"GET /api/v1/events": func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			if q.Get("cursor") != "cur_ev_1" || q.Get("repo") != "acme/app" || q.Get("sort_by") != "repo" || q.Get("sort_dir") != "asc" {
 				t.Errorf("unexpected events query: %s", r.URL.RawQuery)
 			}
 			next := "cur_ev_2"
@@ -34,9 +34,10 @@ func newAccessAuditTestServer(t *testing.T) *httptest.Server {
 				Total:      1,
 				NextCursor: &next,
 			})
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/audit-logs":
+		},
+		"GET /api/v1/audit-logs": func(w http.ResponseWriter, r *http.Request) {
 			q := r.URL.Query()
-			if q.Get("category") != "access" || q.Get("result") != "success" || q.Get("cursor") != "cur_au_1" || q.Get("q") != "role" {
+			if q.Get("category") != "access" || q.Get("result") != "success" || q.Get("cursor") != "cur_au_1" || q.Get("q") != "role" || q.Get("sort_by") != "outcome" || q.Get("sort_dir") != "asc" {
 				t.Errorf("unexpected audit query: %s", r.URL.RawQuery)
 			}
 			_ = json.NewEncoder(w).Encode(generated.SecurityAuditListResponse{
@@ -44,27 +45,47 @@ func newAccessAuditTestServer(t *testing.T) *httptest.Server {
 				Total: 1,
 				Limit: 20,
 			})
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/users":
+		},
+		"GET /api/v1/queues/history": func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			if q.Get("sort_by") != "duration" || q.Get("sort_dir") != "desc" {
+				t.Errorf("unexpected history query: %s", r.URL.RawQuery)
+			}
+			_ = json.NewEncoder(w).Encode(generated.QueueHistoryResponse{
+				Items: []generated.QueueHistoryItem{{ID: parityEventID, RepoFullName: "acme/app", PrNumber: 7, State: generated.QueueStateMERGED}},
+				Total: 1,
+			})
+		},
+		"GET /api/v1/users": func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(generated.UserListResponse{
 				Users: []generated.UserProfile{{ID: parityUserID, Username: "alice", Role: generated.UserRoleOperator}},
 			})
-		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/users/"+parityUserID:
+		},
+		"PATCH /api/v1/users/" + parityUserID: func(w http.ResponseWriter, r *http.Request) {
 			var req generated.UpdateUserRequest
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			_ = json.NewEncoder(w).Encode(generated.UserProfile{ID: parityUserID, Username: "alice", Role: generated.UserRole(req.Role), Disabled: req.Disabled})
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/auth/sessions":
+		},
+		"GET /api/v1/auth/sessions": func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(generated.AuthSessionListResponse{
 				Sessions: []generated.AuthSessionView{{FamilyID: paritySessionID, UserID: parityUserID, Username: "alice", IP: "127.0.0.1"}},
 			})
-		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/auth/sessions/"+paritySessionID:
+		},
+		"DELETE /api/v1/auth/sessions/" + paritySessionID: func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "session revoked"})
-		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/auth/passkeys/"+parityPasskeyID:
+		},
+		"PATCH /api/v1/auth/passkeys/" + parityPasskeyID: func(w http.ResponseWriter, r *http.Request) {
 			var req generated.RenamePasskeyRequest
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			_ = json.NewEncoder(w).Encode(generated.PasskeyView{ID: parityPasskeyID, Name: req.Name, Username: "alice"})
-		default:
-			http.NotFound(w, r)
+		},
+	}
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h, ok := routes[r.Method+" "+r.URL.Path]; ok {
+			h(w, r)
+			return
 		}
+		http.NotFound(w, r)
 	}))
 }
 
@@ -75,7 +96,7 @@ func TestClientAccessAuditAndEventsCursor(t *testing.T) {
 	cli := New(srv.URL, "mrk_test", srv.Client())
 	ctx := context.Background()
 
-	evRes, err := cli.ListEvents(ctx, "acme/app", "", 0, 10, 0, "cur_ev_1")
+	evRes, err := cli.ListEvents(ctx, EventQuery{Repo: "acme/app", Limit: 10, Cursor: "cur_ev_1", SortBy: "repo", SortDir: "asc"})
 	if err != nil || len(evRes.Events) != 1 || evRes.NextCursor == nil || *evRes.NextCursor != "cur_ev_2" {
 		t.Fatalf("ListEvents: res=%+v err=%v", evRes, err)
 	}
@@ -86,9 +107,16 @@ func TestClientAccessAuditAndEventsCursor(t *testing.T) {
 		Query:    "role",
 		Cursor:   "cur_au_1",
 		Limit:    20,
+		SortBy:   "outcome",
+		SortDir:  "asc",
 	})
 	if err != nil || len(auRes.Items) != 1 || auRes.Items[0].ID != parityAuditID {
 		t.Fatalf("ListSecurityAuditLogs: res=%+v err=%v", auRes, err)
+	}
+
+	histRes, err := cli.ListQueueHistory(ctx, QueueHistoryQuery{SortBy: "duration", SortDir: "desc", Limit: 10})
+	if err != nil || len(histRes.Items) != 1 || histRes.Items[0].ID != parityEventID {
+		t.Fatalf("ListQueueHistory: res=%+v err=%v", histRes, err)
 	}
 
 	users, err := cli.ListUsers(ctx)

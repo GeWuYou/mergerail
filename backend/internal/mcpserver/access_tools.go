@@ -32,6 +32,8 @@ func auditAndUserToolDefinitions() []toolDefinition {
 					"cursor":   map[string]any{"type": "string", "description": "Opaque keyset pagination cursor from next_cursor"},
 					"limit":    map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
 					"offset":   map[string]any{"type": "integer", "minimum": 0},
+					"sort_by":  map[string]any{"type": "string", "enum": []string{"time", "category", "action", "outcome", "actor", "target"}, "description": "Sort field (default: time)"},
+					"sort_dir": map[string]any{"type": "string", "enum": []string{"asc", "desc"}, "description": "Sort direction (default: desc)"},
 				},
 			},
 		},
@@ -170,6 +172,8 @@ func (s *Server) callListAuditLogs(ctx context.Context, rawArgs json.RawMessage)
 		Cursor   string `json:"cursor"`
 		Limit    int    `json:"limit"`
 		Offset   int    `json:"offset"`
+		SortBy   string `json:"sort_by"`
+		SortDir  string `json:"sort_dir"`
 	}
 	if err := json.Unmarshal(rawArgs, &a); err != nil {
 		return nil, err
@@ -185,6 +189,8 @@ func (s *Server) callListAuditLogs(ctx context.Context, rawArgs json.RawMessage)
 		Cursor:   a.Cursor,
 		Limit:    a.Limit,
 		Offset:   a.Offset,
+		SortBy:   a.SortBy,
+		SortDir:  a.SortDir,
 	})
 }
 

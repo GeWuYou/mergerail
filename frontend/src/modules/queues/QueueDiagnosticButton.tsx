@@ -31,6 +31,38 @@ type DiagnosticProps = {
   className?: string
 }
 
+export interface QueueDiagnosticTarget {
+  repo: string
+  pr: number
+  attemptId?: string
+}
+
+export function QueueDiagnosticDialog({
+  target,
+  onClose,
+}: {
+  target: QueueDiagnosticTarget | null
+  onClose: () => void
+}) {
+  const locale = useUIStore((s) => s.locale)
+  const t = getMessages(locale).queues.diagnostics
+  return (
+    <Dialog open={Boolean(target)} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent data-testid="queue-diagnostics-dialog">
+        <DialogHeader>
+          <DialogTitle>{t.button}</DialogTitle>
+          {target && (
+            <DialogDescription className="break-words">
+              {target.repo} #{target.pr}
+            </DialogDescription>
+          )}
+        </DialogHeader>
+        {target && <DiagnosticDetails repo={target.repo} pr={target.pr} attemptId={target.attemptId} locale={locale} />}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 export function QueueDiagnosticButton({ repo, pr, attemptId, compact, variant = 'ghost', className }: DiagnosticProps) {
   const locale = useUIStore((s) => s.locale)
   const [open, setOpen] = useState(false)

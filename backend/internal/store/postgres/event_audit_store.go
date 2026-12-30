@@ -111,32 +111,7 @@ func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]dom
 		return nil, 0, err
 	}
 
-	fetchLimit := normalizePageLimit(filter.Limit, 50, 200, filter.FetchExtra)
-	var rows *sql.Rows
-	var err error
-	if filter.CursorCreatedAt != "" && filter.CursorID != "" {
-		cursorTS := normalizeCursorTime(filter.CursorCreatedAt)
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT `+auditEventCols+`
-			FROM audit_events `+auditEventsFilterWhereSQL+`
-			  AND (created_at < $9 OR (created_at = $9 AND id < $10))
-			ORDER BY created_at DESC, id DESC
-			LIMIT $11`,
-			repo, repoExact, filter.PRNumber, strings.TrimSpace(filter.Kind),
-			sinceStr, untilStr, unrestricted, scopeJSON,
-			cursorTS, filter.CursorID, fetchLimit,
-		)
-	} else {
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT `+auditEventCols+`
-			FROM audit_events `+auditEventsFilterWhereSQL+`
-			ORDER BY created_at DESC, id DESC
-			LIMIT $9 OFFSET $10`,
-			repo, repoExact, filter.PRNumber, strings.TrimSpace(filter.Kind),
-			sinceStr, untilStr, unrestricted, scopeJSON,
-			fetchLimit, max(filter.Offset, 0),
-		)
-	}
+	rows, err := s.queryEventsPage(ctx, repo, repoExact, sinceStr, untilStr, unrestricted, scopeJSON, filter)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -338,30 +313,7 @@ func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAu
 		return nil, 0, err
 	}
 
-	fetchLimit := normalizePageLimit(filter.Limit, 50, 200, filter.FetchExtra)
-	var rows *sql.Rows
-	var err error
-	if filter.CursorCreatedAt != "" && filter.CursorID != "" {
-		cursorTS := normalizeCursorTime(filter.CursorCreatedAt)
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT `+securityAuditCols+`
-			FROM security_audit_logs `+securityAuditsFilterWhereSQL+`
-			  AND (created_at < $10 OR (created_at = $10 AND id < $11))
-			ORDER BY created_at DESC, id DESC
-			LIMIT $12`,
-			cat, act, res, actor, targetType, targetID, q, sinceStr, untilStr,
-			cursorTS, filter.CursorID, fetchLimit,
-		)
-	} else {
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT `+securityAuditCols+`
-			FROM security_audit_logs `+securityAuditsFilterWhereSQL+`
-			ORDER BY created_at DESC, id DESC
-			LIMIT $10 OFFSET $11`,
-			cat, act, res, actor, targetType, targetID, q, sinceStr, untilStr,
-			fetchLimit, max(filter.Offset, 0),
-		)
-	}
+	rows, err := s.querySecurityAuditsPage(ctx, cat, act, res, actor, targetType, targetID, q, sinceStr, untilStr, filter)
 	if err != nil {
 		return nil, 0, err
 	}

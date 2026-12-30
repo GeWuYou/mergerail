@@ -91,10 +91,11 @@ describe('AccessControlPage PR 6 token allowed_repos and rotation', () => {
       </TooltipProvider>,
     )
 
-    // Renders allowed_repos badges on token row
+    // Renders allowed_repos badges on token row and table column settings trigger
     const allowedBadges = await screen.findByTestId('token-allowed-repos-0195b4e2-3d9a-7000-8000-000000000099')
     expect(allowedBadges).toHaveTextContent('org/*')
     expect(allowedBadges).toHaveTextContent('acme/api')
+    expect(screen.getByRole('button', { name: /Columns/i })).toBeInTheDocument()
 
     // Create token with allowed_repos input
     fireEvent.click(screen.getByTestId('open-create-token-btn'))

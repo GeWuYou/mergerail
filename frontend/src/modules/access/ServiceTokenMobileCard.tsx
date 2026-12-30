@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
 import { RefreshCw, Trash2 } from 'lucide-react'
 import type { APITokenView, UserRole } from '@/api/client'
-import { Badge, Button, ConfirmDialog } from '@gewuyou/gkit-ui'
-import { exportRowsAsCsv, exportRowsAsJson } from '@/lib/tableExport'
+import { Badge, Button, ConfirmDialog, type CsvExportColumn } from '@gewuyou/gkit-ui'
 import { cn, formatDateOnly, formatRelativeTime } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { getTokenStatus, type TokenHealthStatus } from './rbacCatalog'
@@ -24,18 +23,12 @@ export function getTokenExpiryTextClass(status: TokenHealthStatus): string {
   return 'text-[var(--app-fg-muted)]'
 }
 
-export function exportApiTokensRows(format: 'csv' | 'json', tokens: readonly APITokenView[]): void {
-  if (format === 'json') {
-    exportRowsAsJson('mergerail-api-tokens.json', tokens)
-    return
-  }
-  exportRowsAsCsv('mergerail-api-tokens.csv', tokens, [
-    { key: 'name', header: 'Name', value: (tok) => tok.name },
-    { key: 'prefix', header: 'Prefix', value: (tok) => tok.token_prefix },
-    { key: 'role', header: 'Role', value: (tok) => tok.role },
-    { key: 'expires_at', header: 'Expires', value: (tok) => tok.expires_at ?? '' },
-  ])
-}
+export const API_TOKENS_EXPORT_COLUMNS: readonly CsvExportColumn<APITokenView>[] = [
+  { key: 'name', header: 'Name', value: (tok) => tok.name },
+  { key: 'token_prefix', header: 'Prefix', value: (tok) => tok.token_prefix },
+  { key: 'role', header: 'Role', value: (tok) => tok.role },
+  { key: 'expires_at', header: 'Expires', value: (tok) => tok.expires_at ?? '' },
+]
 
 interface ServiceTokenMobileCardProps {
   token: APITokenView

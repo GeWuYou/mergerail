@@ -1097,6 +1097,20 @@ paths:
             type: integer
             default: 0
             minimum: 0
+        - name: sort_by
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [completed, pr, state, duration]
+            default: completed
+        - name: sort_dir
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
       responses:
         '200':
           description: Paginated queue history
@@ -1104,6 +1118,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/QueueHistoryResponse'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/queues/reconcile-all:
     post:
       tags: [queues]
@@ -2268,6 +2288,20 @@ paths:
             type: integer
             default: 0
             minimum: 0
+        - name: sort_by
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [time, repo, kind, actor]
+            default: time
+        - name: sort_dir
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
       responses:
         '200':
           description: Paginated queue state transition events
@@ -2276,7 +2310,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AuditEventListResponse'
         '400':
-          description: Invalid or filter-mismatched pagination cursor
+          description: Invalid query parameters or pagination cursor
           content:
             application/json:
               schema:
@@ -2418,6 +2452,20 @@ paths:
             type: integer
             default: 0
             minimum: 0
+        - name: sort_by
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [time, category, action, outcome, actor, target]
+            default: time
+        - name: sort_dir
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
       responses:
         '200':
           description: Paginated security and operations audit logs
@@ -2426,7 +2474,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SecurityAuditListResponse'
         '400':
-          description: Invalid or filter-mismatched pagination cursor
+          description: Invalid query parameters or pagination cursor
           content:
             application/json:
               schema:

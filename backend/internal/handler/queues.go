@@ -226,6 +226,22 @@ func (s *Server) ListQueueHistory(ctx context.Context, request generated.ListQue
 	if request.Params.Offset != nil {
 		filter.Offset = *request.Params.Offset
 	}
+	rawSortBy, rawSortDir := "", ""
+	if request.Params.SortBy != nil {
+		rawSortBy = string(*request.Params.SortBy)
+	}
+	if request.Params.SortDir != nil {
+		rawSortDir = string(*request.Params.SortDir)
+	}
+	if _, ok := domain.NormalizeSortDir(rawSortDir); !ok {
+		return generated.ListQueueHistory400JSONResponse(invalidSortParamResponse(ctx, "sort_dir", "invalid sort_dir (expected asc or desc)")), nil
+	}
+	by, dir, ok := domain.NormalizeHistorySort(rawSortBy, rawSortDir)
+	if !ok {
+		return generated.ListQueueHistory400JSONResponse(invalidSortParamResponse(ctx, "sort_by", "invalid sort_by (expected completed, pr, state, or duration)")), nil
+	}
+	filter.SortBy = by
+	filter.SortDir = dir
 	items, total, err := s.store.ListTerminalQueueItems(ctx, filter)
 	if err != nil {
 		return nil, err

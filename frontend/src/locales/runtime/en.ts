@@ -21,7 +21,7 @@ export const RUNTIME_MESSAGES_EN = {
   'audit_summary.mcp_denied': 'Denied MCP OAuth authorization request {id} for "{client}"',
   'audit_summary.mcp_exchanged':
     'Issued MCP OAuth session {family} for "{client}" (role={role}, resource={resource}, ip={ip})',
-  'audit_summary.naming_updated': 'Updated naming templates (scope={scope})',
+  'audit_summary.naming_updated': 'Updated {target} naming templates ({slots})',
   'audit_summary.notify_channel_created': 'Created notification channel "{name}" ({kind})',
   'audit_summary.notify_channel_deleted': 'Deleted notification channel "{name}" ({kind})',
   'audit_summary.notify_channel_updated': 'Updated notification channel "{name}" ({kind}, enabled={enabled})',
@@ -62,7 +62,7 @@ export const RUNTIME_MESSAGES_EN = {
   'audit_summary.system_backup_created': 'Created SQLite backup {filename}',
   'audit_summary.system_settings_updated':
     'Updated system settings to v{version} (log_level={log_level}, channel={channel})',
-  'audit_summary.system_update_applied': 'Triggered system update to {version}',
+  'audit_summary.system_update_applied': 'Triggered system update ({from} -> {to}, operation={operation})',
   'audit_summary.token_replay_revoked': 'Revoked {kind} session family {family} after refresh token replay from {ip}',
   'audit_summary.updater_self_update_applied':
     'Initiated updater sidecar self-update ({from} -> {to}, operation={operation})',

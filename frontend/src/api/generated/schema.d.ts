@@ -4885,6 +4885,8 @@ export interface operations {
                 eject_category?: components["schemas"]["EjectCategory"];
                 limit?: number;
                 offset?: number;
+                sort_by?: "completed" | "pr" | "state" | "duration";
+                sort_dir?: "asc" | "desc";
             };
             header?: never;
             path?: never;
@@ -4899,6 +4901,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QueueHistoryResponse"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -6304,6 +6315,8 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
                 offset?: number;
+                sort_by?: "time" | "repo" | "kind" | "actor";
+                sort_dir?: "asc" | "desc";
             };
             header?: never;
             path?: never;
@@ -6320,7 +6333,7 @@ export interface operations {
                     "application/json": components["schemas"]["AuditEventListResponse"];
                 };
             };
-            /** @description Invalid or filter-mismatched pagination cursor */
+            /** @description Invalid query parameters or pagination cursor */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6392,6 +6405,8 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
                 offset?: number;
+                sort_by?: "time" | "category" | "action" | "outcome" | "actor" | "target";
+                sort_dir?: "asc" | "desc";
             };
             header?: never;
             path?: never;
@@ -6408,7 +6423,7 @@ export interface operations {
                     "application/json": components["schemas"]["SecurityAuditListResponse"];
                 };
             };
-            /** @description Invalid or filter-mismatched pagination cursor */
+            /** @description Invalid query parameters or pagination cursor */
             400: {
                 headers: {
                     [name: string]: unknown;

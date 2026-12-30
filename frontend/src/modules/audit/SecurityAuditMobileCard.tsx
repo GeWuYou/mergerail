@@ -1,11 +1,20 @@
-import { Badge } from '@gewuyou/gkit-ui'
+import { Badge, exportRowsAsCsv, exportRowsAsJson, Tooltip, type CsvExportColumn } from '@gewuyou/gkit-ui'
 import type { SecurityAuditLog } from '@/api/client'
 import { getAuditActionMeta, getAuditActorTypeLabel, getAuditCategoryMeta, getAuditResultMeta } from '@/lib/auditMeta'
-import { exportRowsAsCsv, exportRowsAsJson } from '@/lib/tableExport'
 import { formatDateTime, formatRelativeTime } from '@/lib/utils'
 import type { Locale } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { AuditMetadataCell } from './AuditMetadataCell'
+
+export const SECURITY_AUDIT_EXPORT_COLUMNS: readonly CsvExportColumn<SecurityAuditLog>[] = [
+  { key: 'created_at', header: 'Time', value: (r) => r.created_at },
+  { key: 'category', header: 'Category', value: (r) => r.category },
+  { key: 'action', header: 'Action', value: (r) => r.action },
+  { key: 'result', header: 'Result', value: (r) => r.result },
+  { key: 'actor_name', header: 'Actor', value: (r) => r.actor_name || r.actor_type },
+  { key: 'ip_address', header: 'IP', value: (r) => r.ip_address ?? '' },
+  { key: 'summary', header: 'Summary', value: (r) => r.summary },
+]
 
 export function shortRequestId(id: string): string {
   return id.length > 12 ? `${id.slice(0, 8)}…` : id
@@ -35,18 +44,13 @@ export function AuditActorCell({ record: rec, locale }: { record: SecurityAuditL
 
 export function exportSecurityAuditRows(format: 'csv' | 'json', subset: readonly SecurityAuditLog[]): void {
   if (format === 'json') {
-    exportRowsAsJson('mergerail-security-audit.json', subset)
+    exportRowsAsJson(subset, { filename: 'mergerail-security-audit' })
     return
   }
-  exportRowsAsCsv('mergerail-security-audit.csv', subset, [
-    { key: 'time', header: 'Time', value: (r) => r.created_at },
-    { key: 'category', header: 'Category', value: (r) => r.category },
-    { key: 'action', header: 'Action', value: (r) => r.action },
-    { key: 'result', header: 'Result', value: (r) => r.result },
-    { key: 'actor', header: 'Actor', value: (r) => r.actor_name || r.actor_type },
-    { key: 'ip', header: 'IP', value: (r) => r.ip_address ?? '' },
-    { key: 'summary', header: 'Summary', value: (r) => r.summary },
-  ])
+  exportRowsAsCsv(subset, {
+    filename: 'mergerail-security-audit',
+    columns: SECURITY_AUDIT_EXPORT_COLUMNS,
+  })
 }
 
 export function SecurityAuditMobileCard({
@@ -73,13 +77,15 @@ export function SecurityAuditMobileCard({
             {resMeta.label}
           </Badge>
         </div>
-        <time
-          dateTime={rec.created_at}
-          className="text-xs text-[var(--app-fg-faint)] tabular-nums shrink-0"
-          title={formatDateTime(rec.created_at, locale)}
-        >
-          {formatRelativeTime(rec.created_at, locale)}
-        </time>
+        <Tooltip content={formatDateTime(rec.created_at, locale)} side="top">
+          <time
+            tabIndex={0}
+            dateTime={rec.created_at}
+            className="text-xs text-[var(--app-fg-faint)] tabular-nums shrink-0 cursor-default rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+          >
+            {formatRelativeTime(rec.created_at, locale)}
+          </time>
+        </Tooltip>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[var(--app-fg-muted)]">
         <span className="font-semibold text-[var(--app-fg)]">

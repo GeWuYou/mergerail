@@ -39,8 +39,8 @@ func newCLIParityTestServer(t *testing.T, now time.Time) *httptest.Server {
 func registerCLIParityAccessRoutes(t *testing.T, routes map[string]http.HandlerFunc, now time.Time) {
 	nextCur := "cur_next_1"
 	routes["GET /api/v1/events"] = func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("cursor") != "cur_0" {
-			t.Errorf("events missing cursor=cur_0, got %s", r.URL.RawQuery)
+		if r.URL.Query().Get("cursor") != "cur_0" && r.URL.Query().Get("sort_by") != "repo" {
+			t.Errorf("events missing expected query params, got %s", r.URL.RawQuery)
 		}
 		details := `{"schema":1,"type":"merge_conflict","batch_ref":"B-1","base_branch":"main","conflict_files":["app.go"],"raw_reason":"CONFLICT"}`
 		_ = json.NewEncoder(w).Encode(generated.AuditEventListResponse{
@@ -50,7 +50,7 @@ func registerCLIParityAccessRoutes(t *testing.T, routes map[string]http.HandlerF
 		})
 	}
 	routes["GET /api/v1/audit-logs"] = func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("category") != "access" || r.URL.Query().Get("cursor") != "au_0" {
+		if r.URL.Query().Get("category") != "access" || (r.URL.Query().Get("cursor") != "au_0" && r.URL.Query().Get("sort_by") != "outcome") {
 			t.Errorf("audit missing expected params: %s", r.URL.RawQuery)
 		}
 		_ = json.NewEncoder(w).Encode(generated.SecurityAuditListResponse{
@@ -267,9 +267,12 @@ func TestCLIParityCommandsJSONAndHuman(t *testing.T) {
 	}{
 		{"events cursor human", []string{"events", "--cursor", "cur_0"}, "Next cursor: cur_next_1"},
 		{"events cursor json", []string{"events", "--cursor", "cur_0", "--json"}, `"next_cursor": "cur_next_1"`},
+		{"events sort flags", []string{"events", "--sort-by", "repo", "--sort-dir", "asc", "--json"}, `"repo_full_name": "acme/app"`},
 		{"events details_json", []string{"events", "--cursor", "cur_0", "--json"}, `"details_json"`},
 		{"audit list human", []string{"audit", "list", "--category", "access", "--cursor", "au_0"}, "role changed"},
 		{"audit list json", []string{"audit", "list", "--category", "access", "--cursor", "au_0", "--json"}, cliParityAuditID},
+		{"audit list sort flags", []string{"audit", "list", "--category", "access", "--sort-by", "outcome", "--sort-dir", "asc", "--json"}, cliParityAuditID},
+		{"queues history sort flags", []string{"queues", "history", "--sort-by", "duration", "--sort-dir", "asc", "--json"}, `"Parity PR"`},
 		{"queues list single repo", []string{"queues", "list", "--repo", "acme/app", "--json"}, `"repo_full_name": "acme/app"`},
 		{"runners list human", []string{"runners", "list"}, "host-a"},
 		{"runners list json", []string{"runners", "list", "--json"}, `"probe_scope": "admin"`},

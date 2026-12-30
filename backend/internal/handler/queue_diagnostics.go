@@ -78,11 +78,12 @@ func (s *Server) explainQueueItem(
 		batch != nil && batch.State == domain.BatchMerging && batch.LastError != "":
 		out.Reason = generated.QueueDiagnosticReasonMergeConfirmationPending
 		out.NextAction = generated.WaitForConfirmation
-		out.Evidence = append(out.Evidence, queueEvidenceLocalized("queue", "A merge attempt remains recorded for Forge readback.", "diag.merge_confirmation_pending", nil, snapshot.ObservedAt, ""))
+		detail := firstNonEmptyDiagnosticDetail(item.LastError, batchLastError(batch), item.MergeAttemptMethod, "awaiting Forge readback")
+		out.Evidence = append(out.Evidence, queueEvidenceLocalized("queue", "A merge attempt remains recorded for Forge readback.", "diag.merge_confirmation_pending", map[string]string{"detail": detail}, snapshot.ObservedAt, ""))
 	case batch != nil && batch.State == domain.BatchBuilding && batch.BatchHeadSHA != "" && batch.LastError != "":
 		out.Reason = generated.QueueDiagnosticReasonCandidateConfirmationPending
 		out.NextAction = generated.WaitForConfirmation
-		out.Evidence = append(out.Evidence, queueEvidenceLocalized("candidate", "Candidate creation or cleanup remains recorded for Forge readback.", "diag.candidate_confirmation_pending", nil, snapshot.ObservedAt, s.diagnosticURL(batch.BatchPRURL)))
+		out.Evidence = append(out.Evidence, queueEvidenceLocalized("candidate", "Candidate creation or cleanup remains recorded for Forge readback.", "diag.candidate_confirmation_pending", map[string]string{"detail": strings.TrimSpace(batch.LastError)}, snapshot.ObservedAt, s.diagnosticURL(batch.BatchPRURL)))
 	case item.State == domain.StateWaitingDep && len(item.DependsOn) > 0:
 		out.Reason = generated.QueueDiagnosticReasonWaitingDependencies
 		out.NextAction = generated.ReviewDependencies
@@ -91,7 +92,7 @@ func (s *Server) explainQueueItem(
 		if !item.StateEnteredAt.IsZero() {
 			out.ObservedAt = item.StateEnteredAt
 		}
-		out.Evidence = append(out.Evidence, queueEvidenceLocalized("queue", "The recorded attempt is waiting for dependencies.", "diag.waiting_dependencies", nil, item.StateEnteredAt, ""))
+		out.Evidence = append(out.Evidence, queueEvidenceLocalized("queue", "The recorded attempt is waiting for dependencies.", "diag.waiting_dependencies", map[string]string{"deps": formatPRNumbers(item.DependsOn)}, item.StateEnteredAt, ""))
 	case item.State == domain.StateQueued && pool != nil && batch == nil:
 		explainRunnerCapacity(snapshot, eff, pool, pools, &out)
 	case item.State == domain.StateWaitingCI && eff.Enabled && !eff.Paused && !eff.DryRun && eff.IsRepoAllowed(item.RepoFullName):
@@ -99,10 +100,17 @@ func (s *Server) explainQueueItem(
 	}
 	s.attachFallbackCheckRuns(item, batch, eff, &out)
 	if out.Reason == generated.QueueDiagnosticReasonUnknown {
-		out.Evidence = append(out.Evidence, queueEvidenceLocalized("queue", "The local scheduler snapshot does not establish a current blocker.", "diag.unknown_blocker", nil, snapshot.ObservedAt, ""))
+		detail := firstNonEmptyDiagnosticDetail(item.LastError, item.LastCISummary, string(item.State))
+		out.Evidence = append(out.Evidence, queueEvidenceLocalized("queue", "The local scheduler snapshot does not establish a current blocker.", "diag.unknown_blocker", map[string]string{"detail": detail}, snapshot.ObservedAt, ""))
 	}
 	for _, event := range snapshot.Events {
-		out.Evidence = append(out.Evidence, queueEvidenceLocalized("event", event.Kind+" · "+event.ToState, "diag.event_transition", map[string]string{"event_kind": event.Kind, "queue_state": event.ToState}, event.CreatedAt, ""))
+		fromState := firstNonEmptyDiagnosticDetail(event.FromState, "-")
+		toState := firstNonEmptyDiagnosticDetail(event.ToState, "-")
+		out.Evidence = append(out.Evidence, queueEvidenceLocalized("event", event.Kind+" · "+event.ToState, "diag.event_transition", map[string]string{
+			"event_kind": event.Kind,
+			"from_state": fromState,
+			"to_state":   toState,
+		}, event.CreatedAt, ""))
 	}
 	return out
 }
@@ -114,7 +122,7 @@ func (s *Server) explainTerminal(item domain.QueueItem, eff domain.EffectivePoli
 	}
 	msg := "The recorded attempt reached " + string(item.State) + "."
 	msgKey := "diag.terminal_state_reached"
-	msgParams := map[string]string{"queue_state": string(item.State)}
+	msgParams := map[string]string{"state": string(item.State)}
 	link := ""
 	kind := generated.QueueDiagnosticEvidenceKind("queue")
 	switch item.State {
@@ -143,7 +151,10 @@ func (s *Server) explainTerminal(item domain.QueueItem, eff domain.EffectivePoli
 			} else {
 				msg = "The recorded ejection was classified as " + string(item.EjectCategory) + "."
 				msgKey = "diag.ejection_classified"
-				msgParams = map[string]string{"eject_category": string(item.EjectCategory)}
+				msgParams = map[string]string{
+					"category": string(item.EjectCategory),
+					"detail":   firstNonEmptyDiagnosticDetail(item.LastError, string(item.EjectCategory)),
+				}
 				if strings.EqualFold(item.CIObservation.HeadSHA, item.HeadSHA) {
 					s.attachFailedJobs(item.CIObservation.FailedJobs, eff, out)
 					s.attachCheckRuns(item.CIObservation.CheckRuns, eff, out)
@@ -171,9 +182,9 @@ func explainRunnerCapacity(snapshot store.QueueDiagnosticSnapshot, eff domain.Ef
 		out.NextAction = generated.WaitForSlot
 		out.Pool = &generated.QueueDiagnosticPool{Name: pool.Name, Active: active, MaxActive: pool.MaxActive}
 		out.Evidence = append(out.Evidence, queueEvidenceLocalized("pool", fmt.Sprintf("%s: %d/%d active slots", pool.Name, active, pool.MaxActive), "diag.runner_pool_full", map[string]string{
-			"pool":   pool.Name,
-			"active": strconv.Itoa(active),
-			"max":    strconv.Itoa(pool.MaxActive),
+			"pool":       pool.Name,
+			"active":     strconv.Itoa(active),
+			"max_active": strconv.Itoa(pool.MaxActive),
 		}, snapshot.ObservedAt, ""))
 	}
 }
@@ -298,4 +309,28 @@ func (s *Server) diagnosticURL(raw string) string {
 		return ""
 	}
 	return rewritten
+}
+
+func firstNonEmptyDiagnosticDetail(values ...string) string {
+	for _, v := range values {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func batchLastError(batch *domain.QueueBatch) string {
+	if batch == nil {
+		return ""
+	}
+	return batch.LastError
+}
+
+func formatPRNumbers(prs []int) string {
+	parts := make([]string, 0, len(prs))
+	for _, pr := range prs {
+		parts = append(parts, "#"+strconv.Itoa(pr))
+	}
+	return strings.Join(parts, ", ")
 }

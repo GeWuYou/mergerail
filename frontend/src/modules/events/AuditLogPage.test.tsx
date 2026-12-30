@@ -224,4 +224,42 @@ describe('AuditLogPage URL-synced AppPagination & expandable conflict details', 
     expect(getEventMeta('merge_reconciled', 'en').label).toBe('Merge Reconciled')
     expect(getEventMeta('merge_reconciled', 'zh-CN').label).toBe('合入状态对账确认')
   })
+
+  it('syncs server sort_by/sort_dir to URL, resets page on sort change, and supports rowContextMenu filter actions', async () => {
+    const listEventsSpy = vi.spyOn(api, 'listEvents').mockResolvedValue({
+      total: 80,
+      events: [
+        {
+          id: '0195b4e2-3d9a-7000-8000-000000000201',
+          repo_full_name: 'acme/api',
+          pr_number: 77,
+          kind: 'ejected',
+          head_sha: 'abcdef1234567890',
+          message: 'CI failed',
+          created_at: '2026-12-20T10:00:00Z',
+        },
+      ],
+    })
+
+    renderAuditLog('/events?page=2')
+
+    const repoHeaderBtn = await screen.findByRole('button', { name: /Repo \/ PR/i })
+    fireEvent.click(repoHeaderBtn)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('audit-loc')).toHaveTextContent('/events?sort_by=repo&sort_dir=asc')
+      expect(listEventsSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ sort_by: 'repo', sort_dir: 'asc', offset: 0 }),
+      )
+    })
+
+    const table = screen.getByRole('table')
+    const dataRow = within(table).getAllByRole('row')[1]
+    fireEvent.contextMenu(dataRow)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Filter by PR' }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('audit-loc')).toHaveTextContent('pr=77')
+    })
+  })
 })

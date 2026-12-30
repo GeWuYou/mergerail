@@ -26,7 +26,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@gewuyou/gkit-ui": "https://github.com/GeWuYou/GKit/releases/download/v0.10.1/gewuyou-gkit-ui-0.10.1.tgz",
+    "@gewuyou/gkit-ui": "https://github.com/GeWuYou/GKit/releases/download/v0.12.0/gewuyou-gkit-ui-0.12.0.tgz",
     "@tanstack/react-query": "^5.76.0",
     "echarts": "^6.1.0",
     "lucide-react": "^0.577.0",

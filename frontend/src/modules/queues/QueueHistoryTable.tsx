@@ -1,34 +1,43 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  AppAdaptiveFilterToolbar,
   AppDataTable,
   AppFloatingBatchBar,
-  AppListFilterToolbar,
   AppListPanel,
-  AppSelect,
   AppTableColumnSettings,
+  AppTableExportMenu,
   EmptyState,
+  exportRowsAsCsv,
+  useCopyWithFeedback,
+  useDebouncedValue,
+  type AdaptiveFilterValue,
   type AppDataTableSort,
-  type AppliedFilterChip,
   type DataTableRowKey,
 } from '@gewuyou/gkit-ui'
 import { History } from 'lucide-react'
-import { api, type CreateRepoRevertResponse, type EjectCategory, type QueueHistoryItem } from '@/api/client'
+import { api, type CreateRepoRevertResponse, type QueueHistoryItem } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
-import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
 import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
-import { getEjectCategoryMeta } from '@/lib/eventMeta'
-import { sortRowsByAccessor, useDebouncedValue } from '@/lib/tableExport'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { useServerPageBounds, useUrlPagination } from '@/lib/useUrlPagination'
 import { cn, splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-import { buildQueueHistoryColumns } from './queueHistoryColumns'
+import { QueueDiagnosticDialog, type QueueDiagnosticTarget } from './QueueDiagnosticButton'
 import {
-  exportQueueHistoryRows,
+  buildQueueHistoryColumns,
+  buildQueueHistoryContextActions,
+  buildQueueHistoryFilterFields,
+  COL_TO_SERVER_SORT,
+  DEFAULT_HISTORY_SORT,
+  parseHistoryUrlSort,
+  type ServerHistorySortBy,
+} from './queueHistoryColumns'
+import {
+  QUEUE_HISTORY_EXPORT_COLUMNS,
   QueueHistoryConfirmDialogs,
   QueueHistoryMobileCard,
   QueueHistoryOutcomeBadges,
@@ -42,18 +51,6 @@ interface QueueHistoryTableProps {
 }
 
 const getHistoryRowKey = (item: QueueHistoryItem) => item.id
-const EJECT_CATEGORIES: readonly EjectCategory[] = [
-  'ci_failed',
-  'conflict',
-  'ci_timeout',
-  'ci_missing',
-  'active_push',
-  'manual',
-  'update_failed',
-  'merge_rejected',
-  'other',
-]
-
 const HISTORY_PAGE_SIZES = [10, 20, 50, 100] as const
 
 export function QueueHistoryTable({
@@ -67,22 +64,27 @@ export function QueueHistoryTable({
   const qc = useQueryClient()
   const { can } = useAuthCapabilities()
   const canOperate = can('queues.operate')
-  const { page, pageSize, setPage, updateParams, buildPagination } = useUrlPagination(HISTORY_PAGE_SIZES, 20)
+  const { searchParams, page, pageSize, setPage, updateParams, buildPagination } = useUrlPagination(
+    HISTORY_PAGE_SIZES,
+    20,
+  )
+  const { copy } = useCopyWithFeedback({
+    onSuccess: () => showToast('success', t.status.copied),
+    onError: () => showToast('error', t.status.clipboardUnavailable),
+  })
 
   const [repoFilter, setRepoFilter] = useState(initialRepo)
   const debouncedRepo = useDebouncedValue(repoFilter, 250)
   const [stateFilter, setStateFilter] = useState(initialState)
   const [categoryFilter, setCategoryFilter] = useState(initialCategory)
 
-  useEffect(() => {
-    setRepoFilter(initialRepo)
-  }, [initialRepo])
-  useEffect(() => {
-    setStateFilter(initialState)
-  }, [initialState])
-  useEffect(() => {
-    setCategoryFilter(initialCategory)
-  }, [initialCategory])
+  useEffect(() => setRepoFilter(initialRepo), [initialRepo])
+  useEffect(() => setStateFilter(initialState), [initialState])
+  useEffect(() => setCategoryFilter(initialCategory), [initialCategory])
+
+  const sort = useMemo(() => parseHistoryUrlSort(searchParams), [searchParams])
+  const serverSortBy: ServerHistorySortBy = COL_TO_SERVER_SORT[sort.key] ?? 'completed'
+  const serverSortDir = sort.direction
 
   const syncHistoryUrl = useCallback(
     (patch: Record<string, string>) => {
@@ -94,7 +96,22 @@ export function QueueHistoryTable({
     },
     [updateParams],
   )
-  const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'completed', direction: 'desc' })
+
+  const handleSortModelChange = useCallback(
+    (next: AppDataTableSort | null) => {
+      const resolved = next ?? DEFAULT_HISTORY_SORT
+      const isDefault =
+        resolved.key === DEFAULT_HISTORY_SORT.key && resolved.direction === DEFAULT_HISTORY_SORT.direction
+      const mappedBy = COL_TO_SERVER_SORT[resolved.key] ?? 'completed'
+      updateParams({
+        sort_by: isDefault ? null : mappedBy,
+        sort_dir: isDefault ? null : resolved.direction,
+        page: null,
+      })
+    },
+    [updateParams],
+  )
+
   const [selectedKeys, setSelectedKeys] = useState<DataTableRowKey[]>([])
   const [selectedRows, setSelectedRows] = useState<readonly QueueHistoryItem[]>([])
   const clearSelection = useCallback(() => {
@@ -110,6 +127,7 @@ export function QueueHistoryTable({
     }),
     [selectedKeys],
   )
+  const [diagnosticTarget, setDiagnosticTarget] = useState<QueueDiagnosticTarget | null>(null)
   const [retryTarget, setRetryTarget] = useState<QueueHistoryItem | null>(null)
   const [revertTarget, setRevertTarget] = useState<QueueHistoryItem | null>(null)
   const [createdRevert, setCreatedRevert] = useState<CreateRepoRevertResponse | null>(null)
@@ -117,12 +135,23 @@ export function QueueHistoryTable({
 
   const historyPollMs = useAdaptiveRefetchInterval(10_000)
   const { data, isLoading, isPlaceholderData, isError, refetch } = useQuery({
-    queryKey: ['queue-history', debouncedRepo, stateFilter, categoryFilter, page, pageSize],
+    queryKey: [
+      'queue-history',
+      debouncedRepo,
+      stateFilter,
+      categoryFilter,
+      serverSortBy,
+      serverSortDir,
+      page,
+      pageSize,
+    ],
     queryFn: () =>
       api.listQueueHistory({
         repo: debouncedRepo.trim() || undefined,
         state: stateFilter || undefined,
         eject_category: categoryFilter || undefined,
+        sort_by: serverSortBy,
+        sort_dir: serverSortDir,
         limit: pageSize,
         offset: (page - 1) * pageSize,
       }),
@@ -131,10 +160,9 @@ export function QueueHistoryTable({
   })
 
   const invalidateAfterRetry = () => {
-    void qc.invalidateQueries({ queryKey: ['queues'] })
-    void qc.invalidateQueries({ queryKey: ['queue-history'] })
-    void qc.invalidateQueries({ queryKey: ['overview'] })
-    void qc.invalidateQueries({ queryKey: ['analytics'] })
+    for (const key of ['queues', 'queue-history', 'overview', 'analytics']) {
+      void qc.invalidateQueries({ queryKey: [key] })
+    }
   }
 
   const retryMut = useMutation({
@@ -177,89 +205,35 @@ export function QueueHistoryTable({
   })
 
   useServerPageBounds(page, pageSize, data?.total, setPage, isPlaceholderData)
-  const rawItems = useMemo(() => data?.items ?? [], [data?.items])
-  const items = useMemo(
-    () =>
-      sortRowsByAccessor(rawItems, sort, {
-        pr: (r) => r.pr_number,
-        result: (r) => r.state,
-        duration: (r) => r.lead_time_sec ?? -1,
-        updates: (r) => r.branch_update_count,
-        completed: (r) => r.completed_at,
-      }),
-    [rawItems, sort],
-  )
+  const items = useMemo(() => data?.items ?? [], [data?.items])
   const total = data?.total ?? 0
   const selectedEjected = useMemo(() => selectedRows.filter((item) => item.state === 'EJECTED'), [selectedRows])
 
-  const stateOptions = useMemo(
-    () => [
-      { value: '', label: t.queues.historyAllStates },
-      { value: 'MERGED', label: t.queues.historyStateMerged },
-      { value: 'EJECTED', label: t.queues.historyStateEjected },
-      { value: 'REMOVED', label: t.queues.historyStateRemoved },
-    ],
-    [t.queues],
+  const filterFields = useMemo(
+    () => buildQueueHistoryFilterFields(stateFilter, categoryFilter, locale),
+    [categoryFilter, locale, stateFilter],
   )
 
-  const categoryOptions = useMemo(
-    () => [
-      { value: '', label: t.queues.historyAllCategories },
-      ...EJECT_CATEGORIES.map((cat) => ({ value: cat, label: getEjectCategoryMeta(cat, locale).label })),
-    ],
-    [locale, t.queues.historyAllCategories],
-  )
-
-  const exportRows = useCallback(
-    (format: 'csv' | 'json', subset: readonly QueueHistoryItem[]) => {
-      if (subset.length === 0) return
-      exportQueueHistoryRows(format, subset)
-      showToast('success', t.p1.exportedToast.replace('{count}', String(subset.length)))
+  const applyFilterPatch = useCallback(
+    (changes: Readonly<Record<string, AdaptiveFilterValue>>) => {
+      const urlPatch: Record<string, string> = {}
+      if ('state' in changes) {
+        const next = typeof changes.state === 'string' ? changes.state : ''
+        setStateFilter(next)
+        urlPatch.state = next
+      }
+      if ('category' in changes) {
+        const next = typeof changes.category === 'string' ? changes.category : ''
+        setCategoryFilter(next)
+        urlPatch.category = next
+      }
+      if (Object.keys(urlPatch).length > 0) {
+        syncHistoryUrl(urlPatch)
+        setPage(1)
+      }
     },
-    [showToast, t.p1.exportedToast],
+    [setPage, syncHistoryUrl],
   )
-
-  const appliedFilters = useMemo<AppliedFilterChip[]>(() => {
-    const chips: AppliedFilterChip[] = []
-    if (repoFilter.trim()) {
-      chips.push({
-        key: 'repo',
-        label: t.events.repo,
-        value: repoFilter.trim(),
-        onRemove: () => {
-          setRepoFilter('')
-          syncHistoryUrl({ repo: '' })
-          setPage(1)
-        },
-      })
-    }
-    if (stateFilter) {
-      const opt = stateOptions.find((o) => o.value === stateFilter)
-      chips.push({
-        key: 'state',
-        label: t.queues.historyColResult,
-        value: opt?.label ?? stateFilter,
-        onRemove: () => {
-          setStateFilter('')
-          syncHistoryUrl({ state: '' })
-          setPage(1)
-        },
-      })
-    }
-    if (categoryFilter) {
-      chips.push({
-        key: 'category',
-        label: t.queues.historyFilterCategory,
-        value: getEjectCategoryMeta(categoryFilter as EjectCategory, locale).label,
-        onRemove: () => {
-          setCategoryFilter('')
-          syncHistoryUrl({ category: '' })
-          setPage(1)
-        },
-      })
-    }
-    return chips
-  }, [categoryFilter, locale, repoFilter, setPage, stateFilter, stateOptions, syncHistoryUrl, t.events.repo, t.queues])
 
   const renderOutcomeBadges = useCallback(
     (item: QueueHistoryItem) => <QueueHistoryOutcomeBadges item={item} locale={locale} />,
@@ -281,10 +255,43 @@ export function QueueHistoryTable({
 
   const columnSettings = useTableColumnSettings('queue-history', columns)
 
+  const rowContextMenu = useMemo(
+    () => ({
+      label: t.contextMenu.rowActions,
+      getActions: (item: QueueHistoryItem) =>
+        buildQueueHistoryContextActions({
+          item,
+          locale,
+          canOperate,
+          retryPending: retryMut.isPending,
+          onInspectDiagnostics: (row) =>
+            setDiagnosticTarget({ repo: row.repo_full_name, pr: row.pr_number, attemptId: row.id }),
+          onCopy: (key, value) => void copy(key, value),
+          onFilterRepo: (repo) => {
+            setRepoFilter(repo)
+            syncHistoryUrl({ repo })
+            setPage(1)
+          },
+          onFilterCategory: (category) => {
+            setCategoryFilter(category)
+            syncHistoryUrl({ category })
+            setPage(1)
+          },
+          onRetry: setRetryTarget,
+          onRevert: setRevertTarget,
+        }),
+    }),
+    [canOperate, copy, locale, retryMut.isPending, setPage, syncHistoryUrl, t.contextMenu.rowActions],
+  )
+
   return (
     <AppListPanel
       toolbar={
-        <AppListFilterToolbar
+        <AppAdaptiveFilterToolbar
+          label={t.queues.tabHistory}
+          fields={filterFields}
+          onFieldChange={(key, value) => applyFilterPatch({ [key]: value })}
+          onCommit={applyFilterPatch}
           searchValue={repoFilter}
           onSearchChange={(val) => {
             setRepoFilter(val)
@@ -292,50 +299,26 @@ export function QueueHistoryTable({
             setPage(1)
           }}
           searchPlaceholder={t.events.filterRepo}
-          filters={
-            <>
-              <AppSelect
-                layout="compact"
-                value={stateFilter}
-                onValueChange={(v) => {
-                  setStateFilter(v)
-                  syncHistoryUrl({ state: v })
-                  setPage(1)
-                }}
-                ariaLabel={t.queues.historyAllStates}
-                options={stateOptions}
-              />
-              <AppSelect
-                layout="compact"
-                value={categoryFilter}
-                onValueChange={(v) => {
-                  setCategoryFilter(v)
-                  syncHistoryUrl({ category: v })
-                  setPage(1)
-                }}
-                ariaLabel={t.queues.historyFilterCategory}
-                options={categoryOptions}
-              />
-            </>
-          }
           trailing={
             <div className="flex items-center gap-1.5">
-              <ExportMenuButton
-                locale={locale}
+              <AppTableExportMenu
+                rows={items}
+                columns={QUEUE_HISTORY_EXPORT_COLUMNS}
+                filename="mergerail-queue-history"
+                label={t.p1.export}
+                csvLabel={t.p1.exportCsv}
+                jsonLabel={t.p1.exportJson}
                 disabled={items.length === 0}
-                onExportCsv={() => exportRows('csv', items)}
-                onExportJson={() => exportRows('json', items)}
+                onExport={() => showToast('success', t.p1.exportedToast.replace('{count}', String(items.length)))}
               />
               <AppTableColumnSettings controller={columnSettings} hideBelow="md" />
             </div>
           }
-          appliedFilters={appliedFilters}
           onResetAll={() => {
             setRepoFilter('')
             setStateFilter('')
             setCategoryFilter('')
-            syncHistoryUrl({ repo: '', state: '', category: '' })
-            setPage(1)
+            updateParams({ repo: null, state: null, category: null, sort_by: null, sort_dir: null, page: null })
           }}
         />
       }
@@ -348,8 +331,10 @@ export function QueueHistoryTable({
           columnSettings={columnSettings}
           rows={items}
           rowKey={getHistoryRowKey}
-          sort={sort ?? undefined}
-          onSortChange={(key, direction) => setSort({ key, direction })}
+          sort={sort}
+          defaultSort={DEFAULT_HISTORY_SORT}
+          onSortModelChange={handleSortModelChange}
+          rowContextMenu={rowContextMenu}
           selection={tableSelection}
           loading={isLoading}
           error={isError ? t.dataTable.errorTitle : undefined}
@@ -390,11 +375,17 @@ export function QueueHistoryTable({
           {
             key: 'bulk-export',
             label: t.p1.bulkExportSelected,
-            onClick: () => exportRows('csv', selectedRows.length > 0 ? selectedRows : items),
+            onClick: () => {
+              const subset = selectedRows.length > 0 ? selectedRows : items
+              if (subset.length === 0) return
+              exportRowsAsCsv(subset, { filename: 'mergerail-queue-history', columns: QUEUE_HISTORY_EXPORT_COLUMNS })
+              showToast('success', t.p1.exportedToast.replace('{count}', String(subset.length)))
+            },
           },
         ]}
       />
 
+      <QueueDiagnosticDialog target={diagnosticTarget} onClose={() => setDiagnosticTarget(null)} />
       <QueueHistoryConfirmDialogs
         locale={locale}
         retryTarget={retryTarget}

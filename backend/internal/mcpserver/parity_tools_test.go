@@ -24,7 +24,7 @@ func newParityToolsAPIServer() *httptest.Server {
 	routes := map[string]http.HandlerFunc{
 		"GET /api/v1/events": parityEventsRouteHandler,
 		"GET /api/v1/audit-logs": func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Query().Get("cursor") != "au_cur" {
+			if r.URL.Query().Get("cursor") != "au_cur" && r.URL.Query().Get("sort_by") != "target" {
 				http.NotFound(w, r)
 				return
 			}
@@ -61,7 +61,11 @@ func newParityToolsAPIServer() *httptest.Server {
 		"GET /api/v1/queues/acme/app": func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(generated.RepoQueueView{RepoFullName: "acme/app"})
 		},
-		"GET /api/v1/queues/history": func(w http.ResponseWriter, _ *http.Request) {
+		"GET /api/v1/queues/history": func(w http.ResponseWriter, r *http.Request) {
+			if sb := r.URL.Query().Get("sort_by"); sb != "" && sb != "duration" {
+				http.NotFound(w, r)
+				return
+			}
 			_ = json.NewEncoder(w).Encode(generated.QueueHistoryResponse{
 				Items: []generated.QueueHistoryItem{{ID: parityTestAuditID, RepoFullName: "acme/app", PrNumber: 7, State: generated.QueueStateMERGED, MergedByQueue: true}},
 				Total: 1,
@@ -115,7 +119,7 @@ func newParityToolsAPIServer() *httptest.Server {
 }
 
 func parityEventsRouteHandler(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Query().Get("cursor") != "ev_cur" {
+	if r.URL.Query().Get("cursor") != "ev_cur" && r.URL.Query().Get("sort_by") != "kind" {
 		http.NotFound(w, r)
 		return
 	}
@@ -227,7 +231,10 @@ func TestMCPServerParityToolsEndToEnd(t *testing.T) {
 		want string
 	}{
 		{"mq_list_events", `{"cursor":"ev_cur","limit":10}`, `"details_json"`},
+		{"mq_list_events", `{"sort_by":"kind","sort_dir":"asc","limit":10}`, `"details_json"`},
 		{"mq_list_audit_logs", `{"cursor":"au_cur","limit":10}`, parityTestAuditID},
+		{"mq_list_audit_logs", `{"sort_by":"target","sort_dir":"desc","limit":10}`, parityTestAuditID},
+		{"mq_list_queue_history", `{"sort_by":"duration","sort_dir":"asc","limit":10}`, parityTestAuditID},
 		{"mq_list_pools", `{}`, `"gpu"`},
 		{"mq_list_runners", `{}`, `"linux-1"`},
 		{"mq_upsert_pool", `{"name":"gpu","max_active":3,"repo_patterns":["acme/*"]}`, `"max_active": 3`},

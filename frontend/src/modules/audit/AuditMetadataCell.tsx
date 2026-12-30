@@ -1,6 +1,5 @@
-import { useId, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
-import { AppCollapsible, AppScrollArea } from '@gewuyou/gkit-ui'
+import { useId, useState } from 'react'
+import { AppCollapsible, AppScrollArea, AppTableExpandButton } from '@gewuyou/gkit-ui'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -29,44 +28,36 @@ export function AuditMetadataCell({ id, summary, metadataJson }: AuditMetadataCe
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const [open, setOpen] = useState(false)
-  const triggerRef = useRef<HTMLButtonElement | null>(null)
   const panelId = `audit-meta-${id}-${useId()}`
   const formatted = parseNonEmptyMetadata(metadataJson)
+  const toggleLabel = open ? t.audit.hideMetadata : t.audit.showMetadata
 
   return (
     <div className="space-y-1.5 min-w-0">
-      <p className="text-sm text-[var(--app-fg)] leading-relaxed break-words">{summary}</p>
-      {formatted && (
-        <div>
-          <button
-            ref={triggerRef}
-            type="button"
-            onClick={() => setOpen((prev) => !prev)}
-            aria-expanded={open}
+      <div className="flex items-start gap-1.5 min-w-0">
+        <p className="text-sm text-[var(--app-fg)] leading-relaxed break-words flex-1 min-w-0 m-0">{summary}</p>
+        {formatted && (
+          <AppTableExpandButton
+            expanded={open}
+            label={toggleLabel}
             aria-controls={panelId}
-            className="inline-flex items-center gap-1 min-h-8 sm:min-h-6 text-xs font-medium text-[var(--app-primary-text)] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] rounded"
+            className="h-6 w-6 shrink-0"
+            onClick={() => setOpen((prev) => !prev)}
+          />
+        )}
+      </div>
+      {formatted && (
+        <AppCollapsible open={open} id={panelId} testId={`audit-meta-collapsible-${id}`} innerClassName="pt-1">
+          <AppScrollArea
+            orientation="both"
+            className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 max-w-full"
+            viewportClassName="max-h-64"
           >
-            {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-            <span>{open ? t.audit.hideMetadata : t.audit.showMetadata}</span>
-          </button>
-          <AppCollapsible
-            open={open}
-            triggerRef={triggerRef}
-            id={panelId}
-            testId={`audit-meta-collapsible-${id}`}
-            innerClassName="pt-1.5"
-          >
-            <AppScrollArea
-              orientation="both"
-              className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 max-w-full"
-              viewportClassName="max-h-64"
-            >
-              <pre className="p-2.5 font-mono text-xs leading-relaxed text-[var(--app-fg-muted)] whitespace-pre-wrap break-all m-0">
-                {formatted}
-              </pre>
-            </AppScrollArea>
-          </AppCollapsible>
-        </div>
+            <pre className="p-2.5 font-mono text-xs leading-relaxed text-[var(--app-fg-muted)] whitespace-pre-wrap break-all m-0">
+              {formatted}
+            </pre>
+          </AppScrollArea>
+        </AppCollapsible>
       )}
     </div>
   )

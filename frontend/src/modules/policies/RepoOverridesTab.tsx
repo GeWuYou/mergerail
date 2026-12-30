@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AppDataTable,
@@ -7,33 +7,43 @@ import {
   AppListFilterToolbar,
   AppListPanel,
   AppTableColumnSettings,
+  AppTableExportMenu,
   Button,
   ConfirmDialog,
   EmptyState,
+  exportRowsAsJson,
+  sortRowsByAccessor,
+  useCopyWithFeedback,
   type AppDataTableSort,
 } from '@gewuyou/gkit-ui'
 import { FolderCog, Plus } from 'lucide-react'
 import { api, type RepoOverride } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
-import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
 import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
-import { exportRowsAsCsv, exportRowsAsJson, sortRowsByAccessor } from '@/lib/tableExport'
 import { splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { EffectivePolicyDrawer } from './EffectivePolicyDrawer'
 import { PolicySimulatorDialog } from './PolicySimulatorDialog'
+import { buildRepoOverrideContextActions, REPO_OVERRIDE_EXPORT_COLUMNS } from './repoOverrideActions'
 import { RepoOverrideDrawer } from './RepoOverrideDrawer'
 import { buildRepoOverrideColumns, RepoOverrideRow, type PendingBulkPauseOverrides } from './RepoOverrideRow'
 import { useRepoOverrideForm } from './useRepoOverrideForm'
+
+const DEFAULT_OVERRIDE_SORT: AppDataTableSort = { key: 'repo', direction: 'asc' }
 
 export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boolean }) {
   const locale = useUIStore((s) => s.locale)
   const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
+  const navigate = useNavigate()
   const qc = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
+  const { copy } = useCopyWithFeedback({
+    onSuccess: () => showToast('success', t.status.copied),
+    onError: () => showToast('error', t.status.clipboardUnavailable),
+  })
   const {
     data: overridesData,
     isLoading,
@@ -45,7 +55,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
   })
   const draft = useRepoOverrideForm()
   const [search, setSearch] = useState('')
-  const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'repo', direction: 'asc' })
+  const [sort, setSort] = useState<AppDataTableSort | null>(DEFAULT_OVERRIDE_SORT)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [selectedKeys, setSelectedKeys] = useState<(string | number)[]>([])
@@ -61,9 +71,9 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
   })
 
   const invalidateAll = () => {
-    void qc.invalidateQueries({ queryKey: ['policy-repos'] })
-    void qc.invalidateQueries({ queryKey: ['queues'] })
-    void qc.invalidateQueries({ queryKey: ['naming-catalog'] })
+    for (const key of ['policy-repos', 'queues', 'naming-catalog']) {
+      void qc.invalidateQueries({ queryKey: [key] })
+    }
   }
 
   const saveOverrideMut = useMutation({
@@ -119,7 +129,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
       repo: (ov) => ov.repo_full_name,
       status: (ov) => (ov.paused ? 1 : 0),
       lanes: (ov) => (ov.lanes?.length ?? 0) + (ov.freeze_windows?.length ?? 0),
-      updated: (ov) => ov.updated_at ?? '',
+      updated: (ov) => ov.updated_at ?? null,
     })
   }, [overrides, search, sort])
 
@@ -184,15 +194,11 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
     return { owner, repo, payload: built.payload }
   }
 
-  function saveCurrentOverride() {
+  function handleSaveOverride(e: React.FormEvent) {
+    e.preventDefault()
     const built = buildValidatedPayload()
     if (!built) return
     saveOverrideMut.mutate({ owner: built.owner, repo: built.repo, ov: built.payload })
-  }
-
-  function handleSaveOverride(e: React.FormEvent) {
-    e.preventDefault()
-    saveCurrentOverride()
   }
 
   function handleSimulateDraft() {
@@ -200,26 +206,6 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
     if (!built) return
     setSimState({ open: true, repo: `${built.owner}/${built.repo}`, draftOverride: built.payload })
   }
-
-  const exportOverrides = useCallback(
-    (format: 'csv' | 'json', subset: readonly RepoOverride[]) => {
-      if (subset.length === 0) return
-      if (format === 'json') {
-        exportRowsAsJson('mergerail-repo-overrides.json', subset)
-      } else {
-        exportRowsAsCsv('mergerail-repo-overrides.csv', subset, [
-          { key: 'repo', header: 'Repository', value: (r) => r.repo_full_name },
-          { key: 'paused', header: 'Paused', value: (r) => r.paused },
-          { key: 'enrollment', header: 'Enrollment', value: (r) => r.enrollment_mode ?? '' },
-          { key: 'merge_method', header: 'Merge Method', value: (r) => r.merge_method ?? '' },
-          { key: 'lanes', header: 'Lanes', value: (r) => r.lanes?.length ?? 0 },
-          { key: 'freezes', header: 'Freeze Windows', value: (r) => r.freeze_windows?.length ?? 0 },
-        ])
-      }
-      showToast('success', t.p1.exportedToast.replace('{count}', String(subset.length)))
-    },
-    [showToast, t.p1.exportedToast],
-  )
 
   const columns = useMemo(
     () =>
@@ -235,6 +221,24 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
 
   const columnSettings = useTableColumnSettings('policy-repo-overrides', columns)
 
+  const rowContextMenu = useMemo(
+    () => ({
+      label: t.contextMenu.rowActions,
+      getActions: (ov: RepoOverride) =>
+        buildRepoOverrideContextActions({
+          override: ov,
+          locale,
+          canWritePolicies,
+          onInspectPolicy: setEffectivePolicyRepo,
+          onNavigateHistory: (repo) => navigate(`/queues?tab=history&repo=${encodeURIComponent(repo)}`),
+          onCopyRepo: (repo) => void copy('repo', repo),
+          onEdit: openEditDrawer,
+          onDelete: setDeleteOvTarget,
+        }),
+    }),
+    [canWritePolicies, copy, locale, navigate, openEditDrawer, t.contextMenu.rowActions],
+  )
+
   return (
     <div className="space-y-4">
       <AppListPanel
@@ -247,13 +251,24 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
             }}
             searchPlaceholder={t.repos.searchPlaceholder}
             countBadge={`${filteredOverrides.length} / ${overrides.length}`}
+            onResetAll={() => {
+              setSearch('')
+              setSort(DEFAULT_OVERRIDE_SORT)
+              setPage(1)
+            }}
             trailing={
               <div className="flex flex-wrap items-center gap-1.5">
-                <ExportMenuButton
-                  locale={locale}
+                <AppTableExportMenu
+                  rows={filteredOverrides}
+                  columns={REPO_OVERRIDE_EXPORT_COLUMNS}
+                  filename="mergerail-repo-overrides"
+                  label={t.p1.export}
+                  csvLabel={t.p1.exportCsv}
+                  jsonLabel={t.p1.exportJson}
                   disabled={filteredOverrides.length === 0}
-                  onExportCsv={() => exportOverrides('csv', filteredOverrides)}
-                  onExportJson={() => exportOverrides('json', filteredOverrides)}
+                  onExport={() =>
+                    showToast('success', t.p1.exportedToast.replace('{count}', String(filteredOverrides.length)))
+                  }
                 />
                 <AppTableColumnSettings controller={columnSettings} hideBelow="md" />
                 {canWritePolicies && (
@@ -272,8 +287,10 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
           columnSettings={columnSettings}
           rows={filteredOverrides}
           rowKey={(ov) => ov.repo_full_name}
-          sort={sort ?? undefined}
-          onSortChange={(key, direction) => setSort({ key, direction })}
+          sort={sort}
+          defaultSort={DEFAULT_OVERRIDE_SORT}
+          onSortModelChange={setSort}
+          rowContextMenu={rowContextMenu}
           selection={
             canWritePolicies
               ? {
@@ -349,7 +366,11 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
           {
             key: 'bulk-export',
             label: t.p1.bulkExportSelected,
-            onClick: () => exportOverrides('json', selectedRows),
+            onClick: () => {
+              if (selectedRows.length === 0) return
+              exportRowsAsJson(selectedRows, { filename: 'mergerail-repo-overrides' })
+              showToast('success', t.p1.exportedToast.replace('{count}', String(selectedRows.length)))
+            },
           },
         ]}
       />

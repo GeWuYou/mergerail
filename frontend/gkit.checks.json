@@ -94,6 +94,16 @@
     "checkDynamicConcat": true
   },
   "i18n": {
+    "additionalCatalogs": [
+      {
+        "label": "runtimeMessages",
+        "localeFiles": [
+          { "locale": "zh-CN", "path": "src/locales/runtime/zh-CN.ts", "exportName": "RUNTIME_MESSAGES_ZH_CN" },
+          { "locale": "en", "path": "src/locales/runtime/en.ts", "exportName": "RUNTIME_MESSAGES_EN" }
+        ],
+        "requireLocaleFiles": true
+      }
+    ],
     "checkPlaceholderParity": true,
     "checkValueLocaleParity": true,
     "checkZhUntranslatedLatin": true,
@@ -153,6 +163,26 @@
         { "label": "webhookOutcomes", "catalogKey": "webhookOutcomes" },
         { "label": "batchIncompatibilityCodes", "catalogKey": "batchIncompatibility" }
       ]
+    }
+  },
+  "datetime": {
+    "centralPaths": ["src/lib/utils.ts"]
+  },
+  "responsive": {},
+  "formValidation": {},
+  "autoLoad": {},
+  "routeTabBudget": {
+    "routeFiles": ["src/app/routeManifest.ts"],
+    "titleKeyProperties": ["navKey"],
+    "keyCategories": {
+      "dashboard": "tab",
+      "queues": "tab",
+      "repos": "tab",
+      "policies": "tab",
+      "events": "tab",
+      "access": "tab",
+      "audit": "tab",
+      "settings": "tab"
     }
   },
   "performanceBudget": {

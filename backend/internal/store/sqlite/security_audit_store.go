@@ -63,89 +63,70 @@ func (s *Store) AppendSecurityAudit(ctx context.Context, entry domain.SecurityAu
 	return err
 }
 
-// ListSecurityAudits returns paginated security/admin audit records matching filter in reverse chronological order.
-func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAuditFilter) ([]domain.SecurityAuditLog, int, error) {
-	var conds []string
-	var args []any
+const securityAuditsSelectCols = `
+	id, category, action, result,
+	actor_type, actor_id, actor_name,
+	target_type, target_id,
+	ip_address, request_id,
+	summary, summary_key, summary_params_json, metadata_json, created_at`
 
-	if cat := strings.TrimSpace(filter.Category); cat != "" {
-		conds = append(conds, "category = ?")
-		args = append(args, cat)
-	}
-	if act := strings.TrimSpace(filter.Action); act != "" {
-		conds = append(conds, "action = ?")
-		args = append(args, act)
-	}
-	if res := strings.TrimSpace(filter.Result); res != "" {
-		conds = append(conds, "result = ?")
-		args = append(args, res)
-	}
-	if actor := strings.TrimSpace(filter.Actor); actor != "" {
-		conds = append(conds, "actor_name COLLATE NOCASE = ?")
-		args = append(args, actor)
-	}
-	if targetType := strings.TrimSpace(filter.TargetType); targetType != "" {
-		conds = append(conds, "target_type = ?")
-		args = append(args, targetType)
-	}
-	if targetID := strings.TrimSpace(filter.TargetID); targetID != "" {
-		conds = append(conds, "target_id = ?")
-		args = append(args, targetID)
-	}
-	if q := strings.TrimSpace(filter.Query); q != "" {
-		conds = append(conds, "(instr(lower(summary), lower(?)) > 0 OR instr(lower(actor_name), lower(?)) > 0 OR instr(lower(target_id), lower(?)) > 0 OR instr(lower(action), lower(?)) > 0 OR instr(lower(request_id), lower(?)) > 0 OR instr(lower(ip_address), lower(?)) > 0)")
-		args = append(args, q, q, q, q, q, q)
-	}
+const securityAuditsWhereSQL = `
+	WHERE (? = '' OR category = ?)
+	  AND (? = '' OR action = ?)
+	  AND (? = '' OR result = ?)
+	  AND (? = '' OR actor_name COLLATE NOCASE = ?)
+	  AND (? = '' OR target_type = ?)
+	  AND (? = '' OR target_id = ?)
+	  AND (? = '' OR (
+	        instr(lower(summary), lower(?)) > 0
+	        OR instr(lower(actor_name), lower(?)) > 0
+	        OR instr(lower(target_id), lower(?)) > 0
+	        OR instr(lower(action), lower(?)) > 0
+	        OR instr(lower(request_id), lower(?)) > 0
+	        OR instr(lower(ip_address), lower(?)) > 0
+	  ))
+	  AND (? = '' OR created_at >= ?)
+	  AND (? = '' OR created_at <= ?)`
+
+func securityAuditFilterArgs(filter domain.SecurityAuditFilter) []any {
+	cat := strings.TrimSpace(filter.Category)
+	act := strings.TrimSpace(filter.Action)
+	res := strings.TrimSpace(filter.Result)
+	actor := strings.TrimSpace(filter.Actor)
+	targetType := strings.TrimSpace(filter.TargetType)
+	targetID := strings.TrimSpace(filter.TargetID)
+	q := strings.TrimSpace(filter.Query)
+	sinceStr := ""
 	if filter.Since != nil && !filter.Since.IsZero() {
-		conds = append(conds, "created_at >= ?")
-		args = append(args, formatTime(filter.Since.UTC()))
+		sinceStr = formatTime(filter.Since.UTC())
 	}
+	untilStr := ""
 	if filter.Until != nil && !filter.Until.IsZero() {
-		conds = append(conds, "created_at <= ?")
-		args = append(args, formatTime(filter.Until.UTC()))
+		untilStr = formatTime(filter.Until.UTC())
 	}
+	return []any{
+		cat, cat,
+		act, act,
+		res, res,
+		actor, actor,
+		targetType, targetType,
+		targetID, targetID,
+		q, q, q, q, q, q, q,
+		sinceStr, sinceStr,
+		untilStr, untilStr,
+	}
+}
 
-	where := ""
-	if len(conds) > 0 {
-		where = "WHERE " + strings.Join(conds, " AND ")
-	}
+// ListSecurityAudits returns paginated security/admin audit records matching filter with optional allowlisted sorting.
+func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAuditFilter) ([]domain.SecurityAuditLog, int, error) {
+	args := securityAuditFilterArgs(filter)
 
 	var total int
-	if err := s.readDB.QueryRowContext(ctx, `SELECT COUNT(1) FROM security_audit_logs `+where, args...).Scan(&total); err != nil {
+	if err := s.readDB.QueryRowContext(ctx, `SELECT COUNT(1) FROM security_audit_logs `+securityAuditsWhereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
-	fetchLimit := normalizePageLimit(filter.Limit, 50, 200, filter.FetchExtra)
-	var rows *sql.Rows
-	var err error
-	if filter.CursorCreatedAt != "" && filter.CursorID != "" {
-		cursorTS := normalizeCursorTime(filter.CursorCreatedAt)
-		pageConds := append(append([]string(nil), conds...), "(created_at < ? OR (created_at = ? AND id < ?))")
-		pageArgs := append(append([]any(nil), args...), cursorTS, cursorTS, filter.CursorID, fetchLimit)
-		//nolint:gosec // G202: WHERE clause composed strictly from static parameterized predicates
-		rows, err = s.readDB.QueryContext(ctx, `
-			SELECT
-				id, category, action, result,
-				actor_type, actor_id, actor_name,
-				target_type, target_id,
-				ip_address, request_id,
-				summary, summary_key, summary_params_json, metadata_json, created_at
-			FROM security_audit_logs WHERE `+strings.Join(pageConds, " AND ")+`
-			ORDER BY created_at DESC, id DESC
-			LIMIT ?`, pageArgs...)
-	} else {
-		queryArgs := append(append([]any{}, args...), fetchLimit, max(filter.Offset, 0))
-		rows, err = s.readDB.QueryContext(ctx, `
-			SELECT
-				id, category, action, result,
-				actor_type, actor_id, actor_name,
-				target_type, target_id,
-				ip_address, request_id,
-				summary, summary_key, summary_params_json, metadata_json, created_at
-			FROM security_audit_logs `+where+`
-			ORDER BY created_at DESC, id DESC
-			LIMIT ? OFFSET ?`, queryArgs...)
-	}
+	rows, err := s.querySecurityAuditsPage(ctx, args, filter)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -153,6 +134,54 @@ func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAu
 
 	items, err := scanSecurityAudits(rows)
 	return items, total, err
+}
+
+func (s *Store) querySecurityAuditsPage(ctx context.Context, baseArgs []any, filter domain.SecurityAuditFilter) (*sql.Rows, error) {
+	fetchLimit := normalizePageLimit(filter.Limit, 50, 200, filter.FetchExtra)
+	sortKey := domain.SecurityAuditSortKey(filter.SortBy, filter.SortDir)
+	if filter.CursorCreatedAt != "" && filter.CursorID != "" && sortKey == "time:desc" {
+		cursorTS := normalizeCursorTime(filter.CursorCreatedAt)
+		pageArgs := append(append([]any(nil), baseArgs...), cursorTS, cursorTS, filter.CursorID, fetchLimit)
+		return s.readDB.QueryContext(ctx, `
+			SELECT `+securityAuditsSelectCols+`
+			FROM security_audit_logs `+securityAuditsWhereSQL+`
+			  AND (created_at < ? OR (created_at = ? AND id < ?))
+			ORDER BY created_at DESC, id DESC
+			LIMIT ?`, pageArgs...)
+	}
+
+	orderBy := "created_at DESC, id DESC"
+	switch sortKey {
+	case "time:asc":
+		orderBy = "created_at ASC, id DESC"
+	case "category:asc":
+		orderBy = "lower(category) ASC, id DESC"
+	case "category:desc":
+		orderBy = "lower(category) DESC, id DESC"
+	case "action:asc":
+		orderBy = "lower(action) ASC, id DESC"
+	case "action:desc":
+		orderBy = "lower(action) DESC, id DESC"
+	case "outcome:asc":
+		orderBy = "lower(result) ASC, id DESC"
+	case "outcome:desc":
+		orderBy = "lower(result) DESC, id DESC"
+	case "actor:asc":
+		orderBy = "lower(COALESCE(NULLIF(actor_name, ''), actor_type)) ASC, id DESC"
+	case "actor:desc":
+		orderBy = "lower(COALESCE(NULLIF(actor_name, ''), actor_type)) DESC, id DESC"
+	case "target:asc":
+		orderBy = "lower(target_type) ASC, lower(target_id) ASC, id DESC"
+	case "target:desc":
+		orderBy = "lower(target_type) DESC, lower(target_id) DESC, id DESC"
+	}
+	queryArgs := append(append([]any(nil), baseArgs...), fetchLimit, max(filter.Offset, 0))
+	//nolint:gosec // G202: ORDER BY selected strictly from static allowlist switch
+	return s.readDB.QueryContext(ctx, `
+		SELECT `+securityAuditsSelectCols+`
+		FROM security_audit_logs `+securityAuditsWhereSQL+`
+		ORDER BY `+orderBy+`
+		LIMIT ? OFFSET ?`, queryArgs...)
 }
 
 func scanSecurityAudits(rows *sql.Rows) ([]domain.SecurityAuditLog, error) {

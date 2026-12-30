@@ -4,22 +4,24 @@ import { Download, UserCheck, UserPlus, Users, UserX } from 'lucide-react'
 import { api, type UserProfile } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import {
+  AppAdaptiveFilterToolbar,
   AppDataTable,
-  type AppDataTableSort,
   AppFloatingBatchBar,
-  type AppliedFilterChip,
-  AppListFilterToolbar,
   AppListPanel,
-  AppSelect,
   AppTableColumnSettings,
+  AppTableExportMenu,
   Button,
-  type DataTableRowKey,
   EmptyState,
+  exportRowsAsCsv,
+  sortRowsByAccessor,
+  useDebouncedValue,
+  type AdaptiveFilterField,
+  type AdaptiveFilterValue,
+  type AppDataTableSort,
+  type DataTableRowKey,
 } from '@gewuyou/gkit-ui'
-import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
 import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
-import { sortRowsByAccessor } from '@/lib/tableExport'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { AccessUserCreateDialog } from './AccessUserCreateDialog'
@@ -28,7 +30,7 @@ import {
   AccessUserConfirmDialogs,
   AccessUserMobileCard,
   buildAccessUserColumns,
-  exportUsersRows,
+  USERS_EXPORT_COLUMNS,
   type PendingBulkUserStatus,
   type PendingUserChange,
 } from './AccessUsersParts'
@@ -50,6 +52,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
   const qc = useQueryClient()
 
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search, 200)
   const [roleFilter, setRoleFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [sort, setSort] = useState<AppDataTableSort | null>(null)
@@ -92,9 +95,9 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
     onSuccess: () => {
       setPendingChange(null)
       showToast('success', t.access.userUpdated)
-      void qc.invalidateQueries({ queryKey: ['access-users'] })
-      void qc.invalidateQueries({ queryKey: ['roles'] })
-      void qc.invalidateQueries({ queryKey: ['auth'] })
+      for (const key of ['access-users', 'roles', 'auth']) {
+        void qc.invalidateQueries({ queryKey: [key] })
+      }
     },
     onError: (e: Error) => {
       setPendingChange(null)
@@ -151,7 +154,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
   }, [roles, t.access, users])
 
   const filteredUsers = useMemo(() => {
-    const q = search.trim().toLowerCase()
+    const q = debouncedSearch.trim().toLowerCase()
     return users.filter((u) => {
       if (roleFilter && u.role !== roleFilter) return false
       if (statusFilter === 'enabled' && u.disabled) return false
@@ -159,7 +162,7 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
       if (!q) return true
       return u.username.toLowerCase().includes(q) || (u.display_name || '').toLowerCase().includes(q)
     })
-  }, [roleFilter, search, statusFilter, users])
+  }, [debouncedSearch, roleFilter, statusFilter, users])
 
   const sortedUsers = useMemo(
     () =>
@@ -168,54 +171,42 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
         source: (u) => u.source,
         role: (u) => u.role,
         status: (u) => (u.disabled ? 1 : 0),
-        last_login: (u) => (u.last_login_at ? Date.parse(u.last_login_at) : 0),
+        last_login: (u) => (u.last_login_at ? Date.parse(u.last_login_at) : null),
       }),
     [filteredUsers, sort],
   )
 
-  const handleExport = (format: 'csv' | 'json', rows: readonly UserProfile[]) => {
-    exportUsersRows(format, rows)
-    showToast('success', t.p1.exportedToast.replace('{count}', String(rows.length)))
-  }
-
-  const appliedFilters = useMemo<AppliedFilterChip[]>(() => {
-    const chips: AppliedFilterChip[] = []
-    if (search.trim()) {
-      chips.push({
-        key: 'search',
-        label: t.access.colUser,
-        value: search.trim(),
-        onRemove: () => {
-          setSearch('')
-          setPage(1)
-        },
-      })
-    }
-    if (roleFilter) {
-      const opt = roleOptions.find((o) => o.value === roleFilter)
-      chips.push({
+  const filterFields = useMemo<AdaptiveFilterField[]>(
+    () => [
+      {
         key: 'role',
         label: t.access.colRole,
-        value: opt?.label ?? roleFilter,
-        onRemove: () => {
-          setRoleFilter('')
-          setPage(1)
-        },
-      })
-    }
-    if (statusFilter) {
-      chips.push({
+        control: 'select',
+        value: roleFilter,
+        defaultValue: '',
+        options: [{ value: '', label: t.access.filterRoleAll }, ...roleOptions],
+      },
+      {
         key: 'status',
         label: t.access.colStatus,
-        value: statusFilter === 'disabled' ? t.access.disabled : t.access.enabled,
-        onRemove: () => {
-          setStatusFilter('')
-          setPage(1)
-        },
-      })
-    }
-    return chips
-  }, [roleFilter, roleOptions, search, statusFilter, t.access])
+        control: 'select',
+        value: statusFilter,
+        defaultValue: '',
+        options: [
+          { value: '', label: t.access.filterStatusAll },
+          { value: 'enabled', label: t.access.enabled },
+          { value: 'disabled', label: t.access.disabled },
+        ],
+      },
+    ],
+    [roleFilter, roleOptions, statusFilter, t.access],
+  )
+
+  const applyFilterPatch = useCallback((changes: Readonly<Record<string, AdaptiveFilterValue>>) => {
+    if ('role' in changes) setRoleFilter(typeof changes.role === 'string' ? changes.role : '')
+    if ('status' in changes) setStatusFilter(typeof changes.status === 'string' ? changes.status : '')
+    setPage(1)
+  }, [])
 
   const columns = useMemo(
     () =>
@@ -244,49 +235,30 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
 
       <AppListPanel
         toolbar={
-          <AppListFilterToolbar
+          <AppAdaptiveFilterToolbar
+            label={t.access.tabUsers}
+            fields={filterFields}
+            onFieldChange={(key, value) => applyFilterPatch({ [key]: value })}
+            onCommit={applyFilterPatch}
             searchValue={search}
             onSearchChange={(val) => {
               setSearch(val)
               setPage(1)
             }}
             searchPlaceholder={t.access.searchUsersPlaceholder}
-            filters={
-              <>
-                <AppSelect
-                  layout="compact"
-                  value={roleFilter}
-                  onValueChange={(v) => {
-                    setRoleFilter(v)
-                    setPage(1)
-                  }}
-                  ariaLabel={t.access.colRole}
-                  options={[{ value: '', label: t.access.filterRoleAll }, ...roleOptions]}
-                />
-                <AppSelect
-                  layout="compact"
-                  value={statusFilter}
-                  onValueChange={(v) => {
-                    setStatusFilter(v)
-                    setPage(1)
-                  }}
-                  ariaLabel={t.access.colStatus}
-                  options={[
-                    { value: '', label: t.access.filterStatusAll },
-                    { value: 'enabled', label: t.access.enabled },
-                    { value: 'disabled', label: t.access.disabled },
-                  ]}
-                />
-              </>
-            }
-            countBadge={`${sortedUsers.length} / ${users.length}`}
             trailing={
               <div className="flex flex-wrap items-center gap-1.5">
-                <ExportMenuButton
-                  locale={locale}
+                <AppTableExportMenu
+                  rows={sortedUsers}
+                  columns={USERS_EXPORT_COLUMNS}
+                  filename="mergerail-users"
+                  label={t.p1.export}
+                  csvLabel={t.p1.exportCsv}
+                  jsonLabel={t.p1.exportJson}
                   disabled={sortedUsers.length === 0}
-                  onExportCsv={() => handleExport('csv', sortedUsers)}
-                  onExportJson={() => handleExport('json', sortedUsers)}
+                  onExport={() =>
+                    showToast('success', t.p1.exportedToast.replace('{count}', String(sortedUsers.length)))
+                  }
                 />
                 <AppTableColumnSettings controller={columnSettings} hideBelow="md" />
                 <Button type="button" size="sm" data-testid="create-user-btn" onClick={() => setCreateOpen(true)}>
@@ -295,11 +267,11 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
                 </Button>
               </div>
             }
-            appliedFilters={appliedFilters}
             onResetAll={() => {
               setSearch('')
               setRoleFilter('')
               setStatusFilter('')
+              setSort(null)
               setPage(1)
             }}
           />
@@ -310,8 +282,9 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
           columnSettings={columnSettings}
           rows={sortedUsers}
           rowKey={getUserRowKey}
-          sort={sort ?? undefined}
-          onSortChange={(key, direction) => setSort({ key, direction })}
+          sort={sort}
+          defaultSort={null}
+          onSortModelChange={setSort}
           selection={tableSelection}
           loading={isLoading && users.length === 0}
           error={isError ? t.status.loadFailed : undefined}
@@ -370,7 +343,11 @@ export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUse
             key: 'export',
             label: t.p1.exportCsv,
             icon: <Download className="h-3.5 w-3.5" />,
-            onClick: () => handleExport('csv', selectedRows),
+            onClick: () => {
+              if (selectedRows.length === 0) return
+              exportRowsAsCsv(selectedRows, { filename: 'mergerail-users', columns: USERS_EXPORT_COLUMNS })
+              showToast('success', t.p1.exportedToast.replace('{count}', String(selectedRows.length)))
+            },
           },
         ]}
         onClear={clearSelection}

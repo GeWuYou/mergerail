@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/store"
 )
 
 type recordedSQL struct {
@@ -229,5 +230,55 @@ func TestPostgresStoreParityTokenAndWebhookDeliveries(t *testing.T) {
 	drv.onExec = func(string, []driver.NamedValue) (int64, error) { return 0, nil }
 	if err := st.MarkWebhookDeliveryReplayed(ctx, 999, "alice", time.Now().UTC()); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound when no webhook row updated, got %v", err)
+	}
+}
+
+func TestPostgresSortingAndListUsersOrderSQL(t *testing.T) {
+	ctx := context.Background()
+	drv := &fakePGDriver{
+		onQuery: func(query string, _ []driver.NamedValue) ([]string, [][]driver.Value, error) {
+			if strings.Contains(query, "SELECT COUNT(1)") {
+				return []string{"count"}, [][]driver.Value{{int64(0)}}, nil
+			}
+			return []string{"id"}, nil, nil
+		},
+	}
+	st := &Store{db: sql.OpenDB(drv)}
+	defer func() { _ = st.Close() }()
+
+	if _, _, err := st.ListEvents(ctx, store.EventFilter{SortBy: "actor", SortDir: "asc", Limit: 10}); err != nil {
+		t.Fatalf("ListEvents: %v", err)
+	}
+	if _, _, err := st.ListSecurityAudits(ctx, domain.SecurityAuditFilter{SortBy: "outcome", SortDir: "asc", Limit: 10}); err != nil {
+		t.Fatalf("ListSecurityAudits: %v", err)
+	}
+	if _, _, err := st.ListTerminalQueueItems(ctx, store.HistoryFilter{SortBy: "duration", SortDir: "asc", Limit: 10}); err != nil {
+		t.Fatalf("ListTerminalQueueItems(duration asc): %v", err)
+	}
+	if _, _, err := st.ListTerminalQueueItems(ctx, store.HistoryFilter{SortBy: "duration", SortDir: "desc", Limit: 10}); err != nil {
+		t.Fatalf("ListTerminalQueueItems(duration desc): %v", err)
+	}
+	if _, err := st.ListUsers(ctx); err != nil {
+		t.Fatalf("ListUsers: %v", err)
+	}
+
+	wants := []string{
+		"ORDER BY lower(actor) ASC, id DESC",
+		"ORDER BY lower(result) ASC, id DESC",
+		"ASC NULLS LAST, id DESC",
+		"DESC NULLS LAST, id DESC",
+		"FROM users ORDER BY username ASC, id ASC",
+	}
+	for _, want := range wants {
+		found := false
+		for _, q := range drv.queries {
+			if strings.Contains(q.query, want) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("expected Postgres query containing %q, queries=%+v", want, drv.queries)
+		}
 	}
 }

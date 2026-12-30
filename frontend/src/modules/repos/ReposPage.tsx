@@ -7,20 +7,23 @@ import {
   AppFloatingBatchBar,
   AppListPanel,
   AppTableColumnSettings,
+  AppTableExportMenu,
   Button,
   Card,
   EmptyState,
+  exportRowsAsCsv,
   PageHeader,
+  sortRowsByAccessor,
   Tooltip,
+  useCopyWithFeedback,
+  useDebouncedValue,
   type AppDataTableSort,
 } from '@gewuyou/gkit-ui'
 import { ClipboardCheck, FolderGit2, Link2, RefreshCw } from 'lucide-react'
 import { api, type RepoDiagnostic } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
-import { ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
 import { reportSettledBulkResult, runSettledBulk } from '@/lib/bulkActions'
-import { sortRowsByAccessor, useDebouncedValue } from '@/lib/tableExport'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn, formatDateTime, splitRepoPath } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -28,14 +31,16 @@ import { useUIStore } from '@/stores/uiStore'
 import {
   buildRepoPoolFilterFields,
   createRepoColumns,
-  exportRepoDiagnostics,
   filterAndCountRepos,
   isRepoUnprotected,
+  REPO_DIAGNOSTICS_EXPORT_COLUMNS,
 } from './repoColumns'
 import { RepoMobileCard, RepoSummaryCards } from './RepoDiagnosticsWidgets'
+import { buildRepoRowActions, type RepoRowActionDeps } from './repoRowActions'
 import { ReposPageDialogs, type PendingBulkRepoAction } from './ReposPageDialogs'
 
 type RepoStatusFilter = 'all' | 'managed' | 'unprotected' | 'batch_pending'
+const DEFAULT_REPO_SORT: AppDataTableSort = { key: 'repo', direction: 'asc' }
 
 export function ReposPage() {
   const locale = useUIStore((s) => s.locale)
@@ -53,7 +58,7 @@ export function ReposPage() {
   const debouncedQuery = useDebouncedValue(queryInput, 200)
   const statusFilter = (searchParams.get('status') as RepoStatusFilter) || 'all'
   const poolFilter = searchParams.get('pool') ?? ''
-  const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'repo', direction: 'asc' })
+  const [sort, setSort] = useState<AppDataTableSort | null>(DEFAULT_REPO_SORT)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [selectedKeys, setSelectedKeys] = useState<(string | number)[]>([])
@@ -65,6 +70,11 @@ export function ReposPage() {
   const [effectivePolicyTarget, setEffectivePolicyTarget] = useState<string | null>(null)
   const [recentlyLinked, setRecentlyLinked] = useState<string | null>(null)
   const onboardingTrigger = useRef<HTMLButtonElement | null>(null)
+
+  const { copy } = useCopyWithFeedback({
+    onSuccess: () => showToast('success', t.status.copied),
+    onError: () => showToast('error', t.status.clipboardUnavailable),
+  })
 
   useEffect(() => setQueryInput(urlQuery), [urlQuery])
 
@@ -160,10 +170,9 @@ export function ReposPage() {
       setUnlinkTarget(null)
       if (recentlyLinked?.toLowerCase() === fullName.toLowerCase()) setRecentlyLinked(null)
       refreshRepoData(fullName)
-      void qc.invalidateQueries({ queryKey: ['repos-available'] })
-      void qc.invalidateQueries({ queryKey: ['queues'] })
-      void qc.invalidateQueries({ queryKey: ['overview'] })
-      void qc.invalidateQueries({ queryKey: ['policy-global'] })
+      for (const key of ['repos-available', 'queues', 'overview', 'policy-global']) {
+        void qc.invalidateQueries({ queryKey: [key] })
+      }
     },
     onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
@@ -182,7 +191,7 @@ export function ReposPage() {
         repo: (r) => r.full_name,
         enrollment: (r) => (r.managed ? 1 : 0),
         branch: (r) => r.default_branch,
-        pool: (r) => r.pool_name ?? '',
+        pool: (r) => r.pool_name ?? null,
         protection: (r) => (isRepoUnprotected(r) ? 0 : 1),
         approvals: (r) => r.required_approvals ?? 0,
       }),
@@ -199,39 +208,40 @@ export function ReposPage() {
   )
   const managedCount = repos.filter((r) => r.managed).length
   const healthyCount = repos.filter((r) => !isRepoUnprotected(r)).length
-  const openOnboarding = useCallback((fullName: string, trigger: HTMLButtonElement) => {
-    onboardingTrigger.current = trigger
+  const openOnboarding = useCallback((fullName: string, trigger?: HTMLButtonElement | null) => {
+    onboardingTrigger.current = trigger ?? null
     setOnboardingTarget(fullName)
   }, [])
-  const exportRepos = useCallback(
-    (format: 'csv' | 'json', subset: readonly RepoDiagnostic[]) => {
-      if (subset.length === 0) return
-      exportRepoDiagnostics(format, subset)
-      showToast('success', t.p1.exportedToast.replace('{count}', String(subset.length)))
-    },
-    [showToast, t.p1.exportedToast],
+
+  const actionDeps = useMemo<RepoRowActionDeps>(
+    () => ({
+      locale,
+      canWriteRepos,
+      canLinkRepos,
+      canReadPolicies,
+      syncPending: syncMut.isPending,
+      enableBatchPending: enableBatchMut.isPending,
+      onOpenOnboarding: openOnboarding,
+      onInspectPolicy: setEffectivePolicyTarget,
+      onNavigateHistory: (fullName) => navigate(`/queues?tab=history&repo=${encodeURIComponent(fullName)}`),
+      onNavigateEvents: (fullName) => navigate(`/events?repo=${encodeURIComponent(fullName)}`),
+      onCopyRepo: (fullName) => void copy('repo', fullName),
+      onSyncLabels: (fullName) => syncMut.mutate(fullName),
+      onEnableBatch: (fullName) => enableBatchMut.mutate(fullName),
+      onUnlink: setUnlinkTarget,
+    }),
+    [canLinkRepos, canReadPolicies, canWriteRepos, copy, enableBatchMut, locale, navigate, openOnboarding, syncMut],
   )
 
-  const columns = useMemo(
-    () =>
-      createRepoColumns({
-        locale,
-        canWriteRepos,
-        canLinkRepos,
-        canReadPolicies,
-        syncPending: syncMut.isPending,
-        enableBatchPending: enableBatchMut.isPending,
-        onOpenOnboarding: openOnboarding,
-        onInspectPolicy: setEffectivePolicyTarget,
-        onNavigateEvents: (fullName) => navigate(`/events?repo=${encodeURIComponent(fullName)}`),
-        onSyncLabels: (fullName) => syncMut.mutate(fullName),
-        onEnableBatch: (fullName) => enableBatchMut.mutate(fullName),
-        onUnlink: setUnlinkTarget,
-      }),
-    [canLinkRepos, canReadPolicies, canWriteRepos, enableBatchMut, locale, navigate, openOnboarding, syncMut],
-  )
-
+  const columns = useMemo(() => createRepoColumns(actionDeps), [actionDeps])
   const columnSettings = useTableColumnSettings('repos', columns)
+  const rowContextMenu = useMemo(
+    () => ({
+      label: t.contextMenu.rowActions,
+      getActions: (r: RepoDiagnostic) => buildRepoRowActions(r, actionDeps),
+    }),
+    [actionDeps, t.contextMenu.rowActions],
+  )
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -312,17 +322,22 @@ export function ReposPage() {
             quickFilterAriaLabel={t.repos.filterLabel}
             trailing={
               <div className="flex items-center gap-1.5">
-                <ExportMenuButton
-                  locale={locale}
+                <AppTableExportMenu
+                  rows={filtered}
+                  columns={REPO_DIAGNOSTICS_EXPORT_COLUMNS}
+                  filename="mergerail-repos"
+                  label={t.p1.export}
+                  csvLabel={t.p1.exportCsv}
+                  jsonLabel={t.p1.exportJson}
                   disabled={filtered.length === 0}
-                  onExportCsv={() => exportRepos('csv', filtered)}
-                  onExportJson={() => exportRepos('json', filtered)}
+                  onExport={() => showToast('success', t.p1.exportedToast.replace('{count}', String(filtered.length)))}
                 />
                 <AppTableColumnSettings controller={columnSettings} hideBelow="md" />
               </div>
             }
             onResetAll={() => {
               setQueryInput('')
+              setSort(DEFAULT_REPO_SORT)
               updateFilterParams({ q: null, pool: null, status: null })
             }}
           />
@@ -334,8 +349,10 @@ export function ReposPage() {
             columnSettings={columnSettings}
             rows={filtered}
             rowKey={(r) => r.full_name}
-            sort={sort ?? undefined}
-            onSortChange={(key, direction) => setSort({ key, direction })}
+            sort={sort}
+            defaultSort={DEFAULT_REPO_SORT}
+            onSortModelChange={setSort}
+            rowContextMenu={rowContextMenu}
             selection={{
               selectedKeys,
               onSelectionChange: setSelectedKeys,
@@ -348,23 +365,7 @@ export function ReposPage() {
             empty={<EmptyState icon={FolderGit2} title={t.repos.empty} />}
             responsiveBreakpoint="md"
             mobileCardsTestId="repos-mobile-cards"
-            renderMobileCard={(r) => (
-              <RepoMobileCard
-                repo={r}
-                locale={locale}
-                canWriteRepos={canWriteRepos}
-                canLinkRepos={canLinkRepos}
-                canReadPolicies={canReadPolicies}
-                syncPending={syncMut.isPending}
-                enableBatchPending={enableBatchMut.isPending}
-                onOpenOnboarding={openOnboarding}
-                onInspectPolicy={setEffectivePolicyTarget}
-                onNavigateEvents={(fullName) => navigate(`/events?repo=${encodeURIComponent(fullName)}`)}
-                onSyncLabels={(fullName) => syncMut.mutate(fullName)}
-                onEnableBatch={(fullName) => enableBatchMut.mutate(fullName)}
-                onUnlink={setUnlinkTarget}
-              />
-            )}
+            renderMobileCard={(r) => <RepoMobileCard repo={r} actionDeps={actionDeps} />}
             pagination={{
               mode: 'client',
               page,
@@ -410,7 +411,11 @@ export function ReposPage() {
           {
             key: 'bulk-export',
             label: t.p1.bulkExportSelected,
-            onClick: () => exportRepos('csv', selectedRows),
+            onClick: () => {
+              if (selectedRows.length === 0) return
+              exportRowsAsCsv(selectedRows, { filename: 'mergerail-repos', columns: REPO_DIAGNOSTICS_EXPORT_COLUMNS })
+              showToast('success', t.p1.exportedToast.replace('{count}', String(selectedRows.length)))
+            },
           },
         ]}
       />

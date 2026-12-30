@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createAppearanceController, createToastChannel, type ToastKind } from '@gewuyou/gkit-ui'
+import type { DisplayTimezonePreference } from '@gewuyou/gkit-ui/format'
 import type { RealtimeConnectionStatus } from '@gewuyou/gkit-ui/realtime'
 import type { ResolvedTheme, ThemePreference } from '@gewuyou/gkit-ui/theme'
 import { isLocaleLoaded, loadLocaleMessages, type Locale } from '@/locales'
@@ -19,6 +20,7 @@ export interface UIState {
   resolvedTheme: ResolvedTheme
   accent: AccentPreset
   locale: Locale
+  displayTimezone: DisplayTimezonePreference
   sidebarCollapsed: boolean
   pageTabsEnabled: boolean
   updateModalOpen: boolean
@@ -35,6 +37,7 @@ export interface UIState {
   setAccent: (accent: AccentPreset) => void
   setLocale: (locale: Locale) => void
   toggleLocale: () => void
+  setDisplayTimezone: (timezone: DisplayTimezonePreference) => void
   setSidebarCollapsed: (collapsed: boolean) => void
   toggleSidebar: () => void
   setPageTabsEnabled: (enabled: boolean) => void
@@ -107,6 +110,7 @@ const appearanceController = createAppearanceController<AccentPreset>({
   defaultPageTabsEnabled: true,
   defaultSidebarCollapsed: false,
   defaultLocale: 'en',
+  defaultDisplayTimezone: 'auto',
   faviconHref: (resolved, accent) => `/favicons/${resolved}-${accent}.svg`,
   faviconLinkId: 'app-favicon',
 })
@@ -118,6 +122,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   resolvedTheme: initSnap.resolvedTheme,
   accent: initSnap.accent,
   locale: normalizeLocale(initSnap.locale),
+  displayTimezone: initSnap.displayTimezone,
   sidebarCollapsed: initSnap.sidebarCollapsed,
   pageTabsEnabled: initSnap.pageTabsEnabled,
   updateModalOpen: false,
@@ -161,6 +166,11 @@ export const useUIStore = create<UIState>((set, get) => ({
     const idx = LOCALE_ORDER.indexOf(get().locale)
     const next = LOCALE_ORDER[(idx + 1) % LOCALE_ORDER.length]
     get().setLocale(next)
+  },
+  setDisplayTimezone: (timezone) => {
+    if (appearanceController.setDisplayTimezone(timezone)) {
+      set({ displayTimezone: appearanceController.getSnapshot().displayTimezone })
+    }
   },
   setSidebarCollapsed: (collapsed) => {
     appearanceController.setSidebarCollapsed(collapsed)
@@ -215,6 +225,7 @@ appearanceController.subscribe(() => {
     theme: snap.theme,
     resolvedTheme: snap.resolvedTheme,
     accent: snap.accent,
+    displayTimezone: snap.displayTimezone,
     sidebarCollapsed: snap.sidebarCollapsed,
     pageTabsEnabled: snap.pageTabsEnabled,
   }

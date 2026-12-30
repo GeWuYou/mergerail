@@ -1,5 +1,8 @@
 import { useMemo } from 'react'
+import { AppSegmentedControl, Button, Input } from '@gewuyou/gkit-ui'
 import { AppSavedViewsBar, useSavedViews, type BuiltInSavedView, type SavedViewRecord } from '@gewuyou/gkit-ui/data'
+import { GitBranch, Search, X } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import {
@@ -141,5 +144,78 @@ export function QueueSavedViewsBar({
       saveLabel={sv.saveCurrent}
       savePlaceholder={sv.savePlaceholder}
     />
+  )
+}
+
+export function LiveQueueFilterBar({
+  locale,
+  query,
+  onQueryChange,
+  showDag,
+  onToggleDag,
+  statusFilter,
+  onStatusFilterChange,
+  statusCounts,
+}: {
+  locale: Locale
+  query: string
+  onQueryChange: (val: string) => void
+  showDag: boolean
+  onToggleDag: () => void
+  statusFilter: QueueStatusFilter
+  onStatusFilterChange: (next: QueueStatusFilter) => void
+  statusCounts: { all: number; active: number; paused: number }
+}) {
+  const t = getMessages(locale)
+  const statusFilterOptions: { value: QueueStatusFilter; label: string }[] = [
+    { value: 'all', label: t.queues.filterAll.replace('{count}', String(statusCounts.all)) },
+    { value: 'active', label: t.queues.filterActive.replace('{count}', String(statusCounts.active)) },
+    { value: 'paused', label: t.queues.filterPaused.replace('{count}', String(statusCounts.paused)) },
+  ]
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+      <div className="relative w-full sm:w-80">
+        <Search className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" aria-hidden="true" />
+        <Input
+          value={query}
+          onChange={(e) => onQueryChange(e.target.value)}
+          placeholder={t.queues.searchRepo}
+          aria-label={t.queues.searchRepo}
+          className={cn('pl-9', query && 'pr-8')}
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => onQueryChange('')}
+            aria-label={t.queues.clearFilters}
+            className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-[var(--app-fg-faint)] hover:text-[var(--app-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+        <Button
+          type="button"
+          size="sm"
+          variant={showDag ? 'secondary' : 'outline'}
+          aria-pressed={showDag}
+          data-testid="toggle-dag-btn"
+          onClick={onToggleDag}
+        >
+          <GitBranch className="h-3.5 w-3.5" />
+          <span>{t.p1.queues.dagToggle}</span>
+        </Button>
+        <AppSegmentedControl
+          value={statusFilter}
+          onValueChange={onStatusFilterChange}
+          options={statusFilterOptions}
+          size="sm"
+          scrollable
+          ariaLabel={t.queues.statusFilterLabel}
+          className="w-full sm:w-auto"
+        />
+      </div>
+    </div>
   )
 }

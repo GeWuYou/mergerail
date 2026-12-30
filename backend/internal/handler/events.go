@@ -19,7 +19,10 @@ func (s *Server) ListEvents(ctx context.Context, request generated.ListEventsReq
 		return nil, err
 	}
 	reqCtx := requestContext(ctx)
-	filter := parseEventFilter(request.Params)
+	filter, badPath, badMsg := parseEventFilter(request.Params)
+	if badMsg != "" {
+		return generated.ListEvents400JSONResponse(invalidSortParamResponse(reqCtx, badPath, badMsg)), nil
+	}
 	filter.AllowedRepos = actor.AllowedRepos
 	filterHash := hashEventFilter(filter)
 
@@ -31,6 +34,9 @@ func (s *Server) ListEvents(ctx context.Context, request generated.ListEventsReq
 		pos, cErr := pagination.DecodeCursor(secret, *request.Params.Cursor, "events", filterHash)
 		if cErr != nil {
 			return generated.ListEvents400JSONResponse(cursorErrorResponse(reqCtx, cErr)), nil
+		}
+		if filter.SortBy != "time" || filter.SortDir != "desc" {
+			return generated.ListEvents400JSONResponse(cursorErrorResponse(reqCtx, pagination.ErrInvalidCursor)), nil
 		}
 		filter.CursorCreatedAt = pos.CreatedAt
 		filter.CursorID = pos.ID
@@ -45,7 +51,7 @@ func (s *Server) ListEvents(ctx context.Context, request generated.ListEventsReq
 		events = events[:filter.Limit]
 	}
 	var nextCursor *string
-	if hasMore && len(events) > 0 {
+	if hasMore && len(events) > 0 && filter.SortBy == "time" && filter.SortDir == "desc" {
 		last := events[len(events)-1]
 		if encoded, eErr := pagination.EncodeCursor(secret, "events", filterHash, last.CreatedAt, last.ID); eErr == nil {
 			nextCursor = &encoded
@@ -60,7 +66,7 @@ func (s *Server) ListEvents(ctx context.Context, request generated.ListEventsReq
 	}, nil
 }
 
-func parseEventFilter(params generated.ListEventsParams) store.EventFilter {
+func parseEventFilter(params generated.ListEventsParams) (store.EventFilter, string, string) {
 	filter := store.EventFilter{Limit: 50, FetchExtra: true}
 	if params.Repo != nil {
 		filter.RepoFullName = strings.TrimSpace(*params.Repo)
@@ -91,7 +97,23 @@ func parseEventFilter(params generated.ListEventsParams) store.EventFilter {
 	if filter.Offset < 0 {
 		filter.Offset = 0
 	}
-	return filter
+	rawSortBy, rawSortDir := "", ""
+	if params.SortBy != nil {
+		rawSortBy = string(*params.SortBy)
+	}
+	if params.SortDir != nil {
+		rawSortDir = string(*params.SortDir)
+	}
+	if _, ok := domain.NormalizeSortDir(rawSortDir); !ok {
+		return store.EventFilter{}, "sort_dir", "invalid sort_dir (expected asc or desc)"
+	}
+	by, dir, ok := domain.NormalizeEventSort(rawSortBy, rawSortDir)
+	if !ok {
+		return store.EventFilter{}, "sort_by", "invalid sort_by (expected time, repo, kind, or actor)"
+	}
+	filter.SortBy = by
+	filter.SortDir = dir
+	return filter, "", ""
 }
 
 func hashEventFilter(filter store.EventFilter) string {
@@ -102,6 +124,8 @@ func hashEventFilter(filter store.EventFilter) string {
 		Kind         string   `json:"k"`
 		Since        string   `json:"s"`
 		Until        string   `json:"u"`
+		SortBy       string   `json:"sb,omitempty"`
+		SortDir      string   `json:"sd,omitempty"`
 	}{
 		Repo:         strings.ToLower(filter.RepoFullName),
 		AllowedRepos: filter.AllowedRepos,
@@ -109,6 +133,8 @@ func hashEventFilter(filter store.EventFilter) string {
 		Kind:         filter.Kind,
 		Since:        formatOptionalFilterTime(filter.Since),
 		Until:        formatOptionalFilterTime(filter.Until),
+		SortBy:       filter.SortBy,
+		SortDir:      filter.SortDir,
 	})
 }
 

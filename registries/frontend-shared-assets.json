@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-29",
+  "updated_at": "2026-12-30",
   "assets": [
     {
       "name": "useTableColumnSettings",
@@ -52,7 +52,7 @@
       "type": "frontend-component",
       "path": "frontend/src/components/layout/WorkspaceTabBar.tsx",
       "owner": "frontend",
-      "purpose": "Desktop-only multi-page workspace tab strip combining @gewuyou/gkit-ui useWorkbenchTabs and WorkbenchTabStrip with pinned Dashboard tab, keyboard shortcuts, and RBAC route reconciliation.",
+      "purpose": "Desktop-only multi-page workspace tab strip combining @gewuyou/gkit-ui useWorkbenchTabs and WorkbenchTabStrip with pinned Dashboard tab, user-pinnable route tabs, close-left/right/others/all, reopen-closed, refresh/copy-URL/open-in-new-tab actions, keyboard shortcuts, and RBAC route reconciliation.",
       "use_when": [
         "Mounting persistent multi-route tab navigation inside AppShell on desktop viewports (>= 1024px)"
       ],
@@ -119,7 +119,7 @@
       "type": "governance-validator",
       "path": "frontend/gkit.checks.json",
       "owner": "frontend",
-      "purpose": "Declarative @gewuyou/gkit-ui v0.10.1 gkit-check configuration enforcing pre-build (scrollbar, select-layout, skeleton, UI hygiene, theme tokens, WCAG AA contrast, AST a11y, design tokens, module boundaries, file size, i18n with zh Latin + presentation parity, identifiers, browser-capability, native-overlay, utility-extraction, mock exclusion, interaction, button-layout, dialog-feedback) and post-build (mock exclusion, bundle budgets) presets.",
+      "purpose": "Declarative @gewuyou/gkit-ui v0.12.0 gkit-check configuration enforcing pre-build (scrollbar, select-layout, skeleton, UI hygiene, theme tokens, WCAG AA contrast, AST a11y, design tokens, module boundaries, file size, i18n with additionalCatalogs + unused-key + zh Latin + presentation parity, identifiers, browser-capability, native-overlay, utility-extraction, datetime, responsive, form-validation, auto-load, route-tab-budget, mock exclusion, interaction, button-layout, dialog-feedback) and post-build (mock exclusion, bundle budgets) presets.",
       "use_when": [
         "Validating frontend governance invariants via bun --cwd frontend run gkit:check:pre or just check-frontend"
       ],

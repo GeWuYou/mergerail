@@ -21,6 +21,8 @@ type EventFilter struct {
 	CursorCreatedAt string
 	CursorID        string
 	FetchExtra      bool
+	SortBy          string
+	SortDir         string
 }
 
 // HistoryFilter filters paginated completed queue item history queries.
@@ -31,6 +33,8 @@ type HistoryFilter struct {
 	EjectCategory string
 	Limit         int
 	Offset        int
+	SortBy        string
+	SortDir       string
 }
 
 // QueueDiagnosticSnapshot combines local facts for one queue item at one SQLite read point.
