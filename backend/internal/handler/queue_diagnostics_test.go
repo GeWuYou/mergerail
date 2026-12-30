@@ -135,10 +135,18 @@ func assertQueuePoolAndDepDiagnostics(t *testing.T, h queueDiagnosticsHarness) {
 	if full.Pool == nil || full.Pool.Active != 1 || full.Pool.MaxActive != 1 || full.Since != nil {
 		t.Fatalf("pool evidence should be current occupancy with unknown onset: %+v", full)
 	}
+	if full.Evidence[0].MessageKey == nil || *full.Evidence[0].MessageKey != "diag.runner_pool_full" ||
+		full.Evidence[0].MessageParams == nil || (*full.Evidence[0].MessageParams)["max_active"] != "1" || (*full.Evidence[0].MessageParams)["pool"] != "shared" {
+		t.Fatalf("unexpected runner_pool_full localized params: %+v", full.Evidence[0])
+	}
 	h.save(t, 2, domain.StateWaitingDep, func(item *domain.QueueItem) { item.DependsOn = []int{1} })
 	dep := h.check(t, 2, "", generated.QueueDiagnosticReasonWaitingDependencies)
 	if dep.Dependencies == nil || len(*dep.Dependencies) != 1 || (*dep.Dependencies)[0] != 1 {
 		t.Fatalf("missing dependency evidence: %+v", dep)
+	}
+	if dep.Evidence[0].MessageKey == nil || *dep.Evidence[0].MessageKey != "diag.waiting_dependencies" ||
+		dep.Evidence[0].MessageParams == nil || (*dep.Evidence[0].MessageParams)["deps"] != "#1" {
+		t.Fatalf("unexpected waiting_dependencies localized params: %+v", dep.Evidence[0])
 	}
 }
 
@@ -205,8 +213,17 @@ func assertQueueHistoricalAttemptDiagnostics(t *testing.T, h queueDiagnosticsHar
 	if failure.AttemptID != old.ID || failure.State != "EJECTED" || !failure.ObservedAt.Equal(h.fresh) || len(failure.Evidence) != 1 {
 		t.Fatalf("history attempt was overwritten: %+v", failure)
 	}
-	if got := h.check(t, 4, "", generated.QueueDiagnosticReasonWaitingDependencies); got.AttemptID != current.ID || len(got.Evidence) != 2 {
+	if failure.Evidence[0].MessageKey == nil || *failure.Evidence[0].MessageKey != "diag.ejection_classified" ||
+		failure.Evidence[0].MessageParams == nil || (*failure.Evidence[0].MessageParams)["category"] != "ci_failed" || (*failure.Evidence[0].MessageParams)["detail"] == "" {
+		t.Fatalf("unexpected ejection_classified localized params: %+v", failure.Evidence[0])
+	}
+	got := h.check(t, 4, "", generated.QueueDiagnosticReasonWaitingDependencies)
+	if got.AttemptID != current.ID || len(got.Evidence) != 2 {
 		t.Fatalf("default did not select current attempt: %+v", got)
+	}
+	if got.Evidence[1].MessageKey == nil || *got.Evidence[1].MessageKey != "diag.event_transition" ||
+		got.Evidence[1].MessageParams == nil || (*got.Evidence[1].MessageParams)["event_kind"] != "retry_enqueued" || (*got.Evidence[1].MessageParams)["to_state"] != "WAITING_DEP" || (*got.Evidence[1].MessageParams)["from_state"] == "" {
+		t.Fatalf("unexpected event_transition localized params: %+v", got.Evidence[1])
 	}
 	if got := h.read(t, 4, otherAttemptID, "local-fixture-key"); got.Code != http.StatusNotFound {
 		t.Fatalf("mismatched attempt ID returned %d: %s", got.Code, got.Body.String())

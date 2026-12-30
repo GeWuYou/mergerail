@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
+import { TooltipProvider } from '@gewuyou/gkit-ui'
 import { api, type RepoQueueView } from '@/api/client'
 import { QueuesPage } from './QueuesPage'
 import { useUIStore } from '@/stores/uiStore'
@@ -95,12 +96,14 @@ describe('QueuesPage segmented status filter', () => {
   it('filters repos by URL-synced segmented status bar with live counts and localized badges', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
-      <MemoryRouter initialEntries={['/queues']}>
-        <QueryClientProvider client={client}>
-          <QueuesPage />
-          <LocationProbe />
-        </QueryClientProvider>
-      </MemoryRouter>,
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/queues']}>
+          <QueryClientProvider client={client}>
+            <QueuesPage />
+            <LocationProbe />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </TooltipProvider>,
     )
 
     expect(await screen.findByText('acme/active-svc')).toBeInTheDocument()
@@ -190,11 +193,13 @@ describe('QueuesPage segmented status filter', () => {
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
-      <MemoryRouter initialEntries={['/queues']}>
-        <QueryClientProvider client={client}>
-          <QueuesPage />
-        </QueryClientProvider>
-      </MemoryRouter>,
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/queues']}>
+          <QueryClientProvider client={client}>
+            <QueuesPage />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </TooltipProvider>,
     )
 
     expect(await screen.findByText('acme/train-svc')).toBeInTheDocument()
@@ -279,11 +284,13 @@ describe('QueuesPage segmented status filter', () => {
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
-      <MemoryRouter initialEntries={['/queues']}>
-        <QueryClientProvider client={client}>
-          <QueuesPage />
-        </QueryClientProvider>
-      </MemoryRouter>,
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/queues']}>
+          <QueryClientProvider client={client}>
+            <QueuesPage />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </TooltipProvider>,
     )
 
     expect(await screen.findByText('acme/mono')).toBeInTheDocument()
@@ -406,11 +413,13 @@ describe('QueuesPage segmented status filter', () => {
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
-      <MemoryRouter initialEntries={['/queues']}>
-        <QueryClientProvider client={client}>
-          <QueuesPage />
-        </QueryClientProvider>
-      </MemoryRouter>,
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/queues']}>
+          <QueryClientProvider client={client}>
+            <QueuesPage />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </TooltipProvider>,
     )
 
     expect(await screen.findByText('acme/train-only')).toBeInTheDocument()

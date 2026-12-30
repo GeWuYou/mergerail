@@ -1472,6 +1472,54 @@ func (e GetFlakyJobsParamsWindow) Valid() bool {
 	}
 }
 
+// Defines values for ListSecurityAuditLogsParamsSortBy.
+const (
+	ListSecurityAuditLogsParamsSortByAction   ListSecurityAuditLogsParamsSortBy = "action"
+	ListSecurityAuditLogsParamsSortByActor    ListSecurityAuditLogsParamsSortBy = "actor"
+	ListSecurityAuditLogsParamsSortByCategory ListSecurityAuditLogsParamsSortBy = "category"
+	ListSecurityAuditLogsParamsSortByOutcome  ListSecurityAuditLogsParamsSortBy = "outcome"
+	ListSecurityAuditLogsParamsSortByTarget   ListSecurityAuditLogsParamsSortBy = "target"
+	ListSecurityAuditLogsParamsSortByTime     ListSecurityAuditLogsParamsSortBy = "time"
+)
+
+// Valid indicates whether the value is a known member of the ListSecurityAuditLogsParamsSortBy enum.
+func (e ListSecurityAuditLogsParamsSortBy) Valid() bool {
+	switch e {
+	case ListSecurityAuditLogsParamsSortByAction:
+		return true
+	case ListSecurityAuditLogsParamsSortByActor:
+		return true
+	case ListSecurityAuditLogsParamsSortByCategory:
+		return true
+	case ListSecurityAuditLogsParamsSortByOutcome:
+		return true
+	case ListSecurityAuditLogsParamsSortByTarget:
+		return true
+	case ListSecurityAuditLogsParamsSortByTime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListSecurityAuditLogsParamsSortDir.
+const (
+	ListSecurityAuditLogsParamsSortDirAsc  ListSecurityAuditLogsParamsSortDir = "asc"
+	ListSecurityAuditLogsParamsSortDirDesc ListSecurityAuditLogsParamsSortDir = "desc"
+)
+
+// Valid indicates whether the value is a known member of the ListSecurityAuditLogsParamsSortDir enum.
+func (e ListSecurityAuditLogsParamsSortDir) Valid() bool {
+	switch e {
+	case ListSecurityAuditLogsParamsSortDirAsc:
+		return true
+	case ListSecurityAuditLogsParamsSortDirDesc:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExportSecurityAuditLogsParamsFormat.
 const (
 	Csv   ExportSecurityAuditLogsParamsFormat = "csv"
@@ -1514,6 +1562,48 @@ func (e GetDiagnosticBriefParamsWindow) Valid() bool {
 	}
 }
 
+// Defines values for ListEventsParamsSortBy.
+const (
+	ListEventsParamsSortByActor ListEventsParamsSortBy = "actor"
+	ListEventsParamsSortByKind  ListEventsParamsSortBy = "kind"
+	ListEventsParamsSortByRepo  ListEventsParamsSortBy = "repo"
+	ListEventsParamsSortByTime  ListEventsParamsSortBy = "time"
+)
+
+// Valid indicates whether the value is a known member of the ListEventsParamsSortBy enum.
+func (e ListEventsParamsSortBy) Valid() bool {
+	switch e {
+	case ListEventsParamsSortByActor:
+		return true
+	case ListEventsParamsSortByKind:
+		return true
+	case ListEventsParamsSortByRepo:
+		return true
+	case ListEventsParamsSortByTime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListEventsParamsSortDir.
+const (
+	ListEventsParamsSortDirAsc  ListEventsParamsSortDir = "asc"
+	ListEventsParamsSortDirDesc ListEventsParamsSortDir = "desc"
+)
+
+// Valid indicates whether the value is a known member of the ListEventsParamsSortDir enum.
+func (e ListEventsParamsSortDir) Valid() bool {
+	switch e {
+	case ListEventsParamsSortDirAsc:
+		return true
+	case ListEventsParamsSortDirDesc:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListQueueHistoryParamsState.
 const (
 	ListQueueHistoryParamsStateEJECTED ListQueueHistoryParamsState = "EJECTED"
@@ -1529,6 +1619,48 @@ func (e ListQueueHistoryParamsState) Valid() bool {
 	case ListQueueHistoryParamsStateMERGED:
 		return true
 	case ListQueueHistoryParamsStateREMOVED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListQueueHistoryParamsSortBy.
+const (
+	Completed ListQueueHistoryParamsSortBy = "completed"
+	Duration  ListQueueHistoryParamsSortBy = "duration"
+	Pr        ListQueueHistoryParamsSortBy = "pr"
+	State     ListQueueHistoryParamsSortBy = "state"
+)
+
+// Valid indicates whether the value is a known member of the ListQueueHistoryParamsSortBy enum.
+func (e ListQueueHistoryParamsSortBy) Valid() bool {
+	switch e {
+	case Completed:
+		return true
+	case Duration:
+		return true
+	case Pr:
+		return true
+	case State:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListQueueHistoryParamsSortDir.
+const (
+	ListQueueHistoryParamsSortDirAsc  ListQueueHistoryParamsSortDir = "asc"
+	ListQueueHistoryParamsSortDirDesc ListQueueHistoryParamsSortDir = "desc"
+)
+
+// Valid indicates whether the value is a known member of the ListQueueHistoryParamsSortDir enum.
+func (e ListQueueHistoryParamsSortDir) Valid() bool {
+	switch e {
+	case ListQueueHistoryParamsSortDirAsc:
+		return true
+	case ListQueueHistoryParamsSortDirDesc:
 		return true
 	default:
 		return false
@@ -3793,10 +3925,18 @@ type ListSecurityAuditLogsParams struct {
 	Until    *time.Time             `form:"until,omitempty" json:"until,omitempty"`
 
 	// Cursor Opaque integrity-checked keyset pagination cursor bound to the active filters.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`
+	Cursor  *string                             `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit   *int                                `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset  *int                                `form:"offset,omitempty" json:"offset,omitempty"`
+	SortBy  *ListSecurityAuditLogsParamsSortBy  `form:"sort_by,omitempty" json:"sort_by,omitempty"`
+	SortDir *ListSecurityAuditLogsParamsSortDir `form:"sort_dir,omitempty" json:"sort_dir,omitempty"`
 }
+
+// ListSecurityAuditLogsParamsSortBy defines parameters for ListSecurityAuditLogs.
+type ListSecurityAuditLogsParamsSortBy string
+
+// ListSecurityAuditLogsParamsSortDir defines parameters for ListSecurityAuditLogs.
+type ListSecurityAuditLogsParamsSortDir string
 
 // ExportSecurityAuditLogsParams defines parameters for ExportSecurityAuditLogs.
 type ExportSecurityAuditLogsParams struct {
@@ -3831,10 +3971,18 @@ type ListEventsParams struct {
 	Until *time.Time `form:"until,omitempty" json:"until,omitempty"`
 
 	// Cursor Opaque integrity-checked keyset pagination cursor bound to the active filters.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`
+	Cursor  *string                  `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit   *int                     `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset  *int                     `form:"offset,omitempty" json:"offset,omitempty"`
+	SortBy  *ListEventsParamsSortBy  `form:"sort_by,omitempty" json:"sort_by,omitempty"`
+	SortDir *ListEventsParamsSortDir `form:"sort_dir,omitempty" json:"sort_dir,omitempty"`
 }
+
+// ListEventsParamsSortBy defines parameters for ListEvents.
+type ListEventsParamsSortBy string
+
+// ListEventsParamsSortDir defines parameters for ListEvents.
+type ListEventsParamsSortDir string
 
 // GetNamingCatalogParams defines parameters for GetNamingCatalog.
 type GetNamingCatalogParams struct {
@@ -3854,15 +4002,23 @@ type ListNotificationDeliveriesParams struct {
 
 // ListQueueHistoryParams defines parameters for ListQueueHistory.
 type ListQueueHistoryParams struct {
-	Repo          *string                      `form:"repo,omitempty" json:"repo,omitempty"`
-	State         *ListQueueHistoryParamsState `form:"state,omitempty" json:"state,omitempty"`
-	EjectCategory *EjectCategory               `form:"eject_category,omitempty" json:"eject_category,omitempty"`
-	Limit         *int                         `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset        *int                         `form:"offset,omitempty" json:"offset,omitempty"`
+	Repo          *string                        `form:"repo,omitempty" json:"repo,omitempty"`
+	State         *ListQueueHistoryParamsState   `form:"state,omitempty" json:"state,omitempty"`
+	EjectCategory *EjectCategory                 `form:"eject_category,omitempty" json:"eject_category,omitempty"`
+	Limit         *int                           `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset        *int                           `form:"offset,omitempty" json:"offset,omitempty"`
+	SortBy        *ListQueueHistoryParamsSortBy  `form:"sort_by,omitempty" json:"sort_by,omitempty"`
+	SortDir       *ListQueueHistoryParamsSortDir `form:"sort_dir,omitempty" json:"sort_dir,omitempty"`
 }
 
 // ListQueueHistoryParamsState defines parameters for ListQueueHistory.
 type ListQueueHistoryParamsState string
+
+// ListQueueHistoryParamsSortBy defines parameters for ListQueueHistory.
+type ListQueueHistoryParamsSortBy string
+
+// ListQueueHistoryParamsSortDir defines parameters for ListQueueHistory.
+type ListQueueHistoryParamsSortDir string
 
 // GetQueueItemDiagnosticsParams defines parameters for GetQueueItemDiagnostics.
 type GetQueueItemDiagnosticsParams struct {
@@ -4536,6 +4692,22 @@ func (siw *ServerInterfaceWrapper) ListSecurityAuditLogs(c *gin.Context) {
 		return
 	}
 
+	// ------------- Optional query parameter "sort_by" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort_by", c.Request.URL.Query(), &params.SortBy, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter sort_by: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "sort_dir" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort_dir", c.Request.URL.Query(), &params.SortDir, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter sort_dir: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	for _, middleware := range siw.HandlerMiddlewares {
 		middleware(c)
 		if c.IsAborted() {
@@ -5171,6 +5343,22 @@ func (siw *ServerInterfaceWrapper) ListEvents(c *gin.Context) {
 		return
 	}
 
+	// ------------- Optional query parameter "sort_by" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort_by", c.Request.URL.Query(), &params.SortBy, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter sort_by: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "sort_dir" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort_dir", c.Request.URL.Query(), &params.SortDir, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter sort_dir: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	for _, middleware := range siw.HandlerMiddlewares {
 		middleware(c)
 		if c.IsAborted() {
@@ -5709,6 +5897,22 @@ func (siw *ServerInterfaceWrapper) ListQueueHistory(c *gin.Context) {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", c.Request.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter offset: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "sort_by" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort_by", c.Request.URL.Query(), &params.SortBy, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter sort_by: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "sort_dir" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort_dir", c.Request.URL.Query(), &params.SortDir, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter sort_dir: %w", err), http.StatusBadRequest)
 		return
 	}
 
@@ -9370,6 +9574,20 @@ func (response ListQueueHistory200JSONResponse) VisitListQueueHistoryResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListQueueHistory400JSONResponse ErrorResponse
+
+func (response ListQueueHistory400JSONResponse) VisitListQueueHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }

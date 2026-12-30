@@ -48,75 +48,96 @@ func (s *Store) AppendEvent(ctx context.Context, ev domain.AuditEvent) error {
 	return err
 }
 
-// ListEvents returns paginated queue audit events matching filter in reverse chronological order.
-func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]domain.AuditEvent, int, error) {
-	var conds []string
-	var args []any
-	if repo := strings.TrimSpace(filter.RepoFullName); repo != "" {
-		if strings.Contains(repo, "/") {
-			conds = append(conds, "repo_full_name = ? COLLATE NOCASE")
-		} else {
-			conds = append(conds, "instr(lower(repo_full_name), lower(?)) > 0")
-		}
-		args = append(args, repo)
+const auditEventsSelectCols = `id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, message_key, message_params_json, details_json, created_at`
+
+const auditEventsWhereSQL = `
+	WHERE (? = '' OR (? = 1 AND repo_full_name = ? COLLATE NOCASE) OR (? = 0 AND instr(lower(repo_full_name), lower(?)) > 0))
+	  AND (? = 0 OR pr_number = ?)
+	  AND (? = '' OR kind = ?)
+	  AND (? = '' OR created_at >= ?)
+	  AND (? = '' OR created_at <= ?)
+	  AND ` + allowedRepoFullNameSQL
+
+func eventFilterArgs(filter store.EventFilter) []any {
+	repo := strings.TrimSpace(filter.RepoFullName)
+	repoExact := 0
+	if strings.Contains(repo, "/") {
+		repoExact = 1
 	}
-	if filter.PRNumber > 0 {
-		conds = append(conds, "pr_number = ?")
-		args = append(args, filter.PRNumber)
-	}
-	if filter.Kind != "" {
-		conds = append(conds, "kind = ?")
-		args = append(args, filter.Kind)
-	}
+	kind := strings.TrimSpace(filter.Kind)
+	sinceStr := ""
 	if filter.Since != nil && !filter.Since.IsZero() {
-		conds = append(conds, "created_at >= ?")
-		args = append(args, formatTime(filter.Since.UTC()))
+		sinceStr = formatTime(filter.Since.UTC())
 	}
+	untilStr := ""
 	if filter.Until != nil && !filter.Until.IsZero() {
-		conds = append(conds, "created_at <= ?")
-		args = append(args, formatTime(filter.Until.UTC()))
+		untilStr = formatTime(filter.Until.UTC())
 	}
-	if scopeParam := encodeAllowedReposSQLParam(filter.AllowedRepos); scopeParam != "" {
-		conds = append(conds, allowedRepoFullNameSQL)
-		args = append(args, scopeParam, scopeParam)
+	scopeParam := encodeAllowedReposSQLParam(filter.AllowedRepos)
+	return []any{
+		repo, repoExact, repo, repoExact, repo,
+		filter.PRNumber, filter.PRNumber,
+		kind, kind,
+		sinceStr, sinceStr,
+		untilStr, untilStr,
+		scopeParam, scopeParam,
 	}
-	where := ""
-	if len(conds) > 0 {
-		where = "WHERE " + strings.Join(conds, " AND ")
-	}
+}
+
+// ListEvents returns paginated queue audit events matching filter with optional allowlisted sorting.
+func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]domain.AuditEvent, int, error) {
+	args := eventFilterArgs(filter)
 	var total int
-	if err := s.readDB.QueryRowContext(ctx, `SELECT COUNT(1) FROM audit_events `+where, args...).Scan(&total); err != nil {
+	if err := s.readDB.QueryRowContext(ctx, `SELECT COUNT(1) FROM audit_events `+auditEventsWhereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	fetchLimit := normalizePageLimit(filter.Limit, 50, 200, filter.FetchExtra)
-	pageConds := append([]string(nil), conds...)
-	pageArgs := append([]any(nil), args...)
-	var rows *sql.Rows
-	var err error
-	if filter.CursorCreatedAt != "" && filter.CursorID != "" {
-		cursorTS := normalizeCursorTime(filter.CursorCreatedAt)
-		pageConds = append(pageConds, "(created_at < ? OR (created_at = ? AND id < ?))")
-		pageArgs = append(pageArgs, cursorTS, cursorTS, filter.CursorID, fetchLimit)
-		//nolint:gosec // G202: WHERE clause composed strictly from static parameterized predicates
-		rows, err = s.readDB.QueryContext(ctx, `
-			SELECT id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, message_key, message_params_json, details_json, created_at
-			FROM audit_events WHERE `+strings.Join(pageConds, " AND ")+`
-			ORDER BY created_at DESC, id DESC
-			LIMIT ?`, pageArgs...)
-	} else {
-		pageArgs = append(pageArgs, fetchLimit, max(filter.Offset, 0))
-		rows, err = s.readDB.QueryContext(ctx, `
-			SELECT id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, message_key, message_params_json, details_json, created_at
-			FROM audit_events `+where+`
-			ORDER BY created_at DESC, id DESC
-			LIMIT ? OFFSET ?`, pageArgs...)
-	}
+	rows, err := s.queryEventsPage(ctx, args, filter)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
 	events, err := scanAuditEvents(rows)
 	return events, total, err
+}
+
+func (s *Store) queryEventsPage(ctx context.Context, baseArgs []any, filter store.EventFilter) (*sql.Rows, error) {
+	fetchLimit := normalizePageLimit(filter.Limit, 50, 200, filter.FetchExtra)
+	sortKey := domain.EventSortKey(filter.SortBy, filter.SortDir)
+	if filter.CursorCreatedAt != "" && filter.CursorID != "" && sortKey == "time:desc" {
+		cursorTS := normalizeCursorTime(filter.CursorCreatedAt)
+		pageArgs := append(append([]any(nil), baseArgs...), cursorTS, cursorTS, filter.CursorID, fetchLimit)
+		return s.readDB.QueryContext(ctx, `
+			SELECT `+auditEventsSelectCols+`
+			FROM audit_events `+auditEventsWhereSQL+`
+			  AND (created_at < ? OR (created_at = ? AND id < ?))
+			ORDER BY created_at DESC, id DESC
+			LIMIT ?`, pageArgs...)
+	}
+
+	orderBy := "created_at DESC, id DESC"
+	switch sortKey {
+	case "time:asc":
+		orderBy = "created_at ASC, id DESC"
+	case "repo:asc":
+		orderBy = "lower(repo_full_name) ASC, id DESC"
+	case "repo:desc":
+		orderBy = "lower(repo_full_name) DESC, id DESC"
+	case "kind:asc":
+		orderBy = "lower(kind) ASC, id DESC"
+	case "kind:desc":
+		orderBy = "lower(kind) DESC, id DESC"
+	case "actor:asc":
+		orderBy = "lower(actor) ASC, id DESC"
+	case "actor:desc":
+		orderBy = "lower(actor) DESC, id DESC"
+	}
+	pageArgs := append(append([]any(nil), baseArgs...), fetchLimit, max(filter.Offset, 0))
+	//nolint:gosec // G202: ORDER BY selected strictly from static allowlist switch
+	return s.readDB.QueryContext(ctx, `
+		SELECT `+auditEventsSelectCols+`
+		FROM audit_events `+auditEventsWhereSQL+`
+		ORDER BY `+orderBy+`
+		LIMIT ? OFFSET ?`, pageArgs...)
 }
 
 func normalizePageLimit(limit, def, maxLimit int, fetchExtra bool) int {

@@ -325,4 +325,62 @@ describe('Wave 3 Queues: Saved Views, Bulk Triage, Red-Main Badge, and Revert PR
       })
     })
   })
+
+  it('clears live queue search via inline clear button and syncs QueueHistoryTable server sort with URL while resetting page', async () => {
+    vi.spyOn(api, 'getAuthStatus').mockResolvedValue({
+      auth_required: true,
+      authenticated: true,
+      capabilities: ['queues.read', 'queues.operate'],
+    })
+    vi.spyOn(api, 'listQueues').mockResolvedValue({ queues: sampleQueues })
+    const historySpy = vi.spyOn(api, 'listQueueHistory').mockResolvedValue({
+      items: [
+        {
+          id: 'hist-sort-1',
+          repo_full_name: 'acme/core',
+          pr_number: 801,
+          base_branch: 'main',
+          head_branch: 'feat/sort',
+          head_sha: 'abc1234567890',
+          title: 'feat: sortable history item',
+          state: 'EJECTED',
+          eject_category: 'ci_failed',
+          branch_update_count: 2,
+          merged_by_queue: false,
+          lead_time_sec: 95,
+          enqueued_at: '2026-12-20T00:00:00Z',
+          completed_at: '2026-12-20T00:10:00Z',
+        },
+      ],
+      total: 40,
+    })
+
+    const { unmount } = renderWithProviders(<QueuesPage />, ['/queues?repo=core'])
+    const searchInput = await screen.findByLabelText('Search repo, pool, #PR, title, author, or branch...')
+    expect(searchInput).toHaveValue('core')
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await waitFor(() => {
+      expect(searchInput).toHaveValue('')
+      expect(screen.getByTestId('wave3-queues-loc')).toHaveTextContent('/queues')
+    })
+    unmount()
+
+    renderWithProviders(<QueueHistoryTable />, ['/queues?tab=history&page=2'])
+    await waitFor(() => {
+      expect(historySpy).toHaveBeenCalledWith(
+        expect.objectContaining({ sort_by: 'completed', sort_dir: 'desc', offset: 20 }),
+      )
+    })
+
+    // Clicking Lead Time header sorts descending first (defaultSortDirection: 'desc') and resets page=1
+    fireEvent.click(await screen.findByRole('button', { name: /Lead Time/i }))
+    await waitFor(() => {
+      expect(screen.getByTestId('wave3-queues-loc')).toHaveTextContent(
+        '/queues?tab=history&sort_by=duration&sort_dir=desc',
+      )
+      expect(historySpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort_by: 'duration', sort_dir: 'desc', offset: 0 }),
+      )
+    })
+  })
 })

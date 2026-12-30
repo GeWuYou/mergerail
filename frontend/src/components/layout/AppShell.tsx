@@ -1,14 +1,14 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AppErrorBoundary,
-  AppShortcutDialog,
   AppWorkbenchShell,
   Badge,
   Button,
   lazyWithChunkRecovery,
   Tooltip,
+  useRouteScrollCoordinator,
   useUnsavedChanges,
   type ShellLinkRenderProps,
   type ShellNavGroup,
@@ -42,6 +42,10 @@ const CommandPalette = lazyWithChunkRecovery(
 )
 const NotificationCenterDrawer = lazyWithChunkRecovery(
   () => import('./NotificationCenterDrawer').then((m) => ({ default: m.NotificationCenterDrawer })),
+  SHELL_CHUNK_OPT,
+)
+const ShortcutDialog = lazyWithChunkRecovery(
+  () => import('./ShortcutDialog').then((m) => ({ default: m.ShortcutDialog })),
   SHELL_CHUNK_OPT,
 )
 
@@ -80,6 +84,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   const qc = useQueryClient()
   const location = useLocation()
   const navigate = useNavigate()
+  const navigationType = useNavigationType()
   const { isAdmin, isReadOnly } = useAuthCapabilities()
   const { hasUnsavedChanges, confirmNavigation } = useUnsavedChanges()
   const mainScrollRef = useRef<HTMLDivElement | null>(null)
@@ -115,9 +120,12 @@ export function AppShell({ authRequired, user }: AppShellProps) {
     [confirmNavigation, hasUnsavedChanges, location.pathname, navigate],
   )
 
-  useEffect(() => {
-    mainScrollRef.current?.scrollTo({ top: 0 })
-  }, [location.pathname])
+  useRouteScrollCoordinator({
+    routeKey: `${location.pathname}${location.search}`,
+    viewportRef: mainScrollRef,
+    navigationType: navigationType.toLowerCase() as 'push' | 'replace' | 'pop',
+    storageKey: 'mq_route_scroll_v1',
+  })
 
   useRealtimeStream(true)
   const overviewRefetchMs = useAdaptiveRefetchInterval(5000)
@@ -358,14 +366,14 @@ export function AppShell({ authRequired, user }: AppShellProps) {
       <SafeLazyOverlay open={notificationsOpen}>
         <NotificationCenterDrawer />
       </SafeLazyOverlay>
-      {shortcutsOpen && (
-        <AppShortcutDialog
+      <SafeLazyOverlay open={shortcutsOpen}>
+        <ShortcutDialog
           open={shortcutsOpen}
           onOpenChange={setShortcutsOpen}
           title={t.shortcuts.title}
           description={t.shortcuts.description}
         />
-      )}
+      </SafeLazyOverlay>
     </>
   )
 }

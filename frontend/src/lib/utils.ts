@@ -1,5 +1,6 @@
 import { cn, formatNumber as gkitFormatNumber } from '@gewuyou/gkit-ui'
 import {
+  AUTO_TIMEZONE,
   formatBytes as gkitFormatBytes,
   formatDateOnly as gkitFormatDateOnly,
   formatDateTime as gkitFormatDateTime,
@@ -10,24 +11,43 @@ import {
   formatTimeOnly as gkitFormatTimeOnly,
 } from '@gewuyou/gkit-ui/format'
 import type { Locale } from '@/locales'
+import { useUIStore } from '@/stores/uiStore'
 
 export { cn, formatDuration, formatElapsedSince, formatPercent }
+
+function resolveDisplayTimeZone(override?: string): string | undefined {
+  if (override) return override
+  const pref = useUIStore.getState().displayTimezone
+  return pref && pref !== AUTO_TIMEZONE ? pref : undefined
+}
 
 export function shortSha(sha?: string | null): string {
   if (!sha) return '—'
   return sha.slice(0, 7)
 }
 
-export function formatDateTime(input?: string | number | Date | null, locale: Locale = 'en'): string {
-  return gkitFormatDateTime(input, { locale })
+export function formatDateTime(
+  input?: string | number | Date | null,
+  locale: Locale = 'en',
+  timeZone?: string,
+): string {
+  return gkitFormatDateTime(input, { locale, timeZone: resolveDisplayTimeZone(timeZone) })
 }
 
-export function formatDateOnly(input?: string | number | Date | null, locale: Locale = 'en'): string {
-  return gkitFormatDateOnly(input, { locale })
+export function formatDateOnly(
+  input?: string | number | Date | null,
+  locale: Locale = 'en',
+  timeZone?: string,
+): string {
+  return gkitFormatDateOnly(input, { locale, timeZone: resolveDisplayTimeZone(timeZone) })
 }
 
-export function formatTimeOnly(input?: string | number | Date | null, locale: Locale = 'en'): string {
-  return gkitFormatTimeOnly(input, { locale })
+export function formatTimeOnly(
+  input?: string | number | Date | null,
+  locale: Locale = 'en',
+  timeZone?: string,
+): string {
+  return gkitFormatTimeOnly(input, { locale, timeZone: resolveDisplayTimeZone(timeZone) })
 }
 
 export function formatRelativeTime(iso: string | null | undefined, locale: Locale): string {

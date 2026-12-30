@@ -233,6 +233,7 @@ func evaluateRequiredContextChecks(
 			Summary:    fmt.Sprintf("Checks in progress: %s", strings.Join(res.pending, ", ")),
 			SummaryKey: "ci.checks_in_progress",
 			SummaryParams: map[string]string{
+				"count":  strconv.Itoa(len(res.pending)),
 				"checks": strings.Join(res.pending, ", "),
 			},
 			URL: res.passURL,
@@ -333,6 +334,7 @@ func evaluateFallbackChecks(
 		Summary:    fmt.Sprintf("All checks passed (%d status, %d runs)", len(statusByCtx), len(prRuns)),
 		SummaryKey: "ci.all_checks_passed",
 		SummaryParams: map[string]string{
+			"count":    strconv.Itoa(len(statusByCtx) + len(prRuns)),
 			"statuses": strconv.Itoa(len(statusByCtx)),
 			"runs":     strconv.Itoa(len(prRuns)),
 		},

@@ -16,7 +16,10 @@ func (s *Server) ListSecurityAuditLogs(ctx context.Context, request generated.Li
 		return nil, err
 	}
 	reqCtx := requestContext(ctx)
-	filter := parseSecurityAuditFilter(request.Params)
+	filter, badPath, badMsg := parseSecurityAuditFilter(request.Params)
+	if badMsg != "" {
+		return generated.ListSecurityAuditLogs400JSONResponse(invalidSortParamResponse(reqCtx, badPath, badMsg)), nil
+	}
 	filterHash := hashSecurityAuditFilter(filter)
 
 	secret := s.cursorHMACSecret(reqCtx)
@@ -27,6 +30,9 @@ func (s *Server) ListSecurityAuditLogs(ctx context.Context, request generated.Li
 		pos, cErr := pagination.DecodeCursor(secret, *request.Params.Cursor, "audit_logs", filterHash)
 		if cErr != nil {
 			return generated.ListSecurityAuditLogs400JSONResponse(cursorErrorResponse(reqCtx, cErr)), nil
+		}
+		if filter.SortBy != "time" || filter.SortDir != "desc" {
+			return generated.ListSecurityAuditLogs400JSONResponse(cursorErrorResponse(reqCtx, pagination.ErrInvalidCursor)), nil
 		}
 		filter.CursorCreatedAt = pos.CreatedAt
 		filter.CursorID = pos.ID
@@ -41,7 +47,7 @@ func (s *Server) ListSecurityAuditLogs(ctx context.Context, request generated.Li
 		items = items[:filter.Limit]
 	}
 	var nextCursor *string
-	if hasMore && len(items) > 0 {
+	if hasMore && len(items) > 0 && filter.SortBy == "time" && filter.SortDir == "desc" {
 		last := items[len(items)-1]
 		if encoded, eErr := pagination.EncodeCursor(secret, "audit_logs", filterHash, last.CreatedAt, last.ID); eErr == nil {
 			nextCursor = &encoded
@@ -58,7 +64,7 @@ func (s *Server) ListSecurityAuditLogs(ctx context.Context, request generated.Li
 	}, nil
 }
 
-func parseSecurityAuditFilter(params generated.ListSecurityAuditLogsParams) domain.SecurityAuditFilter {
+func parseSecurityAuditFilter(params generated.ListSecurityAuditLogsParams) (domain.SecurityAuditFilter, string, string) {
 	filter := domain.SecurityAuditFilter{Limit: 50, FetchExtra: true}
 	if params.Category != nil {
 		filter.Category = strings.TrimSpace(string(*params.Category))
@@ -95,7 +101,23 @@ func parseSecurityAuditFilter(params generated.ListSecurityAuditLogsParams) doma
 	if filter.Offset < 0 {
 		filter.Offset = 0
 	}
-	return filter
+	rawSortBy, rawSortDir := "", ""
+	if params.SortBy != nil {
+		rawSortBy = string(*params.SortBy)
+	}
+	if params.SortDir != nil {
+		rawSortDir = string(*params.SortDir)
+	}
+	if _, ok := domain.NormalizeSortDir(rawSortDir); !ok {
+		return domain.SecurityAuditFilter{}, "sort_dir", "invalid sort_dir (expected asc or desc)"
+	}
+	by, dir, ok := domain.NormalizeSecurityAuditSort(rawSortBy, rawSortDir)
+	if !ok {
+		return domain.SecurityAuditFilter{}, "sort_by", "invalid sort_by (expected time, category, action, outcome, actor, or target)"
+	}
+	filter.SortBy = by
+	filter.SortDir = dir
+	return filter, "", ""
 }
 
 func hashSecurityAuditFilter(filter domain.SecurityAuditFilter) string {
@@ -107,6 +129,8 @@ func hashSecurityAuditFilter(filter domain.SecurityAuditFilter) string {
 		Query    string `json:"q"`
 		Since    string `json:"s"`
 		Until    string `json:"t"`
+		SortBy   string `json:"sb,omitempty"`
+		SortDir  string `json:"sd,omitempty"`
 	}{
 		Category: filter.Category,
 		Action:   filter.Action,
@@ -115,6 +139,8 @@ func hashSecurityAuditFilter(filter domain.SecurityAuditFilter) string {
 		Query:    strings.ToLower(filter.Query),
 		Since:    formatOptionalFilterTime(filter.Since),
 		Until:    formatOptionalFilterTime(filter.Until),
+		SortBy:   filter.SortBy,
+		SortDir:  filter.SortDir,
 	})
 }
 

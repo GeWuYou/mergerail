@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronUp, Radio, RefreshCw, RotateCcw } from 'lucide-react'
+import { Radio, RefreshCw, RotateCcw, X } from 'lucide-react'
 import { api } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import {
@@ -8,6 +8,7 @@ import {
   AppErrorFeedback,
   AppScrollArea,
   AppSelect,
+  AppTableExpandButton,
   Badge,
   Button,
   DomainCard,
@@ -96,13 +97,25 @@ export function WebhookDeliveriesSection({ locale }: { locale: Locale }) {
     >
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 min-w-0">
-          <Input
-            value={repoFilter}
-            onChange={(e) => setRepoFilter(e.target.value)}
-            placeholder={t.settings.webhooks.filterRepoPlaceholder}
-            aria-label={t.settings.webhooks.filterRepoPlaceholder}
-            className="sm:max-w-xs h-9 text-xs"
-          />
+          <div className="relative sm:max-w-xs w-full min-w-0">
+            <Input
+              value={repoFilter}
+              onChange={(e) => setRepoFilter(e.target.value)}
+              placeholder={t.settings.webhooks.filterRepoPlaceholder}
+              aria-label={t.settings.webhooks.filterRepoPlaceholder}
+              className={cn('h-9 text-xs', repoFilter && 'pr-8')}
+            />
+            {repoFilter && (
+              <button
+                type="button"
+                aria-label={t.dashboard.clearRepoFilter}
+                onClick={() => setRepoFilter('')}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--app-fg-faint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
           <AppSelect
             layout="compact"
             value={outcomeFilter}
@@ -176,16 +189,11 @@ export function WebhookDeliveriesSection({ locale }: { locale: Locale }) {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        aria-expanded={isExpanded}
+                      <AppTableExpandButton
+                        expanded={isExpanded}
+                        label={isExpanded ? t.settings.webhooks.hidePayload : t.settings.webhooks.inspectPayload}
                         onClick={() => setExpandedId(isExpanded ? null : d.id)}
-                      >
-                        {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                        <span>{isExpanded ? t.settings.webhooks.hidePayload : t.settings.webhooks.inspectPayload}</span>
-                      </Button>
+                      />
                       {canOperateQueues && (
                         <Button
                           type="button"

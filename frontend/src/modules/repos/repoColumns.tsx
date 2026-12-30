@@ -1,31 +1,18 @@
 import { Link } from 'react-router-dom'
-import {
-  ClipboardCheck,
-  ExternalLink,
-  History,
-  Layers,
-  MoreHorizontal,
-  ScrollText,
-  ShieldCheck,
-  Tag,
-  Unlink,
-} from 'lucide-react'
+import { ClipboardCheck, ExternalLink, History, MoreHorizontal, ShieldCheck } from 'lucide-react'
 import type { RepoDiagnostic } from '@/api/client'
 import {
   type AdaptiveFilterField,
+  AppActionMenu,
   Badge,
   Button,
+  type CsvExportColumn,
   type DataTableColumn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
 } from '@gewuyou/gkit-ui'
-import { exportRowsAsCsv, exportRowsAsJson } from '@/lib/tableExport'
-import { getMessages, type Locale } from '@/locales'
+import { getMessages } from '@/locales'
 import { formatBatchIncompatibility } from '@/locales/runtimeMessages'
 import { RepoEnrollmentBadges, RepoProtectionBadges } from './RepoDiagnosticsWidgets'
+import { buildRepoRowActions, type RepoRowActionDeps } from './repoRowActions'
 
 export function isRepoUnprotected(r: RepoDiagnostic): boolean {
   return !(r.has_branch_protection && r.status_check_enabled && r.block_on_outdated_branch)
@@ -84,50 +71,17 @@ export function buildRepoPoolFilterFields(
   ]
 }
 
-export function exportRepoDiagnostics(format: 'csv' | 'json', subset: readonly RepoDiagnostic[]): void {
-  if (format === 'json') {
-    exportRowsAsJson('mergerail-repos.json', subset)
-    return
-  }
-  exportRowsAsCsv('mergerail-repos.csv', subset, [
-    { key: 'full_name', header: 'Repository', value: (r) => r.full_name },
-    { key: 'managed', header: 'Managed', value: (r) => r.managed },
-    { key: 'pool', header: 'Pool', value: (r) => r.pool_name },
-    { key: 'branch', header: 'Default Branch', value: (r) => r.default_branch },
-    { key: 'protected', header: 'Protected', value: (r) => !isRepoUnprotected(r) },
-    { key: 'batch_compatible', header: 'Batch Ready', value: (r) => Boolean(r.batch_compatible) },
-  ])
-}
+export const REPO_DIAGNOSTICS_EXPORT_COLUMNS: readonly CsvExportColumn<RepoDiagnostic>[] = [
+  { key: 'full_name', header: 'Repository', value: (r) => r.full_name },
+  { key: 'managed', header: 'Managed', value: (r) => r.managed },
+  { key: 'pool_name', header: 'Pool', value: (r) => r.pool_name },
+  { key: 'default_branch', header: 'Default Branch', value: (r) => r.default_branch },
+  { header: 'Protected', value: (r) => !isRepoUnprotected(r) },
+  { key: 'batch_compatible', header: 'Batch Ready', value: (r) => Boolean(r.batch_compatible) },
+]
 
-interface CreateRepoColumnsOptions {
-  locale: Locale
-  canWriteRepos: boolean
-  canLinkRepos: boolean
-  canReadPolicies?: boolean
-  syncPending: boolean
-  enableBatchPending: boolean
-  onOpenOnboarding: (fullName: string, trigger: HTMLButtonElement) => void
-  onInspectPolicy?: (fullName: string) => void
-  onNavigateEvents: (fullName: string) => void
-  onSyncLabels: (fullName: string) => void
-  onEnableBatch: (fullName: string) => void
-  onUnlink: (fullName: string) => void
-}
-
-export function createRepoColumns({
-  locale,
-  canWriteRepos,
-  canLinkRepos,
-  canReadPolicies = true,
-  syncPending,
-  enableBatchPending,
-  onOpenOnboarding,
-  onInspectPolicy,
-  onNavigateEvents,
-  onSyncLabels,
-  onEnableBatch,
-  onUnlink,
-}: CreateRepoColumnsOptions): DataTableColumn<RepoDiagnostic>[] {
+export function createRepoColumns(actionDeps: RepoRowActionDeps): DataTableColumn<RepoDiagnostic>[] {
+  const { locale, canReadPolicies = true, onOpenOnboarding, onInspectPolicy } = actionDeps
   const t = getMessages(locale)
   return [
     {
@@ -211,65 +165,42 @@ export function createRepoColumns({
       pinned: true,
       align: 'right',
       cellClassName: 'whitespace-nowrap',
-      render: (r) => (
-        <div className="inline-flex items-center justify-end gap-1.5">
-          <Button size="sm" variant="outline" onClick={(event) => onOpenOnboarding(r.full_name, event.currentTarget)}>
-            <ClipboardCheck className="h-3.5 w-3.5" />
-            {t.repos.onboarding.action}
-          </Button>
-          {canReadPolicies && onInspectPolicy && (
-            <Button
-              size="sm"
-              variant="ghost"
-              data-testid={`repo-effective-policy-btn-${r.full_name}`}
-              onClick={() => onInspectPolicy(r.full_name)}
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span>{t.policies.effectivePolicy.triggerBtn}</span>
+      render: (r) => {
+        const moreLabel = `${t.status.moreActions}: ${r.full_name}`
+        return (
+          <div className="inline-flex items-center justify-end gap-1.5">
+            <Button size="sm" variant="outline" onClick={(event) => onOpenOnboarding(r.full_name, event.currentTarget)}>
+              <ClipboardCheck className="h-3.5 w-3.5" />
+              {t.repos.onboarding.action}
             </Button>
-          )}
-          <Button size="sm" variant="ghost" asChild>
-            <Link to={`/queues?tab=history&repo=${encodeURIComponent(r.full_name)}`}>
-              <History className="h-3.5 w-3.5" />
-              <span>{t.repos.viewHistory}</span>
-            </Link>
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="iconSm" variant="ghost" aria-label={`${t.status.moreActions}: ${r.full_name}`}>
+            {canReadPolicies && onInspectPolicy && (
+              <Button
+                size="sm"
+                variant="ghost"
+                data-testid={`repo-effective-policy-btn-${r.full_name}`}
+                onClick={() => onInspectPolicy(r.full_name)}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>{t.policies.effectivePolicy.triggerBtn}</span>
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" asChild>
+              <Link to={`/queues?tab=history&repo=${encodeURIComponent(r.full_name)}`}>
+                <History className="h-3.5 w-3.5" />
+                <span>{t.repos.viewHistory}</span>
+              </Link>
+            </Button>
+            <AppActionMenu
+              actions={buildRepoRowActions(r, { ...actionDeps, includeInlinePrimary: false })}
+              label={moreLabel}
+            >
+              <Button size="iconSm" variant="ghost" aria-label={moreLabel}>
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuItem onSelect={() => onNavigateEvents(r.full_name)}>
-                <ScrollText className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
-                <span>{t.repos.viewEvents}</span>
-              </DropdownMenuItem>
-              {canWriteRepos && (
-                <DropdownMenuItem disabled={syncPending} onSelect={() => onSyncLabels(r.full_name)}>
-                  <Tag className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
-                  <span>{t.repos.syncLabels}</span>
-                </DropdownMenuItem>
-              )}
-              {canWriteRepos && !r.batch_compatible && (r.required_approvals ?? 0) === 0 && (
-                <DropdownMenuItem disabled={enableBatchPending} onSelect={() => onEnableBatch(r.full_name)}>
-                  <Layers className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
-                  <span>{t.repos.enableBatchPrereq}</span>
-                </DropdownMenuItem>
-              )}
-              {canLinkRepos && r.managed && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem destructive onSelect={() => onUnlink(r.full_name)}>
-                    <Unlink className="h-3.5 w-3.5" />
-                    <span>{t.repos.unlinkRepo}</span>
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      ),
+            </AppActionMenu>
+          </div>
+        )
+      },
     },
   ]
 }

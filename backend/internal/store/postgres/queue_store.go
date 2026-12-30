@@ -233,18 +233,7 @@ func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.History
 		return nil, 0, err
 	}
 
-	limit := filter.Limit
-	if limit <= 0 || limit > 100 {
-		limit = 30
-	}
-	offset := max(filter.Offset, 0)
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+queueItemCols+`
-		FROM queue_items `+terminalHistoryWhereSQL+`
-		ORDER BY COALESCE(NULLIF(completed_at, ''), updated_at) DESC, id DESC
-		LIMIT $6 OFFSET $7`,
-		repo, state, ejectCategory, unrestricted, scopeJSON, limit, offset,
-	)
+	rows, err := s.queryTerminalQueueItemsPage(ctx, repo, state, ejectCategory, unrestricted, scopeJSON, filter)
 	if err != nil {
 		return nil, 0, err
 	}

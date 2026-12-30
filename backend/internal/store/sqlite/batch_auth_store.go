@@ -194,11 +194,11 @@ func getUserByIDQuery(ctx context.Context, q sqlRowQuerier, id string) (*domain.
 	return &u, nil
 }
 
-// ListUsers returns all users ordered by ID.
+// ListUsers returns all users ordered by username and ID.
 func (s *Store) ListUsers(ctx context.Context) ([]domain.User, error) {
 	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at
-		FROM users ORDER BY id ASC`)
+		FROM users ORDER BY username ASC, id ASC`)
 	if err != nil {
 		return nil, err
 	}

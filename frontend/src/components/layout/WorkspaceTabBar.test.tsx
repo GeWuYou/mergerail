@@ -1,8 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { TooltipProvider } from '@gewuyou/gkit-ui'
 import type { ConsoleRouteId } from '@/app/routeManifest'
+import * as browserPlatform from '@/platform/browser'
 import { useUIStore } from '@/stores/uiStore'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 
@@ -50,14 +52,23 @@ function Harness({
   )
 }
 
-function renderTabs(initialEntries: string[] = ['/'], allowedRouteIds: readonly ConsoleRouteId[] = ALL_ROUTES) {
-  return render(
-    <MemoryRouter initialEntries={initialEntries}>
-      <Routes>
-        <Route path="*" element={<Harness allowedRouteIds={allowedRouteIds} liveQueueCount={3} />} />
-      </Routes>
-    </MemoryRouter>,
-  )
+function renderTabs(
+  initialEntries: string[] = ['/'],
+  allowedRouteIds: readonly ConsoleRouteId[] = ALL_ROUTES,
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
+  return {
+    queryClient,
+    ...render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={initialEntries}>
+          <Routes>
+            <Route path="*" element={<Harness allowedRouteIds={allowedRouteIds} liveQueueCount={3} />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    ),
+  }
 }
 
 describe('WorkspaceTabBar (useWorkbenchTabs)', () => {
@@ -70,6 +81,7 @@ describe('WorkspaceTabBar (useWorkbenchTabs)', () => {
 
   afterEach(() => {
     cleanup()
+    vi.restoreAllMocks()
     window.sessionStorage.clear()
     window.localStorage.clear()
   })
@@ -120,18 +132,20 @@ describe('WorkspaceTabBar (useWorkbenchTabs)', () => {
   })
 
   it('prunes unauthorized routes via reconcileTabs and supports keyboard shortcuts except in inputs', () => {
-    const { rerender } = renderTabs(['/'])
+    const { rerender, queryClient } = renderTabs(['/'])
 
     fireEvent.click(screen.getByText('go-queues-history'))
     fireEvent.click(screen.getByText('go-audit'))
     expect(screen.getByRole('button', { name: /^Security Audit$/i })).toBeInTheDocument()
 
     rerender(
-      <MemoryRouter initialEntries={['/audit']}>
-        <Routes>
-          <Route path="*" element={<Harness allowedRouteIds={['dashboard', 'queues']} liveQueueCount={3} />} />
-        </Routes>
-      </MemoryRouter>,
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/audit']}>
+          <Routes>
+            <Route path="*" element={<Harness allowedRouteIds={['dashboard', 'queues']} liveQueueCount={3} />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
     )
     expect(screen.queryByRole('button', { name: /^Security Audit$/i })).not.toBeInTheDocument()
 
@@ -150,7 +164,7 @@ describe('WorkspaceTabBar (useWorkbenchTabs)', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/')
   })
 
-  it('supports Close Others, Close Right, and Close All from actions menu and hides when toggled off', async () => {
+  it('supports Close Left, Close Others, Close Right, Close All, Reopen Closed, and hides when toggled off', async () => {
     const { container } = renderTabs(['/'])
 
     fireEvent.click(screen.getByText('go-queues-history'))
@@ -166,11 +180,25 @@ describe('WorkspaceTabBar (useWorkbenchTabs)', () => {
     expect(container.querySelectorAll('[data-workspace-tab]')).toHaveLength(3)
     expect(screen.queryByRole('button', { name: /^Security Audit$/i })).not.toBeInTheDocument()
 
+    // Reopen last closed tab (Security Audit)
+    fireEvent.pointerDown(actionsBtn)
+    fireEvent.click(actionsBtn)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Reopen closed tab' }))
+    expect(container.querySelectorAll('[data-workspace-tab]')).toHaveLength(4)
+    expect(screen.getByTestId('location')).toHaveTextContent('/audit')
+
+    // Close tabs to the left of Security Audit (closes Live Queues and Repositories; keeps pinned Dashboard)
+    fireEvent.pointerDown(actionsBtn)
+    fireEvent.click(actionsBtn)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Close tabs to the left' }))
+    expect(container.querySelectorAll('[data-workspace-tab]')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: /^Repositories$/i })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('go-queues-history'))
     fireEvent.pointerDown(actionsBtn)
     fireEvent.click(actionsBtn)
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Close other tabs' }))
     expect(container.querySelectorAll('[data-workspace-tab]')).toHaveLength(2)
-    expect(screen.queryByRole('button', { name: /^Live Queues/i })).not.toBeInTheDocument()
 
     fireEvent.pointerDown(actionsBtn)
     fireEvent.click(actionsBtn)
@@ -182,5 +210,39 @@ describe('WorkspaceTabBar (useWorkbenchTabs)', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('workspace-tab-bar')).not.toBeInTheDocument()
     })
+  })
+
+  it('preserves user-pinned non-dashboard tabs across route revisits and supports refresh/open-in-new-tab', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue()
+    const openSpy = vi.spyOn(browserPlatform, 'openExternalUrl').mockImplementation(() => {})
+
+    renderTabs(['/'], ALL_ROUTES, queryClient)
+
+    fireEvent.click(screen.getByText('go-repos'))
+    const actionsBtn = screen.getByRole('button', { name: 'Tab bar actions' })
+
+    // Pin Repositories tab
+    fireEvent.pointerDown(actionsBtn)
+    fireEvent.click(actionsBtn)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Pin Repositories tab' }))
+    expect(screen.queryByRole('button', { name: 'Close Repositories tab' })).not.toBeInTheDocument()
+
+    // Navigate away and back to /repos — pin state MUST survive openTab!
+    fireEvent.click(screen.getByText('go-queues-history'))
+    fireEvent.click(screen.getByText('go-repos'))
+    expect(screen.queryByRole('button', { name: 'Close Repositories tab' })).not.toBeInTheDocument()
+
+    // Refresh active tab invalidates active queries
+    fireEvent.pointerDown(actionsBtn)
+    fireEvent.click(actionsBtn)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Refresh view' }))
+    expect(invalidateSpy).toHaveBeenCalledWith({ type: 'active' })
+
+    // Open in new tab delegates to approved browser adapter
+    fireEvent.pointerDown(actionsBtn)
+    fireEvent.click(actionsBtn)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Open in new browser tab' }))
+    expect(openSpy).toHaveBeenCalledWith(expect.stringContaining('/repos'))
   })
 })

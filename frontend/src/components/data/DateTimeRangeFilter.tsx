@@ -2,23 +2,36 @@ import { useMemo, useState } from 'react'
 import {
   AppDateTimeRangePicker,
   AppFloatingBatchBar,
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
+  formatDateTimeRangeLabel,
+  parseDateTimeRangeFilterValue,
+  serializeDateTimeRangeFilterValue,
   type AdaptiveFilterField,
   type DateTimeRangePreset,
   type DateTimeRangeTimezoneMode,
   type DateTimeRangeValue,
 } from '@gewuyou/gkit-ui'
-import { Download } from 'lucide-react'
 import { getMessages, type Locale } from '@/locales'
 
-function isoRangeDaysAgo(days: number): { start: string; end: string } {
+function isoRangeHoursAgo(hours: number, mode: DateTimeRangeTimezoneMode): DateTimeRangeValue {
   const now = new Date()
-  const start = new Date(now.getTime() - days * 86400_000)
-  return { start: start.toISOString(), end: now.toISOString() }
+  const start = new Date(now.getTime() - hours * 3600_000)
+  return { start: start.toISOString(), end: now.toISOString(), mode }
+}
+
+function buildDateTimeRangePresets(locale: Locale): DateTimeRangePreset[] {
+  const t = getMessages(locale)
+  return [
+    { key: '1h', label: t.dashboard.window1h, range: (mode) => isoRangeHoursAgo(1, mode) },
+    { key: '6h', label: t.dashboard.window6h, range: (mode) => isoRangeHoursAgo(6, mode) },
+    { key: '24h', label: t.dashboard.window24h, range: (mode) => isoRangeHoursAgo(24, mode) },
+    { key: '7d', label: t.dashboard.window7d, range: (mode) => isoRangeHoursAgo(24 * 7, mode) },
+    { key: '30d', label: t.dashboard.window30d, range: (mode) => isoRangeHoursAgo(24 * 30, mode) },
+  ]
+}
+
+export function parseDateRangeParamValue(raw: string): { since: string | null; until: string | null } {
+  const parsed = parseDateTimeRangeFilterValue(raw, 'utc')
+  return { since: parsed.start, until: parsed.end }
 }
 
 export function DateTimeRangeFilter({
@@ -34,15 +47,7 @@ export function DateTimeRangeFilter({
 }) {
   const t = getMessages(locale)
   const [mode, setMode] = useState<DateTimeRangeTimezoneMode>('utc')
-
-  const presets = useMemo<DateTimeRangePreset[]>(
-    () => [
-      { key: '24h', label: t.dashboard.window24h, range: { ...isoRangeDaysAgo(1), mode } },
-      { key: '7d', label: t.dashboard.window7d, range: { ...isoRangeDaysAgo(7), mode } },
-      { key: '30d', label: t.dashboard.window30d, range: { ...isoRangeDaysAgo(30), mode } },
-    ],
-    [mode, t.dashboard.window24h, t.dashboard.window30d, t.dashboard.window7d],
-  )
+  const presets = useMemo(() => buildDateTimeRangePresets(locale), [locale])
 
   const handleChange = (next: DateTimeRangeValue) => {
     if (next.mode) setMode(next.mode)
@@ -65,56 +70,40 @@ export function DateTimeRangeFilter({
   )
 }
 
-export function ExportMenuButton({
-  locale,
-  disabled,
-  onExportCsv,
-  onExportJson,
-}: {
-  locale: Locale
-  disabled?: boolean
-  onExportCsv: () => void
-  onExportJson: () => void
-}) {
-  const t = getMessages(locale)
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" size="sm" disabled={disabled} data-testid="table-export-btn">
-          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{t.p1.export}</span>
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={onExportCsv}>{t.p1.exportCsv}</DropdownMenuItem>
-        <DropdownMenuItem onSelect={onExportJson}>{t.p1.exportJson}</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
 export function createDateRangeFilterField({
   sinceIso,
   untilIso,
   locale,
-  onChange,
 }: {
   sinceIso: string
   untilIso: string
   locale: Locale
-  onChange: (next: { since: string | null; until: string | null }) => void
 }): AdaptiveFilterField {
   const t = getMessages(locale)
+  const presets = buildDateTimeRangePresets(locale)
+  const value = serializeDateTimeRangeFilterValue({
+    start: sinceIso || null,
+    end: untilIso || null,
+    mode: 'utc',
+  })
+
   return {
     key: 'dateRange',
     label: t.p1.dateRangePlaceholder,
-    control: 'custom',
-    value: sinceIso || untilIso ? `${sinceIso}..${untilIso}` : '',
+    control: 'datetime-range',
+    value,
     defaultValue: '',
+    placeholder: t.p1.dateRangePlaceholder,
+    dateTimePresets: presets,
+    defaultTimezoneMode: 'utc',
+    allowTimezoneToggle: true,
     estimatedWidth: 260,
-    renderField: () => (
-      <DateTimeRangeFilter sinceIso={sinceIso} untilIso={untilIso} locale={locale} onChange={onChange} />
-    ),
+    formatValue: (raw) =>
+      formatDateTimeRangeLabel(parseDateTimeRangeFilterValue(raw, 'utc'), {
+        locale,
+        presets,
+        includeTimezone: true,
+      }),
   }
 }
 

@@ -3,11 +3,9 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AppErrorFeedback,
-  AppSegmentedControl,
   Button,
   DomainCard,
   EmptyState,
-  Input,
   PageHeader,
   Skeleton,
   Tabs,
@@ -15,7 +13,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@gewuyou/gkit-ui'
-import { GitBranch, GitPullRequest, History, RefreshCw, Search, Sliders } from 'lucide-react'
+import { GitPullRequest, History, RefreshCw, Sliders } from 'lucide-react'
 import { api, type CreateRepoRevertResponse, type RepoQueueView } from '@/api/client'
 import { RealtimePauseBanner } from '@/components/layout/AppShellParts'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
@@ -27,7 +25,7 @@ import { useUIStore } from '@/stores/uiStore'
 import { LiveQueueBulkTriageDock } from './LiveQueueBulkTriageDock'
 import { QueueHistoryTable } from './QueueHistoryTable'
 import type { QueueInspectTarget } from './QueueItemDrawer'
-import { QueueSavedViewsBar, useQueueSavedViewsState } from './QueueSavedViewsBar'
+import { LiveQueueFilterBar, QueueSavedViewsBar, useQueueSavedViewsState } from './QueueSavedViewsBar'
 import {
   countBuiltInViewMatches,
   filterQueuesBySavedView,
@@ -214,11 +212,6 @@ export function QueuesPage() {
     onAbortedBatch: () => setAbortBatchTarget(null),
   })
 
-  const statusFilterOptions: { value: QueueStatusFilter; label: string }[] = [
-    { value: 'all', label: t.queues.filterAll.replace('{count}', String(statusCounts.all)) },
-    { value: 'active', label: t.queues.filterActive.replace('{count}', String(statusCounts.active)) },
-    { value: 'paused', label: t.queues.filterPaused.replace('{count}', String(statusCounts.paused)) },
-  ]
   const activePendingKey =
     promoteMut.isPending && promoteMut.variables
       ? `promote:${promoteMut.variables.full}#${promoteMut.variables.pr}`
@@ -283,44 +276,20 @@ export function QueuesPage() {
             onDeleteCustom={savedViews.deleteCustom}
           />
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-            <div className="relative w-full sm:w-80">
-              <Search className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
-              <Input
-                value={query}
-                onChange={(e) => handleQueryChange(e.target.value)}
-                placeholder={t.queues.searchRepo}
-                aria-label={t.queues.searchRepo}
-                className="pl-9"
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-              <Button
-                type="button"
-                size="sm"
-                variant={showDag ? 'secondary' : 'outline'}
-                aria-pressed={showDag}
-                data-testid="toggle-dag-btn"
-                onClick={() => {
-                  const next = !showDag
-                  setShowDag(next)
-                  updateUrlParams({ dag: next ? '1' : null })
-                }}
-              >
-                <GitBranch className="h-3.5 w-3.5" />
-                <span>{t.p1.queues.dagToggle}</span>
-              </Button>
-              <AppSegmentedControl
-                value={statusFilter}
-                onValueChange={(nextStatus) => updateUrlParams({ status: nextStatus === 'all' ? null : nextStatus })}
-                options={statusFilterOptions}
-                size="sm"
-                scrollable
-                ariaLabel={t.queues.statusFilterLabel}
-                className="w-full sm:w-auto"
-              />
-            </div>
-          </div>
+          <LiveQueueFilterBar
+            locale={locale}
+            query={query}
+            onQueryChange={handleQueryChange}
+            showDag={showDag}
+            onToggleDag={() => {
+              const next = !showDag
+              setShowDag(next)
+              updateUrlParams({ dag: next ? '1' : null })
+            }}
+            statusFilter={statusFilter}
+            onStatusFilterChange={(nextStatus) => updateUrlParams({ status: nextStatus === 'all' ? null : nextStatus })}
+            statusCounts={statusCounts}
+          />
 
           <DomainCard title={t.dashboard.repoQueues} description={t.dashboard.repoQueuesDesc} icon={GitPullRequest}>
             {queuesError && !queuesData ? (

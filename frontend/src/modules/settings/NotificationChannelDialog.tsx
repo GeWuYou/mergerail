@@ -7,6 +7,7 @@ import type {
 } from '@/api/client'
 import {
   AppCheckbox,
+  AppFormValidationFeedback,
   AppSelect,
   Button,
   Dialog,
@@ -99,6 +100,7 @@ export function NotificationChannelDialog({
   const [cooldownSec, setCooldownSec] = useState('')
   const [digestIntervalSec, setDigestIntervalSec] = useState('')
   const [chatopsInteractive, setChatopsInteractive] = useState(false)
+  const [validationError, setValidationError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -142,11 +144,21 @@ export function NotificationChannelDialog({
   }, [open, channel])
 
   function toggleEvent(ev: NotificationEventType) {
+    setValidationError(null)
     setEvents((prev) => (prev.includes(ev) ? prev.filter((item) => item !== ev) : [...prev, ev]))
   }
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault()
+    if (!name.trim()) {
+      setValidationError(tc.name)
+      return
+    }
+    if (events.length === 0) {
+      setValidationError(tc.eventsLabel)
+      return
+    }
+    setValidationError(null)
     const config: Record<string, unknown> = {}
     if (kind === 'telegram' && chatId.trim()) {
       config.chat_id = chatId.trim()
@@ -342,6 +354,8 @@ export function NotificationChannelDialog({
               ))}
             </div>
           </div>
+
+          <AppFormValidationFeedback error={validationError} fieldId={!name.trim() ? 'notify-ch-name' : undefined} />
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

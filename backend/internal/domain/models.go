@@ -318,6 +318,8 @@ type SecurityAuditFilter struct {
 	CursorCreatedAt string
 	CursorID        string
 	FetchExtra      bool
+	SortBy          string
+	SortDir         string
 }
 
 // User represents a console user authenticated via Gitea OAuth2 or break-glass token.

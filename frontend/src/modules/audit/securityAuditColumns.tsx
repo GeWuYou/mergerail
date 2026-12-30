@@ -1,5 +1,5 @@
-import { Badge, Tooltip, type DataTableColumn } from '@gewuyou/gkit-ui'
-import { Check, Copy } from 'lucide-react'
+import { Badge, MENU_GROUPS, Tooltip, type DataTableColumn, type MenuAction } from '@gewuyou/gkit-ui'
+import { Check, Copy, Filter, Search } from 'lucide-react'
 import type { SecurityAuditLog } from '@/api/client'
 import { getAuditActionMeta, getAuditCategoryMeta, getAuditResultMeta } from '@/lib/auditMeta'
 import { formatDateTime, formatRelativeTime } from '@/lib/utils'
@@ -24,11 +24,18 @@ export function buildSecurityAuditColumns({
       label: t.audit.time,
       pinned: true,
       sortable: true,
+      defaultSortDirection: 'desc',
       cellClassName: 'whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums',
       render: (rec) => (
-        <time dateTime={rec.created_at} title={formatDateTime(rec.created_at, locale)}>
-          {formatRelativeTime(rec.created_at, locale)}
-        </time>
+        <Tooltip content={formatDateTime(rec.created_at, locale)} side="top">
+          <time
+            tabIndex={0}
+            dateTime={rec.created_at}
+            className="cursor-default rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+          >
+            {formatRelativeTime(rec.created_at, locale)}
+          </time>
+        </Tooltip>
       ),
     },
     {
@@ -49,9 +56,9 @@ export function buildSecurityAuditColumns({
       render: (rec) => {
         const meta = getAuditActionMeta(rec.action, locale)
         return (
-          <Badge variant={meta.tone} title={rec.action}>
-            {meta.label}
-          </Badge>
+          <Tooltip content={rec.action} side="top">
+            <Badge variant={meta.tone}>{meta.label}</Badge>
+          </Tooltip>
         )
       },
     },
@@ -79,13 +86,14 @@ export function buildSecurityAuditColumns({
     {
       key: 'target',
       label: t.audit.target,
+      sortable: true,
       cellClassName: 'whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)]',
       render: (rec) => {
         const target = formatAuditTarget(rec)
         return (
-          <span className="block max-w-[240px] truncate" title={target}>
-            {target}
-          </span>
+          <Tooltip content={target} side="top">
+            <span className="block max-w-[240px] truncate">{target}</span>
+          </Tooltip>
         )
       },
     },
@@ -130,4 +138,95 @@ export function buildSecurityAuditColumns({
       ),
     },
   ]
+}
+
+export interface BuildSecurityAuditContextActionsOptions {
+  locale: Locale
+  onCopy: (key: string, value: string) => void
+  onFilterCategory: (category: SecurityAuditLog['category']) => void
+  onFilterAction: (action: string) => void
+  onFilterResult: (result: SecurityAuditLog['result']) => void
+  onSearchActor: (actor: string) => void
+}
+
+export function buildSecurityAuditRowContextActions(
+  rec: SecurityAuditLog,
+  opts: BuildSecurityAuditContextActionsOptions,
+): readonly MenuAction[] {
+  const { locale, onCopy, onFilterCategory, onFilterAction, onFilterResult, onSearchActor } = opts
+  const t = getMessages(locale)
+  const actions: MenuAction[] = []
+
+  if (rec.request_id) {
+    actions.push({
+      key: 'copy-request-id',
+      group: MENU_GROUPS.share,
+      order: 10,
+      label: t.contextMenu.copyRequestId,
+      icon: <Copy className="h-3.5 w-3.5" aria-hidden="true" />,
+      onSelect: () => onCopy(rec.request_id!, rec.request_id!),
+    })
+  }
+
+  if (rec.actor_name) {
+    actions.push({
+      key: 'copy-actor',
+      group: MENU_GROUPS.share,
+      order: 20,
+      label: t.contextMenu.copyActor,
+      icon: <Copy className="h-3.5 w-3.5" aria-hidden="true" />,
+      onSelect: () => onCopy(`actor-${rec.id}`, rec.actor_name!),
+    })
+  }
+
+  if (rec.ip_address) {
+    actions.push({
+      key: 'copy-ip',
+      group: MENU_GROUPS.share,
+      order: 30,
+      label: t.contextMenu.copyIp,
+      icon: <Copy className="h-3.5 w-3.5" aria-hidden="true" />,
+      onSelect: () => onCopy(`ip-${rec.id}`, rec.ip_address!),
+    })
+  }
+
+  actions.push(
+    {
+      key: 'filter-category',
+      group: MENU_GROUPS.organize,
+      order: 10,
+      label: t.contextMenu.filterByCategory,
+      icon: <Filter className="h-3.5 w-3.5" aria-hidden="true" />,
+      onSelect: () => onFilterCategory(rec.category),
+    },
+    {
+      key: 'filter-action',
+      group: MENU_GROUPS.organize,
+      order: 20,
+      label: t.contextMenu.filterByAction,
+      icon: <Filter className="h-3.5 w-3.5" aria-hidden="true" />,
+      onSelect: () => onFilterAction(rec.action),
+    },
+    {
+      key: 'filter-result',
+      group: MENU_GROUPS.organize,
+      order: 30,
+      label: t.contextMenu.filterByResult,
+      icon: <Filter className="h-3.5 w-3.5" aria-hidden="true" />,
+      onSelect: () => onFilterResult(rec.result),
+    },
+  )
+
+  if (rec.actor_name) {
+    actions.push({
+      key: 'search-actor',
+      group: MENU_GROUPS.organize,
+      order: 40,
+      label: t.contextMenu.searchActor,
+      icon: <Search className="h-3.5 w-3.5" aria-hidden="true" />,
+      onSelect: () => onSearchActor(rec.actor_name!),
+    })
+  }
+
+  return actions
 }

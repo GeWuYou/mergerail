@@ -6,6 +6,7 @@ import { BrandMark } from '@/components/branding/BrandMark'
 import {
   AppCollapsible,
   AppErrorBoundary,
+  AppFormValidationFeedback,
   AppScrollArea,
   Button,
   CardContent,
@@ -77,6 +78,7 @@ export function AuthGate({
     return new URLSearchParams(window.location.search).get('auth_error') ?? ''
   })
   const [submitError, setSubmitError] = useState('')
+  const [tokenError, setTokenError] = useState('')
   const [loading, setLoading] = useState(false)
   const [passkeyLoading, setPasskeyLoading] = useState(false)
   const [showTokenForm, setShowTokenForm] = useState(!hasPrimaryAuth)
@@ -94,15 +96,20 @@ export function AuthGate({
     triggerStagePulse()
     setAuthErrorCode('')
     setSubmitError('')
+    setTokenError('')
+    if (!token.trim()) {
+      setTokenError(t.auth.invalid)
+      return
+    }
     setLoading(true)
     try {
       await api.login(token.trim())
       onAuthenticated()
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        setSubmitError(t.auth.invalid)
+        setTokenError(t.auth.invalid)
       } else {
-        setSubmitError(resolveApiErrorMessage(err, t.apiErrors))
+        setTokenError(resolveApiErrorMessage(err, t.apiErrors))
       }
     } finally {
       setLoading(false)
@@ -249,7 +256,10 @@ export function AuthGate({
                             type="password"
                             value={token}
                             onFocus={triggerStagePulse}
-                            onChange={(e) => setToken(e.target.value)}
+                            onChange={(e) => {
+                              setToken(e.target.value)
+                              if (tokenError) setTokenError('')
+                            }}
                             placeholder={t.auth.placeholder}
                             className="pl-9"
                             autoFocus={!hasPrimaryAuth}
@@ -257,6 +267,7 @@ export function AuthGate({
                           />
                         </div>
                       </div>
+                      <AppFormValidationFeedback error={tokenError || null} fieldId="admin-token-input" />
                       <Button
                         type="submit"
                         size="lg"

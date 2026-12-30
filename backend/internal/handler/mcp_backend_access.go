@@ -10,28 +10,36 @@ import (
 	"github.com/GeWuYou/mergerail/internal/railclient"
 )
 
-func (b *mcpBackend) ListEvents(ctx context.Context, repo, kind string, pr, limit, offset int, cursor string) (generated.AuditEventListResponse, error) {
+func (b *mcpBackend) ListEvents(ctx context.Context, query railclient.EventQuery) (generated.AuditEventListResponse, error) {
 	var params generated.ListEventsParams
-	if r := strings.TrimSpace(repo); r != "" {
+	if r := strings.TrimSpace(query.Repo); r != "" {
 		params.Repo = &r
 	}
-	if k := strings.TrimSpace(kind); k != "" {
+	if k := strings.TrimSpace(query.Kind); k != "" {
 		params.Kind = &k
 	}
-	if pr > 0 {
-		p := pr
+	if query.PR > 0 {
+		p := query.PR
 		params.Pr = &p
 	}
-	if c := strings.TrimSpace(cursor); c != "" {
+	if c := strings.TrimSpace(query.Cursor); c != "" {
 		params.Cursor = &c
 	}
-	if limit > 0 {
-		l := limit
+	if query.Limit > 0 {
+		l := query.Limit
 		params.Limit = &l
 	}
-	if offset > 0 {
-		o := offset
+	if query.Offset > 0 {
+		o := query.Offset
 		params.Offset = &o
+	}
+	if sb := strings.TrimSpace(query.SortBy); sb != "" {
+		v := generated.ListEventsParamsSortBy(sb)
+		params.SortBy = &v
+	}
+	if sd := strings.TrimSpace(query.SortDir); sd != "" {
+		v := generated.ListEventsParamsSortDir(sd)
+		params.SortDir = &v
 	}
 	resp, err := b.srv.ListEvents(ctx, generated.ListEventsRequestObject{Params: params})
 	if err != nil {
@@ -90,6 +98,14 @@ func (b *mcpBackend) ListSecurityAuditLogs(ctx context.Context, query railclient
 	if query.Offset > 0 {
 		o := query.Offset
 		params.Offset = &o
+	}
+	if sb := strings.TrimSpace(query.SortBy); sb != "" {
+		v := generated.ListSecurityAuditLogsParamsSortBy(sb)
+		params.SortBy = &v
+	}
+	if sd := strings.TrimSpace(query.SortDir); sd != "" {
+		v := generated.ListSecurityAuditLogsParamsSortDir(sd)
+		params.SortDir = &v
 	}
 	resp, err := b.srv.ListSecurityAuditLogs(ctx, generated.ListSecurityAuditLogsRequestObject{Params: params})
 	if err != nil {

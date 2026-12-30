@@ -22,6 +22,8 @@ func runEvents(ctx context.Context, opts globalOpts, args []string, stdout, stde
 	cursor := fs.String("cursor", "", "Opaque keyset pagination cursor from next_cursor")
 	limit := fs.Int("limit", 30, "Limit")
 	offset := fs.Int("offset", 0, "Offset (mutually exclusive with --cursor)")
+	sortBy := fs.String("sort-by", "", "Sort field: time|repo|kind|actor (default: time)")
+	sortDir := fs.String("sort-dir", "", "Sort direction: asc|desc (default: desc)")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -30,7 +32,16 @@ func runEvents(ctx context.Context, opts globalOpts, args []string, stdout, stde
 	if err != nil {
 		return err
 	}
-	res, err := cli.ListEvents(ctx, *repo, *kind, *pr, *limit, *offset, *cursor)
+	res, err := cli.ListEvents(ctx, railclient.EventQuery{
+		Repo:    *repo,
+		Kind:    *kind,
+		PR:      *pr,
+		Limit:   *limit,
+		Offset:  *offset,
+		Cursor:  *cursor,
+		SortBy:  strings.TrimSpace(*sortBy),
+		SortDir: strings.TrimSpace(*sortDir),
+	})
 	if err != nil {
 		return err
 	}
@@ -74,6 +85,8 @@ func runAuditList(ctx context.Context, opts globalOpts, args []string, stdout, s
 	cursor := fs.String("cursor", "", "Opaque keyset pagination cursor from next_cursor")
 	limit := fs.Int("limit", 50, "Limit (1..200)")
 	offset := fs.Int("offset", 0, "Offset (mutually exclusive with --cursor)")
+	sortBy := fs.String("sort-by", "", "Sort field: time|category|action|outcome|actor|target (default: time)")
+	sortDir := fs.String("sort-dir", "", "Sort direction: asc|desc (default: desc)")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -93,6 +106,8 @@ func runAuditList(ctx context.Context, opts globalOpts, args []string, stdout, s
 		Cursor:   strings.TrimSpace(*cursor),
 		Limit:    *limit,
 		Offset:   *offset,
+		SortBy:   strings.TrimSpace(*sortBy),
+		SortDir:  strings.TrimSpace(*sortDir),
 	})
 	if err != nil {
 		return err

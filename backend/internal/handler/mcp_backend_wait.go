@@ -21,8 +21,8 @@ func (r inProcessWaitReader) GetRepoQueue(ctx context.Context, owner, repo strin
 	return r.b.GetRepoQueue(ctx, owner, repo)
 }
 
-func (r inProcessWaitReader) ListQueueHistory(ctx context.Context, repo, state, ejectCategory string, limit, offset int) (generated.QueueHistoryResponse, error) {
-	return r.b.ListQueueHistory(ctx, repo, state, ejectCategory, limit, offset)
+func (r inProcessWaitReader) ListQueueHistory(ctx context.Context, query railclient.QueueHistoryQuery) (generated.QueueHistoryResponse, error) {
+	return r.b.ListQueueHistory(ctx, query)
 }
 
 func (r inProcessWaitReader) QueueItemDiagnostics(ctx context.Context, owner, repo string, pr int, attemptID string) (generated.QueueItemDiagnostics, error) {

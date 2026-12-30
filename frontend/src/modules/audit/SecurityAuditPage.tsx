@@ -5,10 +5,12 @@ import {
   AppDataTable,
   AppListPanel,
   AppTableColumnSettings,
+  AppTableExportMenu,
   Badge,
   EmptyState,
   PageHeader,
   useCopyWithFeedback,
+  useDebouncedValue,
   useDeferredPending,
   type AdaptiveFilterField,
   type AppDataTableSort,
@@ -16,7 +18,11 @@ import {
 } from '@gewuyou/gkit-ui'
 import { Lock, ShieldCheck } from 'lucide-react'
 import { api, type SecurityAuditCategory, type SecurityAuditLog, type SecurityAuditResult } from '@/api/client'
-import { createDateRangeFilterField, ExportBatchBar, ExportMenuButton } from '@/components/data/DateTimeRangeFilter'
+import {
+  createDateRangeFilterField,
+  ExportBatchBar,
+  parseDateRangeParamValue,
+} from '@/components/data/DateTimeRangeFilter'
 import { useTableColumnSettings } from '@/components/data/useTableColumnSettings'
 import { RealtimePauseBanner } from '@/components/layout/AppShellParts'
 import {
@@ -27,23 +33,49 @@ import {
   getAuditCategoryMeta,
   getAuditResultMeta,
 } from '@/lib/auditMeta'
-import { sortRowsByAccessor, useDebouncedValue } from '@/lib/tableExport'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { useServerPageBounds, useUrlPagination } from '@/lib/useUrlPagination'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-import { buildSecurityAuditColumns } from './securityAuditColumns'
-import { exportSecurityAuditRows, formatAuditTarget, SecurityAuditMobileCard } from './SecurityAuditMobileCard'
+import { buildSecurityAuditColumns, buildSecurityAuditRowContextActions } from './securityAuditColumns'
+import {
+  exportSecurityAuditRows,
+  formatAuditTarget,
+  SECURITY_AUDIT_EXPORT_COLUMNS,
+  SecurityAuditMobileCard,
+} from './SecurityAuditMobileCard'
 import { SecurityAuditSiemExportButton } from './SecurityAuditSiemExportButton'
 
 const PAGE_SIZES = [10, 20, 50, 100] as const
 const DEFAULT_PAGE_SIZE = 50
+const DEFAULT_SORT: AppDataTableSort = { key: 'time', direction: 'desc' }
+const AUDIT_API_SORT_KEYS = ['time', 'category', 'action', 'outcome', 'actor', 'target'] as const
 const getAuditRowKey = (rec: SecurityAuditLog) => rec.id
+
+function toApiSortBy(colKey: string): string {
+  return colKey === 'result' ? 'outcome' : colKey
+}
+
+function toColumnSortKey(rawKey: string): string {
+  return rawKey === 'outcome' ? 'result' : rawKey
+}
+
+function parseAuditSortParam(rawKey: string | null, rawDir: string | null): AppDataTableSort {
+  if (!rawKey) return DEFAULT_SORT
+  const apiKey = toApiSortBy(rawKey)
+  if (!(AUDIT_API_SORT_KEYS as readonly string[]).includes(apiKey)) {
+    return DEFAULT_SORT
+  }
+  const colKey = toColumnSortKey(apiKey)
+  const direction = rawDir === 'asc' || rawDir === 'desc' ? rawDir : colKey === 'time' ? 'desc' : 'asc'
+  return { key: colKey, direction }
+}
 
 export function SecurityAuditPage() {
   const locale = useUIStore((s) => s.locale)
+  const displayTimezone = useUIStore((s) => s.displayTimezone)
   const showToast = useUIStore((s) => s.showToast)
   const t = getMessages(locale)
   const { auth, isAdmin } = useAuthCapabilities()
@@ -72,8 +104,12 @@ export function SecurityAuditPage() {
     : ''
   const sinceParam = searchParams.get('since') ?? ''
   const untilParam = searchParams.get('until') ?? ''
+  const sort = useMemo(
+    () => parseAuditSortParam(searchParams.get('sort_by'), searchParams.get('sort_dir')),
+    [searchParams],
+  )
+  const apiSortBy = toApiSortBy(sort.key)
 
-  const [sort, setSort] = useState<AppDataTableSort | null>({ key: 'time', direction: 'desc' })
   const [selectedKeys, setSelectedKeys] = useState<DataTableRowKey[]>([])
   const [selectedRows, setSelectedRows] = useState<readonly SecurityAuditLog[]>([])
   const clearSelection = useCallback(() => {
@@ -100,6 +136,8 @@ export function SecurityAuditPage() {
       debouncedQuery,
       sinceParam,
       untilParam,
+      apiSortBy,
+      sort.direction,
       page,
       pageSize,
     ],
@@ -111,6 +149,8 @@ export function SecurityAuditPage() {
         q: debouncedQuery.trim() || undefined,
         since: sinceParam || undefined,
         until: untilParam || undefined,
+        sort_by: apiSortBy,
+        sort_dir: sort.direction,
         limit: pageSize,
         offset: (page - 1) * pageSize,
       }),
@@ -121,18 +161,19 @@ export function SecurityAuditPage() {
 
   const showPending = useDeferredPending(isFetching && isPlaceholderData)
   useServerPageBounds(page, pageSize, data?.total, setPage, isPlaceholderData)
-  const items = useMemo(
-    () =>
-      sortRowsByAccessor(data?.items ?? [], sort, {
-        time: (r) => r.created_at,
-        category: (r) => r.category,
-        action: (r) => r.action,
-        result: (r) => r.result,
-        actor: (r) => r.actor_name ?? r.actor_type,
-      }),
-    [data?.items, sort],
-  )
+  const items = useMemo(() => data?.items ?? [], [data?.items])
   const total = data?.total ?? items.length
+
+  const handleSortModelChange = useCallback(
+    (next: AppDataTableSort | null) => {
+      if (!next || (next.key === DEFAULT_SORT.key && next.direction === DEFAULT_SORT.direction)) {
+        updateParams({ sort_by: null, sort_dir: null, page: null, cursor: null })
+        return
+      }
+      updateParams({ sort_by: toApiSortBy(next.key), sort_dir: next.direction, page: null, cursor: null })
+    },
+    [updateParams],
+  )
 
   const copyRequestId = useCallback((reqId: string) => void copy(reqId, reqId), [copy])
 
@@ -201,7 +242,6 @@ export function SecurityAuditPage() {
         sinceIso: sinceParam,
         untilIso: untilParam,
         locale,
-        onChange: ({ since, until }) => updateParams({ since, until, page: null }),
       }),
     ],
     [
@@ -215,21 +255,38 @@ export function SecurityAuditPage() {
       sinceParam,
       t.audit,
       untilParam,
-      updateParams,
     ],
   )
 
-  const columns = useMemo(
-    () =>
-      buildSecurityAuditColumns({
-        locale,
-        copiedReqId,
-        onCopyRequestId: copyRequestId,
-      }),
-    [copiedReqId, copyRequestId, locale],
-  )
+  const columns = useMemo(() => {
+    void displayTimezone
+    return buildSecurityAuditColumns({
+      locale,
+      copiedReqId,
+      onCopyRequestId: copyRequestId,
+    })
+  }, [copiedReqId, copyRequestId, displayTimezone, locale])
 
   const columnSettings = useTableColumnSettings('security-audit-log', columns)
+
+  const rowContextMenu = useMemo(
+    () => ({
+      label: t.contextMenu.rowActions,
+      getActions: (rec: SecurityAuditLog) =>
+        buildSecurityAuditRowContextActions(rec, {
+          locale,
+          onCopy: (key, value) => void copy(key, value),
+          onFilterCategory: (category) => updateParams({ category, action: null, page: null, cursor: null }),
+          onFilterAction: (action) => updateParams({ action, page: null, cursor: null }),
+          onFilterResult: (result) => updateParams({ result, page: null, cursor: null }),
+          onSearchActor: (actor) => {
+            setQueryInput(actor)
+            updateParams({ q: actor, page: null, cursor: null })
+          },
+        }),
+    }),
+    [copy, locale, t.contextMenu.rowActions, updateParams],
+  )
 
   if (authResolved && !isAdmin) {
     return (
@@ -260,15 +317,18 @@ export function SecurityAuditPage() {
             fields={filterFields}
             onFieldChange={(key, val) => {
               const s = typeof val === 'string' ? val : ''
-              if (key === 'category') updateParams({ category: s || null, action: null, page: null })
-              else if (key === 'action') updateParams({ action: s || null, page: null })
-              else if (key === 'result') updateParams({ result: s || null, page: null })
-              else if (key === 'dateRange' && !s) updateParams({ since: null, until: null, page: null })
+              if (key === 'category') updateParams({ category: s || null, action: null, page: null, cursor: null })
+              else if (key === 'action') updateParams({ action: s || null, page: null, cursor: null })
+              else if (key === 'result') updateParams({ result: s || null, page: null, cursor: null })
+              else if (key === 'dateRange') {
+                const { since, until } = parseDateRangeParamValue(s)
+                updateParams({ since, until, page: null, cursor: null })
+              }
             }}
             searchValue={queryInput}
             onSearchChange={(val) => {
               setQueryInput(val)
-              updateParams({ q: val || null, page: null })
+              updateParams({ q: val || null, page: null, cursor: null })
             }}
             searchPlaceholder={t.audit.searchPlaceholder}
             trailing={
@@ -282,11 +342,15 @@ export function SecurityAuditPage() {
                   since={sinceParam || undefined}
                   until={untilParam || undefined}
                 />
-                <ExportMenuButton
-                  locale={locale}
+                <AppTableExportMenu
+                  rows={items}
+                  columns={SECURITY_AUDIT_EXPORT_COLUMNS}
+                  filename="mergerail-security-audit"
+                  label={t.p1.export}
+                  csvLabel={t.p1.exportCsv}
+                  jsonLabel={t.p1.exportJson}
                   disabled={items.length === 0}
-                  onExportCsv={() => exportAudit('csv', items)}
-                  onExportJson={() => exportAudit('json', items)}
+                  onExport={() => showToast('success', t.p1.exportedToast.replace('{count}', String(items.length)))}
                 />
                 <AppTableColumnSettings controller={columnSettings} hideBelow="md" />
               </div>
@@ -300,7 +364,10 @@ export function SecurityAuditPage() {
                 result: null,
                 since: null,
                 until: null,
+                sort_by: null,
+                sort_dir: null,
                 page: null,
+                cursor: null,
               })
             }}
           />
@@ -312,8 +379,10 @@ export function SecurityAuditPage() {
             columnSettings={columnSettings}
             rows={items}
             rowKey={getAuditRowKey}
-            sort={sort ?? undefined}
-            onSortChange={(key, direction) => setSort({ key, direction })}
+            sort={sort}
+            defaultSort={DEFAULT_SORT}
+            onSortModelChange={handleSortModelChange}
+            rowContextMenu={rowContextMenu}
             selection={tableSelection}
             loading={isLoading || !authResolved}
             error={isError ? t.dataTable.errorTitle : undefined}

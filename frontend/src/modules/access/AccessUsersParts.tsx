@@ -1,7 +1,14 @@
-import { AppSelect, Badge, Button, ConfirmDialog, Switch, type DataTableColumn } from '@gewuyou/gkit-ui'
+import {
+  AppSelect,
+  Badge,
+  Button,
+  ConfirmDialog,
+  Switch,
+  type CsvExportColumn,
+  type DataTableColumn,
+} from '@gewuyou/gkit-ui'
 import { Trash2 } from 'lucide-react'
 import type { RoleRecord, UserProfile } from '@/api/client'
-import { exportRowsAsCsv, exportRowsAsJson } from '@/lib/tableExport'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { formatUserSource } from '@/locales/runtimeMessages'
@@ -106,20 +113,14 @@ export function buildAccessUserColumns({
   ]
 }
 
-export function exportUsersRows(format: 'csv' | 'json', rows: readonly UserProfile[]): void {
-  if (format === 'json') {
-    exportRowsAsJson('mergerail-users.json', rows)
-    return
-  }
-  exportRowsAsCsv('mergerail-users.csv', rows, [
-    { key: 'username', header: 'Username', value: (u) => u.username },
-    { key: 'display_name', header: 'Display Name', value: (u) => u.display_name },
-    { key: 'source', header: 'Source', value: (u) => u.source },
-    { key: 'role', header: 'Role', value: (u) => u.role },
-    { key: 'disabled', header: 'Disabled', value: (u) => u.disabled },
-    { key: 'last_login_at', header: 'Last Login', value: (u) => u.last_login_at ?? '' },
-  ])
-}
+export const USERS_EXPORT_COLUMNS: readonly CsvExportColumn<UserProfile>[] = [
+  { key: 'username', header: 'Username', value: (u) => u.username },
+  { key: 'display_name', header: 'Display Name', value: (u) => u.display_name },
+  { key: 'source', header: 'Source', value: (u) => u.source },
+  { key: 'role', header: 'Role', value: (u) => u.role },
+  { key: 'disabled', header: 'Disabled', value: (u) => u.disabled },
+  { key: 'last_login_at', header: 'Last Login', value: (u) => u.last_login_at ?? '' },
+]
 
 export interface RoleOption {
   value: string

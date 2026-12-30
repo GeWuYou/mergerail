@@ -128,4 +128,55 @@ describe('SecurityAuditPage admin-only audit console', () => {
       expect(auditSpy).toHaveBeenCalledWith(expect.objectContaining({ category: 'auth' }))
     })
   })
+
+  it('maps result column sort to backend sort_by=outcome, resets page, and supports rowContextMenu filtering', async () => {
+    useUIStore.getState().setLocale('en')
+    const auditSpy = vi.spyOn(api, 'getSecurityAuditLogs').mockResolvedValue({
+      total: 80,
+      limit: 50,
+      offset: 0,
+      items: [
+        {
+          id: '0195b4e2-3d9a-7000-8000-000000000099',
+          category: 'auth',
+          action: 'auth.login',
+          result: 'denied',
+          actor_type: 'user',
+          actor_name: 'alice',
+          ip_address: '198.51.100.7',
+          request_id: '01950000-1111-7222-8333-444455556677',
+          summary: 'Denied login attempt',
+          created_at: '2026-12-20T02:00:00Z',
+        },
+      ],
+    })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <MemoryRouter initialEntries={['/audit?page=2']}>
+        <QueryClientProvider client={client}>
+          <TooltipProvider>
+            <SecurityAuditPage />
+            <LocationProbe />
+          </TooltipProvider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    const resultHeaderBtn = await screen.findByRole('button', { name: /Result/i })
+    fireEvent.click(resultHeaderBtn)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('sec-audit-loc')).toHaveTextContent('/audit?sort_by=outcome&sort_dir=asc')
+      expect(auditSpy).toHaveBeenCalledWith(expect.objectContaining({ sort_by: 'outcome', sort_dir: 'asc', offset: 0 }))
+    })
+
+    const rows = screen.getAllByRole('row')
+    fireEvent.contextMenu(rows[1])
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Search this actor' }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('sec-audit-loc')).toHaveTextContent('q=alice')
+    })
+  })
 })

@@ -55,15 +55,20 @@ func (e *Engine) ManualEnqueue(ctx context.Context, owner, repo string, prNumber
 			return err
 		}
 	}
+	weight, _ := eff.ResolvePriorityForPR(pr.LabelNames(), pr.Author)
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName:  fullName,
-		PRNumber:      prNumber,
-		Kind:          string(domain.QueueEventPRCommand),
-		HeadSHA:       pr.HeadSHA,
-		Actor:         auth.ActorUsername(ctx),
-		Message:       fmt.Sprintf("Enqueued PR #%d via PR command", prNumber),
-		MessageKey:    "event_msg.enqueued",
-		MessageParams: map[string]string{"pr": strconv.Itoa(prNumber)},
+		RepoFullName: fullName,
+		PRNumber:     prNumber,
+		Kind:         string(domain.QueueEventPRCommand),
+		HeadSHA:      pr.HeadSHA,
+		Actor:        auth.ActorUsername(ctx),
+		Message:      fmt.Sprintf("Enqueued PR #%d via PR command", prNumber),
+		MessageKey:   "event_msg.enqueued",
+		MessageParams: map[string]string{
+			"pr":       strconv.Itoa(prNumber),
+			"title":    pr.Title,
+			"priority": strconv.Itoa(weight),
+		},
 	})
 	e.NotifyRepo(owner, repo)
 	return nil

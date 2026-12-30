@@ -226,9 +226,9 @@ func (s *Store) GetUserByID(ctx context.Context, id string) (*domain.User, error
 	return &u, nil
 }
 
-// ListUsers returns all users ordered by username.
+// ListUsers returns all users ordered by username and ID.
 func (s *Store) ListUsers(ctx context.Context) ([]domain.User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at FROM users ORDER BY username ASC`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at FROM users ORDER BY username ASC, id ASC`)
 	if err != nil {
 		return nil, err
 	}

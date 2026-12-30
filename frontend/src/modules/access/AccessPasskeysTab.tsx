@@ -5,6 +5,7 @@ import { api, type PasskeyView } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import {
   AppErrorFeedback,
+  AppFormValidationFeedback,
   AppInlineEditInput,
   Badge,
   Button,
@@ -88,31 +89,37 @@ export function AccessPasskeysTab({ passkeys, isLoading, isError, onRetry }: Acc
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (!passkeySupported) return
+            if (!passkeySupported || !passkeyName.trim()) return
             registerPasskeyMut.mutate()
           }}
-          className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end"
+          className="space-y-2"
         >
-          <div className="space-y-1.5 flex-1">
-            <Label htmlFor="passkey-name-input">{t.access.passkeyName}</Label>
-            <Input
-              id="passkey-name-input"
-              value={passkeyName}
-              onChange={(e) => setPasskeyName(e.target.value)}
-              placeholder={t.access.passkeyNamePlaceholder}
-              maxLength={80}
-              disabled={!passkeySupported || registerPasskeyMut.isPending}
-              required
-            />
+          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
+            <div className="space-y-1.5 flex-1">
+              <Label htmlFor="passkey-name-input">{t.access.passkeyName}</Label>
+              <Input
+                id="passkey-name-input"
+                value={passkeyName}
+                onChange={(e) => setPasskeyName(e.target.value)}
+                placeholder={t.access.passkeyNamePlaceholder}
+                maxLength={80}
+                disabled={!passkeySupported || registerPasskeyMut.isPending}
+                required
+              />
+            </div>
+            <Button
+              type="submit"
+              className="shrink-0"
+              disabled={!passkeySupported || registerPasskeyMut.isPending || !passkeyName.trim()}
+            >
+              <Fingerprint className="h-4 w-4" />
+              <span>{registerPasskeyMut.isPending ? t.access.passkeyRegistering : t.access.registerPasskey}</span>
+            </Button>
           </div>
-          <Button
-            type="submit"
-            className="shrink-0"
-            disabled={!passkeySupported || registerPasskeyMut.isPending || !passkeyName.trim()}
-          >
-            <Fingerprint className="h-4 w-4" />
-            <span>{registerPasskeyMut.isPending ? t.access.passkeyRegistering : t.access.registerPasskey}</span>
-          </Button>
+          <AppFormValidationFeedback
+            fieldId="passkey-name-input"
+            error={!passkeyName.trim() ? t.access.passkeyNamePlaceholder : null}
+          />
         </form>
       </DomainCard>
 

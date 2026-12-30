@@ -7,6 +7,7 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/mcpserver"
+	"github.com/GeWuYou/mergerail/internal/railclient"
 )
 
 type mcpBackend struct {
@@ -127,35 +128,47 @@ func (b *mcpBackend) QueueItemDiagnostics(ctx context.Context, owner, repo strin
 	}
 }
 
-func (b *mcpBackend) ListQueueHistory(ctx context.Context, repo, state, ejectCategory string, limit, offset int) (generated.QueueHistoryResponse, error) {
+func (b *mcpBackend) ListQueueHistory(ctx context.Context, query railclient.QueueHistoryQuery) (generated.QueueHistoryResponse, error) {
 	var params generated.ListQueueHistoryParams
-	if r := strings.TrimSpace(repo); r != "" {
+	if r := strings.TrimSpace(query.Repo); r != "" {
 		params.Repo = &r
 	}
-	if st := strings.TrimSpace(state); st != "" {
+	if st := strings.TrimSpace(query.State); st != "" {
 		v := generated.ListQueueHistoryParamsState(st)
 		params.State = &v
 	}
-	if ec := strings.TrimSpace(ejectCategory); ec != "" {
+	if ec := strings.TrimSpace(query.EjectCategory); ec != "" {
 		v := generated.EjectCategory(ec)
 		params.EjectCategory = &v
 	}
-	if limit > 0 {
-		l := limit
+	if query.Limit > 0 {
+		l := query.Limit
 		params.Limit = &l
 	}
-	if offset > 0 {
-		o := offset
+	if query.Offset > 0 {
+		o := query.Offset
 		params.Offset = &o
+	}
+	if sb := strings.TrimSpace(query.SortBy); sb != "" {
+		v := generated.ListQueueHistoryParamsSortBy(sb)
+		params.SortBy = &v
+	}
+	if sd := strings.TrimSpace(query.SortDir); sd != "" {
+		v := generated.ListQueueHistoryParamsSortDir(sd)
+		params.SortDir = &v
 	}
 	resp, err := b.srv.ListQueueHistory(ctx, generated.ListQueueHistoryRequestObject{Params: params})
 	if err != nil {
 		return generated.QueueHistoryResponse{}, formatMCPBackendErr(err)
 	}
-	if ok, isOK := resp.(generated.ListQueueHistory200JSONResponse); isOK {
-		return generated.QueueHistoryResponse(ok), nil
+	switch r := resp.(type) {
+	case generated.ListQueueHistory200JSONResponse:
+		return generated.QueueHistoryResponse(r), nil
+	case generated.ListQueueHistory400JSONResponse:
+		return generated.QueueHistoryResponse{}, fmt.Errorf("400 bad request (%s): %s", r.Code, r.Message)
+	default:
+		return generated.QueueHistoryResponse{}, fmt.Errorf("unexpected response type %T", resp)
 	}
-	return generated.QueueHistoryResponse{}, fmt.Errorf("unexpected response type %T", resp)
 }
 
 func (b *mcpBackend) ListRepos(ctx context.Context) (generated.RepoDiagnosticsListResponse, error) {

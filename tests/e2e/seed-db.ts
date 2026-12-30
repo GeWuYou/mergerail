@@ -175,6 +175,31 @@ cur.executemany('''
     ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
 ''', webhooks)
 
+# Seeded security audit logs (validates runtime i18n interpolation & server sorting on /audit)
+security_audits = [
+    ('0195b4e2-3d9a-7500-8000-000000000001', 'system', 'system.update_applied', 'success',
+     'user', '', 'admin', 'system_update', 'v0.30.1', '127.0.0.1', '0195b4e2-3d9a-7500-8000-000000000091',
+     'Initiated self-update from v0.30.0 to v0.30.1 (operation=op-e2e-001)',
+     'audit_summary.system_update_applied',
+     '{"from":"v0.30.0","to":"v0.30.1","operation":"op-e2e-001"}',
+     '{"from_version":"v0.30.0","target_version":"v0.30.1","operation_id":"op-e2e-001","strategy":"docker"}',
+     ts(-15)),
+    ('0195b4e2-3d9a-7500-8000-000000000002', 'policy', 'policy.global_updated', 'success',
+     'user', '', 'admin', 'policy', 'global', '127.0.0.1', '0195b4e2-3d9a-7500-8000-000000000092',
+     'Updated global policy to v1 (enabled=true, dry_run=false, batch=true)',
+     'audit_summary.global_policy_updated',
+     '{"version":"1","enabled":"true","dry_run":"false","batch":"true"}',
+     '{"version":1,"enabled":true,"dry_run":false,"batch_enabled":true}',
+     ts(-30)),
+]
+cur.executemany('''
+    INSERT OR REPLACE INTO security_audit_logs (
+      id, category, action, result, actor_type, actor_id, actor_name,
+      target_type, target_id, ip_address, request_id, summary,
+      summary_key, summary_params_json, metadata_json, created_at
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+''', security_audits)
+
 # Viewer user & browser refresh session for real Viewer browser RBAC tests
 viewer_uid = '0195b4e2-3d9a-7100-8000-000000000001'
 viewer_sid = '0195b4e2-3d9a-7100-8000-000000000002'

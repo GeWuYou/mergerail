@@ -7,26 +7,15 @@ import {
   History,
   Layers,
   MoreHorizontal,
-  ScrollText,
   ShieldAlert,
   ShieldCheck,
-  Tag,
-  Unlink,
 } from 'lucide-react'
 import type { RepoDiagnostic } from '@/api/client'
-import {
-  Badge,
-  Button,
-  Card,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@gewuyou/gkit-ui'
+import { AppActionMenu, Badge, Button, Card } from '@gewuyou/gkit-ui'
 import { enrollmentModeBadgeVariant, enrollmentModeLabel } from '@/lib/enrollmentMode'
 import { getMessages, type Locale } from '@/locales'
 import { formatBatchIncompatibility } from '@/locales/runtimeMessages'
+import { buildRepoRowActions, type RepoRowActionDeps } from './repoRowActions'
 
 export function RepoEnrollmentBadges({ repo: r, locale }: { repo: RepoDiagnostic; locale: Locale }) {
   const t = getMessages(locale)
@@ -133,36 +122,10 @@ export function RepoSummaryCards({
   )
 }
 
-export function RepoMobileCard({
-  repo: r,
-  locale,
-  canWriteRepos,
-  canLinkRepos,
-  canReadPolicies = true,
-  syncPending,
-  enableBatchPending,
-  onOpenOnboarding,
-  onInspectPolicy,
-  onNavigateEvents,
-  onSyncLabels,
-  onEnableBatch,
-  onUnlink,
-}: {
-  repo: RepoDiagnostic
-  locale: Locale
-  canWriteRepos: boolean
-  canLinkRepos: boolean
-  canReadPolicies?: boolean
-  syncPending: boolean
-  enableBatchPending: boolean
-  onOpenOnboarding: (fullName: string, trigger: HTMLButtonElement) => void
-  onInspectPolicy?: (fullName: string) => void
-  onNavigateEvents: (fullName: string) => void
-  onSyncLabels: (fullName: string) => void
-  onEnableBatch: (fullName: string) => void
-  onUnlink: (fullName: string) => void
-}) {
+export function RepoMobileCard({ repo: r, actionDeps }: { repo: RepoDiagnostic; actionDeps: RepoRowActionDeps }) {
+  const { locale, canReadPolicies = true, onOpenOnboarding, onInspectPolicy } = actionDeps
   const t = getMessages(locale)
+  const moreLabel = `${r.full_name} — ${t.status.moreActions}`
   const batchNote = !r.batch_compatible
     ? formatBatchIncompatibility(r.batch_incompatibility_code, r.batch_incompatibility_reason, t)
     : ''
@@ -226,45 +189,14 @@ export function RepoMobileCard({
             <span className="truncate">{t.repos.viewHistory}</span>
           </Link>
         </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              size="iconSm"
-              variant="outline"
-              className="h-9 w-9 sm:h-8 sm:w-8 shrink-0"
-              aria-label={`${r.full_name} — ${t.status.moreActions}`}
-            >
-              <MoreHorizontal className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuItem onSelect={() => onNavigateEvents(r.full_name)}>
-              <ScrollText className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
-              <span>{t.repos.viewEvents}</span>
-            </DropdownMenuItem>
-            {canWriteRepos && (
-              <DropdownMenuItem disabled={syncPending} onSelect={() => onSyncLabels(r.full_name)}>
-                <Tag className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
-                <span>{t.repos.syncLabels}</span>
-              </DropdownMenuItem>
-            )}
-            {canWriteRepos && !r.batch_compatible && (r.required_approvals ?? 0) === 0 && (
-              <DropdownMenuItem disabled={enableBatchPending} onSelect={() => onEnableBatch(r.full_name)}>
-                <Layers className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
-                <span>{t.repos.enableBatchPrereq}</span>
-              </DropdownMenuItem>
-            )}
-            {canLinkRepos && r.managed && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem destructive onSelect={() => onUnlink(r.full_name)}>
-                  <Unlink className="h-3.5 w-3.5" />
-                  <span>{t.repos.unlinkRepo}</span>
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <AppActionMenu
+          actions={buildRepoRowActions(r, { ...actionDeps, includeInlinePrimary: false })}
+          label={moreLabel}
+        >
+          <Button size="iconSm" variant="outline" className="h-9 w-9 sm:h-8 sm:w-8 shrink-0" aria-label={moreLabel}>
+            <MoreHorizontal className="h-4 w-4" />
+          </Button>
+        </AppActionMenu>
       </div>
     </article>
   )

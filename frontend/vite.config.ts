@@ -35,13 +35,18 @@ export default defineConfig({
           extraChunks: [
             {
               name: 'vendor-gkit-core',
-              match: [/@gewuyou\/gkit-ui\/dist\/components\/ui\/AppCheckbox/],
+              match: [/@gewuyou\/gkit-ui\/dist\/components\/ui\/(AppCheckbox|AppFormValidationFeedback)/],
             },
             {
               name: 'vendor-gkit-forms',
               match: [
-                /@gewuyou\/gkit-ui\/dist\/components\/ui\/(AppPagination|AppCommandPalette|AppNotificationDrawer|AppHoverPopover|AppMeter|AppStatCard|AppAnsiLogViewer|AppSavedViewsBar)/,
+                /@gewuyou\/gkit-ui\/dist\/components\/ui\/(AppPagination|AppCommandPalette|AppNotificationDrawer|AppHoverPopover|AppMeter|AppStatCard|AppAnsiLogViewer|AppSavedViewsBar|DateTimeRangePopoverContent|CalendarMonthGrid|dateCalendarModel|AppNumericInput)/,
+                /@gewuyou\/gkit-ui\/dist\/components\/personalization\//,
               ],
+            },
+            {
+              name: 'vendor-gkit-shortcuts',
+              match: [/@gewuyou\/gkit-ui\/dist\/platform\/shortcuts\/(AppShortcutDialog|AppShortcutSettings)/],
             },
             {
               name: 'vendor-gkit-release',

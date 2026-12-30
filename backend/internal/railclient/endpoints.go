@@ -131,23 +131,40 @@ func (c *Client) QueueItemDiagnostics(ctx context.Context, owner, repo string, p
 	return out, err
 }
 
+// QueueHistoryQuery describes query parameters for GET /api/v1/queues/history.
+type QueueHistoryQuery struct {
+	Repo          string
+	State         string
+	EjectCategory string
+	Limit         int
+	Offset        int
+	SortBy        string
+	SortDir       string
+}
+
 // ListQueueHistory lists historical terminal merge queue attempts.
-func (c *Client) ListQueueHistory(ctx context.Context, repo, state, ejectCategory string, limit, offset int) (generated.QueueHistoryResponse, error) {
+func (c *Client) ListQueueHistory(ctx context.Context, query QueueHistoryQuery) (generated.QueueHistoryResponse, error) {
 	q := url.Values{}
-	if strings.TrimSpace(repo) != "" {
-		q.Set("repo", strings.TrimSpace(repo))
+	if strings.TrimSpace(query.Repo) != "" {
+		q.Set("repo", strings.TrimSpace(query.Repo))
 	}
-	if strings.TrimSpace(state) != "" {
-		q.Set("state", strings.TrimSpace(state))
+	if strings.TrimSpace(query.State) != "" {
+		q.Set("state", strings.TrimSpace(query.State))
 	}
-	if strings.TrimSpace(ejectCategory) != "" {
-		q.Set("eject_category", strings.TrimSpace(ejectCategory))
+	if strings.TrimSpace(query.EjectCategory) != "" {
+		q.Set("eject_category", strings.TrimSpace(query.EjectCategory))
 	}
-	if limit > 0 {
-		q.Set("limit", strconv.Itoa(limit))
+	if query.Limit > 0 {
+		q.Set("limit", strconv.Itoa(query.Limit))
 	}
-	if offset > 0 {
-		q.Set("offset", strconv.Itoa(offset))
+	if query.Offset > 0 {
+		q.Set("offset", strconv.Itoa(query.Offset))
+	}
+	if v := strings.TrimSpace(query.SortBy); v != "" {
+		q.Set("sort_by", v)
+	}
+	if v := strings.TrimSpace(query.SortDir); v != "" {
+		q.Set("sort_dir", v)
 	}
 	var out generated.QueueHistoryResponse
 	err := c.doJSON(ctx, http.MethodGet, withQuery("/api/v1/queues/history", q), nil, &out)

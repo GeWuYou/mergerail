@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
+  AppFormValidationFeedback,
   AppScrollArea,
   AppSelect,
   Badge,
@@ -257,6 +258,10 @@ export function PolicySimulatorDialog({
               <span>{simulateMut.isPending ? t.policies.simulateRunning : t.policies.simulateRun}</span>
             </Button>
           </div>
+          <AppFormValidationFeedback
+            fieldId="sim-repo-input"
+            error={!selectedRepo.trim() ? t.policies.simulateRepoPlaceholder : null}
+          />
 
           <div className="space-y-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/30 p-3">
             <label className="flex items-center justify-between gap-3 cursor-pointer text-xs">

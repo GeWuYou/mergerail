@@ -130,16 +130,18 @@ describe('P1 Queue visualizations, ANSI logs, and QueueItemDrawer', () => {
     ]
 
     render(
-      <QueryClientProvider client={client}>
-        <SpeculativeTrainGraph repo="acme/demo-app" batches={batches} locale="en" onInspectPR={onInspect} />
-        <BisectTree repo="acme/demo-app" batches={batches} locale="en" onInspectPR={onInspect} />
-        <QueueDependencyGraph
-          repo="acme/demo-app"
-          items={[makeQueueItem(202, { depends_on: [201] })]}
-          locale="en"
-          onInspectPR={onInspect}
-        />
-      </QueryClientProvider>,
+      <TooltipProvider>
+        <QueryClientProvider client={client}>
+          <SpeculativeTrainGraph repo="acme/demo-app" batches={batches} locale="en" onInspectPR={onInspect} />
+          <BisectTree repo="acme/demo-app" batches={batches} locale="en" onInspectPR={onInspect} />
+          <QueueDependencyGraph
+            repo="acme/demo-app"
+            items={[makeQueueItem(202, { depends_on: [201] })]}
+            locale="en"
+            onInspectPR={onInspect}
+          />
+        </QueryClientProvider>
+      </TooltipProvider>,
     )
 
     expect(screen.getByTestId('speculative-train-graph')).toBeInTheDocument()
